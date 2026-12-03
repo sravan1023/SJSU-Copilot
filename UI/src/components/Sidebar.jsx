@@ -5,6 +5,7 @@ import {
   GraduationCap,
   Calendar,
   Bell,
+  MapPin,
   Sun,
   Moon,
   LogOut,
@@ -24,6 +25,7 @@ export default function Sidebar({
   onInternAlertsClick,
   onRegistrationClick,
   onDegreeProgressClick,
+  onCampusMapClick,
   onLogout,
   user,
   currentPage,
@@ -134,7 +136,7 @@ export default function Sidebar({
         </label>
       </div>
 
-      {(capabilities.degreeProgress || capabilities.registrationInfo || capabilities.internAlerts) && (
+      {(capabilities.degreeProgress || capabilities.registrationInfo || capabilities.internAlerts || capabilities.campusMap) && (
         <nav aria-label="Services" className="px-2 mb-7">
           <h3 className="kicker px-3 mb-2 text-sidebar-text-muted">Services</h3>
           <div className="space-y-0.5">
@@ -152,6 +154,14 @@ export default function Sidebar({
                 label="Degree Progress"
                 active={currentPage === 'degree'}
                 onClick={onDegreeProgressClick}
+              />
+            )}
+            {capabilities.campusMap && (
+              <SidebarToolItem
+                icon={<MapPin size={15} />}
+                label="Campus Map"
+                active={currentPage === 'map'}
+                onClick={onCampusMapClick}
               />
             )}
             {capabilities.internAlerts && (

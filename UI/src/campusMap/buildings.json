@@ -1,0 +1,376 @@
+[
+  {
+    "code": "ENG",
+    "name": "Engineering Building",
+    "aliases": [
+      "Engineering",
+      "Davidson College of Engineering"
+    ],
+    "kind": "academic",
+    "lat": 37.337072,
+    "lng": -121.881739
+  },
+  {
+    "code": "BBC",
+    "name": "Boccardo Business Center",
+    "aliases": [
+      "Business"
+    ],
+    "kind": "academic",
+    "lat": 37.336658,
+    "lng": -121.878675
+  },
+  {
+    "code": "DH",
+    "name": "Duncan Hall",
+    "aliases": [],
+    "kind": "academic",
+    "lat": 37.332529,
+    "lng": -121.882178
+  },
+  {
+    "code": "SH",
+    "name": "Sweeney Hall",
+    "aliases": [],
+    "kind": "academic",
+    "lat": 37.333893,
+    "lng": -121.880965
+  },
+  {
+    "code": "DMH",
+    "name": "Dudley Moorhead Hall",
+    "aliases": [],
+    "kind": "academic",
+    "lat": 37.336351,
+    "lng": -121.883758
+  },
+  {
+    "code": "HGH",
+    "name": "Hugh Gillis Hall",
+    "aliases": [],
+    "kind": "academic",
+    "lat": 37.336026,
+    "lng": -121.884506
+  },
+  {
+    "code": "MH",
+    "name": "MacQuarrie Hall",
+    "aliases": [
+      "MQH"
+    ],
+    "kind": "academic",
+    "lat": 37.333517,
+    "lng": -121.881812
+  },
+  {
+    "code": "CL",
+    "name": "Clark Hall",
+    "aliases": [
+      "Robert D. Clark Hall"
+    ],
+    "kind": "academic",
+    "lat": 37.336178,
+    "lng": -121.882546
+  },
+  {
+    "code": "ART",
+    "name": "Art Building",
+    "aliases": [],
+    "kind": "academic",
+    "lat": 37.336133,
+    "lng": -121.879809
+  },
+  {
+    "code": "WSQ",
+    "name": "Washington Square Hall",
+    "aliases": [],
+    "kind": "academic",
+    "lat": 37.334251,
+    "lng": -121.88411
+  },
+  {
+    "code": "IS",
+    "name": "Industrial Studies",
+    "aliases": [],
+    "kind": "academic",
+    "lat": 37.337542,
+    "lng": -121.880783
+  },
+  {
+    "code": "MUS",
+    "name": "Music Building",
+    "aliases": [],
+    "kind": "academic",
+    "lat": 37.335629,
+    "lng": -121.88085
+  },
+  {
+    "code": "ISB",
+    "name": "Interdisciplinary Science Building",
+    "aliases": [],
+    "kind": "academic",
+    "lat": 37.333015,
+    "lng": -121.882833
+  },
+  {
+    "code": "SPX",
+    "name": "Spartan Complex",
+    "aliases": [
+      "SPXC",
+      "SPXE",
+      "Spartan Complex Central",
+      "Spartan Complex East"
+    ],
+    "kind": "academic",
+    "lat": 37.33426,
+    "lng": -121.882275
+  },
+  {
+    "code": "YUH",
+    "name": "Yoshihiro Uchida Hall",
+    "aliases": [],
+    "kind": "academic",
+    "lat": 37.333675,
+    "lng": -121.883669
+  },
+  {
+    "code": "SCI",
+    "name": "Science Building",
+    "aliases": [],
+    "kind": "academic",
+    "lat": 37.334672,
+    "lng": -121.884516
+  },
+  {
+    "code": "CCB",
+    "name": "Central Classroom Building",
+    "aliases": [],
+    "kind": "academic",
+    "lat": 37.33556,
+    "lng": -121.881914
+  },
+  {
+    "code": "DBH",
+    "name": "Dwight Bentel Hall",
+    "aliases": [],
+    "kind": "academic",
+    "lat": 37.33503,
+    "lng": -121.882547
+  },
+  {
+    "code": "FO",
+    "name": "Faculty Offices",
+    "aliases": [],
+    "kind": "academic",
+    "lat": 37.334603,
+    "lng": -121.882609
+  },
+  {
+    "code": "KING",
+    "name": "King Library",
+    "aliases": [
+      "MLK Library",
+      "Library",
+      "Dr. Martin Luther King Jr. Library"
+    ],
+    "kind": "student",
+    "lat": 37.335512,
+    "lng": -121.885007
+  },
+  {
+    "code": "SU",
+    "name": "Student Union",
+    "aliases": [
+      "Diaz Compean Student Union"
+    ],
+    "kind": "student",
+    "lat": 37.336493,
+    "lng": -121.880683
+  },
+  {
+    "code": "SRAC",
+    "name": "Spartan Recreation and Aquatic Center",
+    "aliases": [
+      "Rec center",
+      "Gym",
+      "Pool"
+    ],
+    "kind": "student",
+    "lat": 37.334413,
+    "lng": -121.879797
+  },
+  {
+    "code": "SHC",
+    "name": "Student Health Center",
+    "aliases": [
+      "Health center"
+    ],
+    "kind": "student",
+    "lat": 37.335718,
+    "lng": -121.879154
+  },
+  {
+    "code": "SWC",
+    "name": "Student Wellness Center",
+    "aliases": [
+      "Counseling",
+      "Wellness"
+    ],
+    "kind": "student",
+    "lat": 37.334783,
+    "lng": -121.881328
+  },
+  {
+    "code": "ASH",
+    "name": "Associated Students House",
+    "aliases": [
+      "A.S. House"
+    ],
+    "kind": "student",
+    "lat": 37.337452,
+    "lng": -121.879138
+  },
+  {
+    "code": "DC",
+    "name": "Dining Commons",
+    "aliases": [
+      "Dining",
+      "Food"
+    ],
+    "kind": "student",
+    "lat": 37.334074,
+    "lng": -121.878514
+  },
+  {
+    "code": "ADM",
+    "name": "Administration Building",
+    "aliases": [
+      "Admin"
+    ],
+    "kind": "services",
+    "lat": 37.336734,
+    "lng": -121.882996
+  },
+  {
+    "code": "TH",
+    "name": "Tower Hall",
+    "aliases": [],
+    "kind": "services",
+    "lat": 37.335243,
+    "lng": -121.883249
+  },
+  {
+    "code": "EC",
+    "name": "Event Center",
+    "aliases": [
+      "Provident Credit Union Event Center"
+    ],
+    "kind": "services",
+    "lat": 37.335233,
+    "lng": -121.880093
+  },
+  {
+    "code": "HT",
+    "name": "Hammer Theatre Center",
+    "aliases": [
+      "Hammer Theatre"
+    ],
+    "kind": "services",
+    "lat": 37.33378,
+    "lng": -121.886457
+  },
+  {
+    "code": "SM",
+    "name": "Spartan Memorial",
+    "aliases": [],
+    "kind": "services",
+    "lat": 37.334212,
+    "lng": -121.883323
+  },
+  {
+    "code": "CVA",
+    "name": "Campus Village A",
+    "aliases": [
+      "CV"
+    ],
+    "kind": "housing",
+    "lat": 37.334475,
+    "lng": -121.877418
+  },
+  {
+    "code": "CVB",
+    "name": "Campus Village B",
+    "aliases": [
+      "CV"
+    ],
+    "kind": "housing",
+    "lat": 37.335143,
+    "lng": -121.877212
+  },
+  {
+    "code": "CVC",
+    "name": "Campus Village C",
+    "aliases": [
+      "CV"
+    ],
+    "kind": "housing",
+    "lat": 37.335374,
+    "lng": -121.878079
+  },
+  {
+    "code": "CV2",
+    "name": "Campus Village 2",
+    "aliases": [
+      "CV"
+    ],
+    "kind": "housing",
+    "lat": 37.334994,
+    "lng": -121.878612
+  },
+  {
+    "code": "JWH",
+    "name": "Joe West Hall",
+    "aliases": [],
+    "kind": "housing",
+    "lat": 37.334291,
+    "lng": -121.878077
+  },
+  {
+    "code": "WH",
+    "name": "Washburn Hall",
+    "aliases": [],
+    "kind": "housing",
+    "lat": 37.33363,
+    "lng": -121.87935
+  },
+  {
+    "code": "NG",
+    "name": "North Garage",
+    "aliases": [
+      "Parking"
+    ],
+    "kind": "parking",
+    "lat": 37.339292,
+    "lng": -121.880739
+  },
+  {
+    "code": "WG",
+    "name": "West Garage",
+    "aliases": [
+      "Parking"
+    ],
+    "kind": "parking",
+    "lat": 37.332381,
+    "lng": -121.883011
+  },
+  {
+    "code": "SG",
+    "name": "South Garage",
+    "aliases": [
+      "Parking"
+    ],
+    "kind": "parking",
+    "lat": 37.333101,
+    "lng": -121.880829
+  }
+]

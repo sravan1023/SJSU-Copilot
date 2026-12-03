@@ -282,3 +282,41 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ── Campus map pins ───────────────────────────────────────────────────────
+   Leaflet places each marker's box at the building; the label is centred on it. */
+.campus-pin {
+  background: none;
+  border: none;
+}
+.campus-pin span {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  padding: 2px 6px;
+  border: 1.5px solid #FFFFFF;
+  border-radius: 6px;
+  background: var(--brand);
+  color: #FFFFFF;
+  font: 600 11px/1.25 var(--font-mono);
+  white-space: nowrap;
+  box-shadow: 0 1px 4px rgba(14, 27, 44, 0.35);
+  cursor: pointer;
+  transition: transform 120ms ease, background-color 120ms ease;
+}
+.campus-pin.kind-parking span { background: #4F5D6E; }
+.campus-pin.kind-housing span { background: #2E6E9E; }
+.campus-pin:hover span { transform: translate(-50%, -50%) scale(1.08); }
+.campus-pin.is-selected span {
+  background: var(--sjsu-gold);
+  color: #0B1F3A;
+  transform: translate(-50%, -50%) scale(1.18);
+}
+.campus-pin.is-dim { opacity: 0.28; }
+.leaflet-container {
+  font-family: var(--font-sans);
+  background: var(--bg-main);
+}
+/* Dark mode: the light map tiles, inverted to sit on navy. */
+.dark .leaflet-tile-pane {
+  filter: invert(1) hue-rotate(180deg) brightness(0.92) contrast(0.88);
+}

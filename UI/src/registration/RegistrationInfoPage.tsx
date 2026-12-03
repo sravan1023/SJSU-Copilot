@@ -417,7 +417,7 @@ function TermPicker({ options, value, onChange }: { options: TermOption[]; value
   );
 }
 
-export default function RegistrationInfoPage({ onBack }: { onBack: () => void }) {
+export default function RegistrationInfoPage({ onBack, onOpenMap }: { onBack: () => void; onOpenMap?: (code: string) => void }) {
   const [tab, setTab] = useState<TabId>('deadlines');
   const [terms, setTerms] = useState<TermsPayload | null>(null);
   // Undefined until the person picks one: the server answers for this semester.
@@ -503,7 +503,7 @@ export default function RegistrationInfoPage({ onBack }: { onBack: () => void })
             <DeadlinesTab term={term} today={today} />
           </div>
           <div id="reg-panel-classes" role="tabpanel" aria-labelledby="reg-tab-classes" hidden={tab !== 'classes'}>
-            <ClassSearchTab term={term} onFindExam={findExam} />
+            <ClassSearchTab term={term} onFindExam={findExam} onOpenMap={onOpenMap} />
           </div>
           <div id="reg-panel-exams" role="tabpanel" aria-labelledby="reg-tab-exams" hidden={tab !== 'exams'}>
             <FinalExamTab term={term} request={examRequest} />
