@@ -700,7 +700,12 @@ export default function App() {
         modelUsed:        selectedModel,
       }).catch(() => {});
 
-      store.extractMemory(conversationId, assistantRow.id, sourceText, fullResponse).catch(() => {});
+      // A crisis or basic-needs turn is never sent for memory extraction: what a
+      // student wrote in that moment must not be stored about them.
+      const sensitiveTurn = ['crisis', 'basic_needs'].includes(assistantMeta?.card?.kind);
+      if (!sensitiveTurn) {
+        store.extractMemory(conversationId, assistantRow.id, sourceText, fullResponse).catch(() => {});
+      }
 
       // Replace temp message with persisted one
       setMessages(prev => prev.map(m => m.id === tempId ? { ...m, id: assistantRow.id, created_at: assistantRow.created_at } : m));
