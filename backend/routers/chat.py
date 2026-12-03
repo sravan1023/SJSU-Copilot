@@ -376,6 +376,12 @@ async def chat(
             rag_prompt, sources = None, []
             if structured is not None and structured.mode == "context":
                 rag_prompt, sources = structured.rag_prompt, structured.sources
+            elif structured is not None and structured.route == "crisis_card":
+                # A crisis or basic-needs turn is not searched (user, 2026-12-02):
+                # its text never goes to the query rewrite, DDGS or the embedding
+                # API. The card already carries SJSU's resources; the model
+                # answers from the conversation alone.
+                observability.record("retrieval", "skipped_crisis")
             else:
                 with observability.stage("rag.total"):
                     async for item in _retrieve_with_keepalive(

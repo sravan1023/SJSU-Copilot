@@ -270,12 +270,20 @@ def test_the_crisis_card_is_emitted_byte_for_byte_before_the_answer():
     done = frames[-1]
     assert done["full_response"] == expected + "\n\nModel answer."
     assert done["answer_mode"] == "prefix" and done["card"] == {"kind": "crisis"}
-    # The normal pipeline still ran: retrieval grounding reached the model.
+    # The model still answers, but the turn is not searched (user, 2026-12-02):
+    # no retrieval grounding reaches the model and only the card's pages are sources.
     assert route.call_count == 1
-    assert "RETRIEVED-BODY" in json.loads(route.calls.last.request.content)["messages"][0]["content"]
-    # Retrieval's [1] keeps its number; the card's pages follow it.
-    assert done["sources"][0] == RAG_SOURCES[0]
+    assert "RETRIEVED-BODY" not in json.loads(route.calls.last.request.content)["messages"][0]["content"]
+    assert RAG_SOURCES[0] not in done["sources"]
     assert {"title": "SJSU Cares", "url": "https://www.sjsu.edu/sjsucares/"} in done["sources"]
+
+
+def test_card_turns_are_never_sent_to_retrieval():
+    for text, kind in (("I want to die", "crisis"), ("I'm homeless", "basic_needs")):
+        frames, route, timing, _ = _chat(text)
+        assert frames[-1]["card"] == {"kind": kind}
+        assert timing.counters["retrieval"] == "skipped_crisis"
+        assert "RETRIEVED-BODY" not in json.loads(route.calls.last.request.content)["messages"][0]["content"]
 
 
 def test_the_basic_needs_card_is_emitted_byte_for_byte():
@@ -326,8 +334,10 @@ def test_a_gated_conversational_turn_with_crisis_wording_still_gets_the_card():
 
 
 def test_a_benign_turn_with_the_flag_on_gets_no_card():
-    frames, _, timing, _ = _chat("when is the add deadline")
+    frames, route, timing, _ = _chat("when is the add deadline")
     assert [f["token"] for f in frames if "token" in f] == ["Model answer."]
+    # ...and is searched as usual.
+    assert "RETRIEVED-BODY" in json.loads(route.calls.last.request.content)["messages"][0]["content"]
     assert "answer_mode" not in frames[-1] and "crisis_card" not in timing.counters
 
 
