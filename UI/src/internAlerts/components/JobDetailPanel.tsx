@@ -10,12 +10,13 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import type { JobDetail, SnapshotJob } from '../types/pipeline';
+import type { BoardJob, JobDetail } from '../types/jobs';
 import {
-  field,
   initials,
   plainText,
   postedText,
+  remoteLabel,
+  sourceLabel,
   statusLabel,
   tintFor,
   type TrackRecord,
@@ -25,7 +26,7 @@ import {
 export type PrepMode = 'cover' | 'resume' | 'interview';
 
 interface JobDetailPanelProps {
-  job: SnapshotJob;
+  job: BoardJob;
   detail: JobDetail | null;
   loading: boolean;
   error: string;
@@ -85,11 +86,15 @@ export default function JobDetailPanel({
     };
   }, []);
 
-  const location = field(job, 'location') || detail?.location || '';
-  const salary = field(job, 'salary') || detail?.salary || '';
-  const posted = field(job, 'posted_date') || detail?.posted_date || '';
+  const location = job.location || detail?.location || '';
+  const salary = job.salary || detail?.salary || '';
+  const posted = job.posted_date || detail?.posted_date || '';
   const description = detail?.description ? plainText(detail.description) : '';
-  const tags = (detail?.tags || []).filter(Boolean).slice(0, 8);
+  const tags = (detail?.tags?.length ? detail.tags : job.tags || []).filter(Boolean).slice(0, 8);
+  const workplace = remoteLabel(job.remote_status || detail?.remote_status || null);
+  const showWorkplace =
+    workplace && !(location || '').toLowerCase().includes(workplace.toLowerCase());
+  const source = sourceLabel(job.source_name || detail?.source_name || null);
   const truncated = description.length > 2800;
 
   return (
@@ -107,11 +112,9 @@ export default function JobDetailPanel({
       >
         <div className="flex items-start justify-between gap-4 border-b border-border-color px-6 py-5">
           <div className="min-w-0">
-            <p className="kicker">
-              Role {String(job.rank_position).padStart(2, '0')} · {job.company}
-            </p>
+            <p className="kicker">Internship · {job.company}</p>
             <p className="mt-1 text-[12px] text-text-secondary">
-              From the latest Intern Alerts snapshot
+              Live from the employer&apos;s board
             </p>
           </div>
           <button
@@ -137,6 +140,7 @@ export default function JobDetailPanel({
               <p className="text-[14px] font-semibold text-text-primary">{job.company}</p>
               <p className="mt-0.5 text-[12px] text-text-secondary">
                 {location || 'Location not listed'}
+                {showWorkplace && <span className="ml-1.5 text-text-secondary">· {workplace}</span>}
               </p>
             </div>
             {tracked && (
@@ -157,7 +161,7 @@ export default function JobDetailPanel({
             <Meta label="Location" value={location || 'Not listed'} />
             <Meta label="Salary" value={salary || 'Not listed'} />
             <Meta label="Posted" value={posted ? postedText(posted) : 'Not listed'} />
-            <Meta label="Source" value="Employer site" />
+            <Meta label="Source" value={source} />
           </dl>
 
           <div className="mt-5 flex flex-wrap items-center gap-3">
@@ -238,7 +242,7 @@ export default function JobDetailPanel({
               Why it&apos;s here
             </h3>
             <p className="mt-3 text-[13px] leading-relaxed text-text-secondary">
-              Ranked #{job.rank_position} of {totalJobs} in the latest check.
+              One of {totalJobs} roles in the current feed.
               {matchedCategories.length > 0 && (
                 <> Filed under {matchedCategories.slice(0, 2).join(' and ')}.</>
               )}{' '}
@@ -249,9 +253,9 @@ export default function JobDetailPanel({
 
         <div className="border-t border-border-color bg-bg-main p-4">
           <div className="flex gap-2">
-            {job.job_url ? (
+            {job.apply_url ? (
               <a
-                href={job.job_url}
+                href={job.apply_url}
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-md bg-brand px-3 py-2 text-sm font-medium text-on-brand transition-colors hover:bg-brand-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"

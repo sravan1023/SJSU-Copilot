@@ -1,6 +1,7 @@
-import type { SnapshotJob } from '../types/pipeline';
+import type { BoardJob } from '../types/jobs';
 
 const DAY_MS = 86_400_000;
+const NEW_DAYS = 14;
 
 export type TrackStatus = 'saved' | 'applied' | 'interviewing';
 
@@ -13,9 +14,9 @@ export type TrackMap = Record<string, TrackRecord>;
 
 export const TRACK_KEY = 'copilot-intern-track-v1';
 
-/** The URL survives snapshot refreshes; the snapshot row id does not. */
-export function jobKey(job: SnapshotJob): string {
-  return job.job_url || `job-${job.id}`;
+/** The URL survives refreshes; the row id does not. */
+export function jobKey(job: BoardJob): string {
+  return job.apply_url || job.id;
 }
 
 export function loadTracked(): TrackMap {
@@ -54,11 +55,6 @@ export function saveTracked(tracked: TrackMap): void {
   }
 }
 
-export function field(job: SnapshotJob, key: string): string {
-  const value = job.raw_record?.[key];
-  return typeof value === 'string' ? value.trim() : '';
-}
-
 /** 'Today', 'Yesterday', '3 days ago', or 'Nov 28' past a week. */
 export function postedText(iso: string): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
@@ -92,6 +88,13 @@ export function updatedText(iso: string | null | undefined): string {
   return new Date(time).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 
+/** A posting is new to the board for two weeks after the employer posted it. */
+export function isNewJob(job: BoardJob): boolean {
+  const date = job.posted_date || job.fetched_at;
+  const time = Date.parse(date);
+  return !Number.isNaN(time) && Date.now() - time <= NEW_DAYS * DAY_MS;
+}
+
 export function initials(company: string): string {
   const clean = (company || '?').replace(/[^a-zA-Z0-9 ]/g, ' ').trim();
   const parts = clean.split(/\s+/).filter(Boolean);
@@ -115,6 +118,18 @@ export function statusLabel(status: TrackStatus): string {
   if (status === 'applied') return 'Applied';
   if (status === 'interviewing') return 'Interviewing';
   return 'Saved';
+}
+
+export function remoteLabel(status: string | null): string {
+  if (status === 'remote') return 'Remote';
+  if (status === 'hybrid') return 'Hybrid';
+  if (status === 'onsite') return 'On-site';
+  return '';
+}
+
+export function sourceLabel(source: string | null): string {
+  if (!source || source === 'ATS Board') return 'Employer site';
+  return source;
 }
 
 /**

@@ -1,10 +1,15 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArrowLeft, ChevronDown, RotateCw, Search, X } from 'lucide-react';
+import { ArrowLeft, ChevronDown, RefreshCw, Search, X } from 'lucide-react';
 import JobList from './components/JobList';
 import JobDetailPanel, { type PrepMode } from './components/JobDetailPanel';
-import { fetchInternJobsDashboard, fetchJobDetail } from './lib/api';
 import {
-  field,
+  fetchInternJobs,
+  fetchInternJobsStatus,
+  fetchJobDetail,
+  requestInternJobsRefresh,
+} from './lib/api';
+import {
+  isNewJob,
   jobKey,
   loadTracked,
   plainText,
@@ -13,7 +18,7 @@ import {
   type TrackMap,
   type TrackStatus,
 } from './lib/jobDisplay';
-import type { DashboardPayload, JobDetail, SnapshotJob } from './types/pipeline';
+import type { BoardJob, JobDetail } from './types/jobs';
 
 interface InternJobsAlertsPageProps {
   onBack: () => void;
@@ -57,14 +62,14 @@ const MATCHERS = CATEGORY_DEFINITIONS.map((c) => ({
   re: new RegExp(`\\b(?:${c.keywords.map(escapeRe).join('|')})(?:s|es|ing|er|ers)?\\b`, 'i'),
 }));
 
-const matches = (job: SnapshotJob, re: RegExp) => re.test(job.title || '') || re.test(job.company || '');
+const matches = (job: BoardJob, re: RegExp) => re.test(job.title || '') || re.test(job.company || '');
 
-function categoriesFor(job: SnapshotJob): string[] {
+function categoriesFor(job: BoardJob): string[] {
   return MATCHERS.filter((matcher) => matches(job, matcher.re)).map((matcher) => matcher.label);
 }
 
-function buildPrepPrompt(job: SnapshotJob, detail: JobDetail | null, mode: PrepMode): string {
-  const location = field(job, 'location') || detail?.location || 'Not listed';
+function buildPrepPrompt(job: BoardJob, detail: JobDetail | null, mode: PrepMode): string {
+  const location = job.location || detail?.location || 'Not listed';
   const description = detail?.description ? plainText(detail.description) : '';
   const areas = categoriesFor(job);
   const brief = [
@@ -72,7 +77,7 @@ function buildPrepPrompt(job: SnapshotJob, detail: JobDetail | null, mode: PrepM
     `Company: ${job.company}`,
     `Location: ${location}`,
     areas.length > 0 ? `Role area: ${areas.slice(0, 2).join(', ')}` : '',
-    job.job_url ? `Posting: ${job.job_url}` : '',
+    job.apply_url ? `Posting: ${job.apply_url}` : '',
     description ? `\nJob description:\n${description.slice(0, 3500)}` : '',
   ]
     .filter(Boolean)
@@ -140,21 +145,23 @@ function EmptyState({
 }
 
 export default function InternJobsAlertsPage({ onBack, onPrepJob }: InternJobsAlertsPageProps) {
-  const [dashboard, setDashboard] = useState<DashboardPayload | null>(null);
+  const [jobs, setJobs] = useState<BoardJob[]>([]);
+  const [lastFetchedAt, setLastFetchedAt] = useState<string | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<CategoryLabel | null>(null);
   const [query, setQuery] = useState('');
   const [newOnly, setNewOnly] = useState(false);
+  const [remoteOnly, setRemoteOnly] = useState(false);
   const [trackedOnly, setTrackedOnly] = useState(false);
   const [tracked, setTracked] = useState<TrackMap>(() => loadTracked());
-  const [activeJob, setActiveJob] = useState<SnapshotJob | null>(null);
+  const [activeJob, setActiveJob] = useState<BoardJob | null>(null);
   const [detail, setDetail] = useState<JobDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [checking, setChecking] = useState(false);
+  const [checkNote, setCheckNote] = useState('');
   const detailCache = useRef<Map<string, JobDetail | null>>(new Map());
-
-  const jobs = useMemo(() => dashboard?.jobs ?? [], [dashboard?.jobs]);
 
   useEffect(() => {
     saveTracked(tracked);
@@ -168,12 +175,18 @@ export default function InternJobsAlertsPage({ onBack, onPrepJob }: InternJobsAl
     [jobs],
   );
 
-  const run = dashboard?.latestRun ?? null;
-  const newCount = run?.new_jobs_count ?? 0;
-  const updated = updatedText(run?.finished_at ?? run?.started_at);
-  const runTime = run?.finished_at ?? run?.started_at ?? null;
-  const staleDays = runTime ? Math.floor((Date.now() - Date.parse(runTime)) / 86_400_000) : null;
-  const isStale = staleDays !== null && staleDays > 14;
+  const newCount = useMemo(() => jobs.filter(isNewJob).length, [jobs]);
+  const remoteCount = useMemo(
+    () => jobs.filter((job) => job.remote_status === 'remote').length,
+    [jobs],
+  );
+
+  const updated = updatedText(lastFetchedAt);
+  const lastFetchedMs = lastFetchedAt ? Date.parse(lastFetchedAt) : NaN;
+  const staleDays = Number.isNaN(lastFetchedMs)
+    ? null
+    : Math.floor((Date.now() - lastFetchedMs) / 86_400_000);
+  const isStale = staleDays !== null && staleDays > 3;
 
   const trackedVisible = useMemo(
     () => jobs.filter((job) => Boolean(tracked[jobKey(job)])).length,
@@ -186,37 +199,42 @@ export default function InternJobsAlertsPage({ onBack, onPrepJob }: InternJobsAl
       const matcher = MATCHERS.find((entry) => entry.label === selectedCategory);
       if (matcher) list = list.filter((job) => matches(job, matcher.re));
     }
-    if (newOnly) list = list.filter((job) => job.rank_position <= newCount);
+    if (newOnly) list = list.filter(isNewJob);
+    if (remoteOnly) list = list.filter((job) => job.remote_status === 'remote');
     if (trackedOnly) list = list.filter((job) => Boolean(tracked[jobKey(job)]));
     const needle = query.trim().toLowerCase();
     if (needle) {
       list = list.filter((job) =>
-        [job.title, job.company, field(job, 'location'), field(job, 'salary')].some((value) =>
-          value.toLowerCase().includes(needle),
+        [job.title, job.company, job.location || '', job.salary || '', ...(job.tags || [])].some(
+          (value) => value.toLowerCase().includes(needle),
         ),
       );
     }
     return list;
-  }, [jobs, selectedCategory, newOnly, newCount, trackedOnly, tracked, query]);
+  }, [jobs, selectedCategory, newOnly, remoteOnly, trackedOnly, tracked, query]);
 
-  const hasFilters = Boolean(query.trim() || selectedCategory || newOnly || trackedOnly);
+  const hasFilters = Boolean(
+    query.trim() || selectedCategory || newOnly || remoteOnly || trackedOnly,
+  );
   const clearFilters = () => {
     setQuery('');
     setSelectedCategory(null);
     setNewOnly(false);
+    setRemoteOnly(false);
     setTrackedOnly(false);
   };
 
   const activeRecord = activeJob ? tracked[jobKey(activeJob)] ?? null : null;
   const activeCategories = activeJob ? categoriesFor(activeJob) : [];
 
-  const loadData = async (isMounted?: () => boolean) => {
+  const loadFeed = async (isMounted?: () => boolean) => {
     setLoading(true);
     setError('');
     try {
-      const dashboardPayload = await fetchInternJobsDashboard();
+      const feed = await fetchInternJobs();
       if (isMounted && !isMounted()) return;
-      setDashboard(dashboardPayload);
+      setJobs(feed.jobs);
+      setLastFetchedAt(feed.lastFetchedAt);
     } catch (loadError) {
       if (isMounted && !isMounted()) return;
       setError(loadError instanceof Error ? loadError.message : 'Failed to load roles.');
@@ -227,29 +245,39 @@ export default function InternJobsAlertsPage({ onBack, onPrepJob }: InternJobsAl
 
   useEffect(() => {
     let mounted = true;
-    loadData(() => mounted);
-
-    const interval = setInterval(() => {
-      if (mounted) loadData(() => mounted);
-    }, 10 * 60 * 1000);
-
+    loadFeed(() => mounted);
     return () => {
       mounted = false;
-      clearInterval(interval);
     };
   }, []);
 
+  // A board that has not been checked in six hours is stale enough to check
+  // once on open. The backend's cooldown keeps this from becoming a stampede.
+  const autoChecked = useRef(false);
+  useEffect(() => {
+    if (loading || autoChecked.current) return;
+    if (!lastFetchedAt) {
+      autoChecked.current = true;
+      checkForNewRoles();
+      return;
+    }
+    const age = Date.now() - Date.parse(lastFetchedAt);
+    if (Number.isNaN(age) || age < 6 * 60 * 60 * 1000) return;
+    autoChecked.current = true;
+    checkForNewRoles();
+  }, [loading, lastFetchedAt]);
+
   useEffect(() => {
     if (!activeJob) return;
-    const sourceId = activeJob.source_record_id;
-    if (!sourceId) {
+    const jobId = activeJob.id;
+    if (!jobId) {
       setDetail(null);
       setDetailError('');
       setDetailLoading(false);
       return;
     }
-    if (detailCache.current.has(sourceId)) {
-      setDetail(detailCache.current.get(sourceId) ?? null);
+    if (detailCache.current.has(jobId)) {
+      setDetail(detailCache.current.get(jobId) ?? null);
       setDetailError('');
       setDetailLoading(false);
       return;
@@ -259,10 +287,10 @@ export default function InternJobsAlertsPage({ onBack, onPrepJob }: InternJobsAl
     setDetail(null);
     setDetailError('');
     setDetailLoading(true);
-    fetchJobDetail(sourceId)
+    fetchJobDetail(jobId)
       .then((next) => {
         if (cancelled) return;
-        detailCache.current.set(sourceId, next);
+        detailCache.current.set(jobId, next);
         setDetail(next);
       })
       .catch(() => {
@@ -277,7 +305,7 @@ export default function InternJobsAlertsPage({ onBack, onPrepJob }: InternJobsAl
     };
   }, [activeJob]);
 
-  const setStatus = (job: SnapshotJob, status: TrackStatus | null) => {
+  const setStatus = (job: BoardJob, status: TrackStatus | null) => {
     setTracked((current) => {
       const key = jobKey(job);
       const next = { ...current };
@@ -290,7 +318,7 @@ export default function InternJobsAlertsPage({ onBack, onPrepJob }: InternJobsAl
     });
   };
 
-  const toggleSaved = (job: SnapshotJob) => {
+  const toggleSaved = (job: BoardJob) => {
     setTracked((current) => {
       const key = jobKey(job);
       const next = { ...current };
@@ -303,10 +331,43 @@ export default function InternJobsAlertsPage({ onBack, onPrepJob }: InternJobsAl
     });
   };
 
-  const openJob = (job: SnapshotJob) => {
+  const openJob = (job: BoardJob) => {
     setActiveJob(job);
     setDetail(null);
     setDetailError('');
+  };
+
+  const checkForNewRoles = async () => {
+    if (checking) return;
+    setChecking(true);
+    setCheckNote('Checking employer boards…');
+    try {
+      const start = await requestInternJobsRefresh();
+      let note = 'Feed updated just now.';
+      if (start.started || start.running) {
+        setCheckNote('Checking employer boards… this can take a minute.');
+        const deadline = Date.now() + 4 * 60 * 1000;
+        let finished = false;
+        while (Date.now() < deadline) {
+          await new Promise((resolve) => setTimeout(resolve, 4000));
+          const status = await fetchInternJobsStatus();
+          if (status.error) throw new Error(status.error);
+          if (!status.running) {
+            finished = true;
+            break;
+          }
+        }
+        if (!finished) throw new Error('The check is taking longer than expected.');
+      } else {
+        note = 'Checked recently. Showing the latest feed.';
+      }
+      await loadFeed();
+      setCheckNote(note);
+    } catch {
+      setCheckNote('Live checks are unavailable right now. Showing the last feed.');
+    } finally {
+      setChecking(false);
+    }
   };
 
   const wrap = 'mx-auto w-full max-w-5xl px-5 md:px-10';
@@ -337,138 +398,143 @@ export default function InternJobsAlertsPage({ onBack, onPrepJob }: InternJobsAl
                 Intern Alerts
               </h2>
               <p className="mt-2 max-w-xl text-[14px] leading-relaxed text-text-secondary">
-                A shortlist of internships and new-grad roles, ranked from the latest check. Save
-                the ones worth a closer look.
+                A live shortlist of internships and new-grad roles from employer job boards.
+                Search, save, and prep for the ones worth your time.
               </p>
-              {run && (
-                <p className="mt-3 text-[15px] text-text-secondary">
-                  <span className="font-medium text-text-primary">{jobs.length} roles</span>
-                  {newCount > 0 && (
-                    <>
-                      {' · '}
-                      <span className="font-medium text-text-primary">{newCount} new</span>
-                    </>
-                  )}
-                  {updated && <> · updated {updated}</>}
-                </p>
-              )}
+              <p className="mt-3 text-[15px] text-text-secondary">
+                <span className="font-medium text-text-primary">{jobs.length} roles</span>
+                {newCount > 0 && (
+                  <>
+                    {' · '}
+                    <span className="font-medium text-text-primary">{newCount} new</span>
+                  </>
+                )}
+                {updated && <> · checked {updated}</>}
+              </p>
               {isStale && (
                 <p className="mt-1.5 flex items-center gap-1.5 text-[12px] text-text-secondary">
                   <span className="inline-block h-1.5 w-1.5 rounded-full bg-sjsu-gold" aria-hidden="true" />
-                  Some roles may have closed since this snapshot.
+                  This feed hasn&apos;t been checked in a few days. Run a check to refresh it.
+                </p>
+              )}
+              {checkNote && (
+                <p className="mt-1.5 text-[12px] text-text-secondary" aria-live="polite">
+                  {checkNote}
                 </p>
               )}
             </div>
             <button
               type="button"
-              onClick={() => loadData()}
-              disabled={loading}
-              title="Reload the latest snapshot"
+              onClick={checkForNewRoles}
+              disabled={checking}
               className="inline-flex items-center gap-1.5 rounded-full border border-border-color px-3.5 py-1.5 text-[13px] font-medium text-text-primary transition-colors hover:border-text-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
             >
-              <RotateCw size={13} aria-hidden="true" className={loading ? 'animate-spin' : ''} />
-              {loading ? 'Reloading…' : 'Reload'}
+              <RefreshCw size={13} aria-hidden="true" className={checking ? 'animate-spin' : ''} />
+              {checking ? 'Checking…' : 'Check for new roles'}
             </button>
           </div>
 
-          {run && (
-            <div className="mt-5 border-t border-border-color pt-4">
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="relative w-full min-w-0 sm:w-auto sm:max-w-xs sm:flex-1">
-                  <Search
-                    size={15}
-                    aria-hidden="true"
-                    className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-secondary"
-                  />
-                  <label htmlFor="role-search" className="sr-only">
-                    Search roles
-                  </label>
-                  <input
-                    id="role-search"
-                    type="search"
-                    value={query}
-                    onChange={(event) => setQuery(event.target.value)}
-                    placeholder="Search role, company or place"
-                    className="h-9 w-full rounded-full border border-border-color bg-bg-main pl-9 pr-8 text-[13px] text-text-primary placeholder:text-text-secondary transition-colors hover:border-text-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary [&::-webkit-search-cancel-button]:appearance-none"
-                  />
-                  {query && (
-                    <button
-                      type="button"
-                      onClick={() => setQuery('')}
-                      aria-label="Clear search"
-                      className="absolute right-2 top-1/2 inline-flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-full text-text-secondary hover:bg-bg-hover hover:text-text-primary"
-                    >
-                      <X size={12} aria-hidden="true" />
-                    </button>
-                  )}
-                </div>
-
-                <div className="relative w-full sm:w-auto">
-                  <label htmlFor="category-select" className="sr-only">
-                    Filter by category
-                  </label>
-                  <select
-                    id="category-select"
-                    value={selectedCategory ?? ''}
-                    onChange={(event) =>
-                      setSelectedCategory(
-                        categories.find((entry) => entry.label === event.target.value)?.label ?? null,
-                      )
-                    }
-                    className="h-9 w-full appearance-none rounded-full border border-border-color bg-bg-main py-1.5 pl-3.5 pr-9 text-[12px] text-text-primary transition-colors hover:border-text-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:w-auto"
-                  >
-                    <option value="">All categories ({jobs.length})</option>
-                    {categories
-                      .filter((entry) => entry.count > 0 || entry.label === selectedCategory)
-                      .map((entry) => (
-                        <option key={entry.label} value={entry.label}>
-                          {entry.label} ({entry.count})
-                        </option>
-                      ))}
-                  </select>
-                  <ChevronDown
-                    size={13}
-                    aria-hidden="true"
-                    className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-text-secondary"
-                  />
-                </div>
-
-                {newCount > 0 && (
-                  <FilterChip active={newOnly} onClick={() => setNewOnly((value) => !value)}>
-                    New ({newCount})
-                  </FilterChip>
-                )}
-                <FilterChip active={trackedOnly} onClick={() => setTrackedOnly((value) => !value)}>
-                  My roles ({trackedVisible})
-                </FilterChip>
-                {hasFilters && (
+          <div className="mt-5 border-t border-border-color pt-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative w-full min-w-0 sm:w-auto sm:max-w-xs sm:flex-1">
+                <Search
+                  size={15}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-secondary"
+                />
+                <label htmlFor="role-search" className="sr-only">
+                  Search roles
+                </label>
+                <input
+                  id="role-search"
+                  type="search"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder="Search role, company or place"
+                  className="h-9 w-full rounded-full border border-border-color bg-bg-main pl-9 pr-8 text-[13px] text-text-primary placeholder:text-text-secondary transition-colors hover:border-text-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary [&::-webkit-search-cancel-button]:appearance-none"
+                />
+                {query && (
                   <button
                     type="button"
-                    onClick={clearFilters}
-                    className="text-[12px] font-medium text-text-secondary underline decoration-border-color underline-offset-4 transition-colors hover:text-text-primary"
+                    onClick={() => setQuery('')}
+                    aria-label="Clear search"
+                    className="absolute right-2 top-1/2 inline-flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-full text-text-secondary hover:bg-bg-hover hover:text-text-primary"
                   >
-                    Clear
+                    <X size={12} aria-hidden="true" />
                   </button>
                 )}
               </div>
 
-              <p className="mt-3 text-[12px] text-text-secondary" aria-live="polite">
-                {filteredJobs.length === jobs.length
-                  ? `${jobs.length} roles`
-                  : `${filteredJobs.length} of ${jobs.length} roles`}
-                {selectedCategory && (
-                  <>
-                    {' '}in <span className="font-medium text-text-primary">{selectedCategory}</span>
-                  </>
-                )}
-                {query.trim() && (
-                  <>
-                    {' '}matching <span className="font-medium text-text-primary">“{query.trim()}”</span>
-                  </>
-                )}
-              </p>
+              <div className="relative w-full sm:w-auto">
+                <label htmlFor="category-select" className="sr-only">
+                  Filter by category
+                </label>
+                <select
+                  id="category-select"
+                  value={selectedCategory ?? ''}
+                  onChange={(event) =>
+                    setSelectedCategory(
+                      categories.find((entry) => entry.label === event.target.value)?.label ?? null,
+                    )
+                  }
+                  className="h-9 w-full appearance-none rounded-full border border-border-color bg-bg-main py-1.5 pl-3.5 pr-9 text-[12px] text-text-primary transition-colors hover:border-text-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:w-auto"
+                >
+                  <option value="">All categories ({jobs.length})</option>
+                  {categories
+                    .filter((entry) => entry.count > 0 || entry.label === selectedCategory)
+                    .map((entry) => (
+                      <option key={entry.label} value={entry.label}>
+                        {entry.label} ({entry.count})
+                      </option>
+                    ))}
+                </select>
+                <ChevronDown
+                  size={13}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-text-secondary"
+                />
+              </div>
+
+              {newCount > 0 && (
+                <FilterChip active={newOnly} onClick={() => setNewOnly((value) => !value)}>
+                  New ({newCount})
+                </FilterChip>
+              )}
+              {remoteCount > 0 && (
+                <FilterChip active={remoteOnly} onClick={() => setRemoteOnly((value) => !value)}>
+                  Remote ({remoteCount})
+                </FilterChip>
+              )}
+              <FilterChip active={trackedOnly} onClick={() => setTrackedOnly((value) => !value)}>
+                My roles ({trackedVisible})
+              </FilterChip>
+              {hasFilters && (
+                <button
+                  type="button"
+                  onClick={clearFilters}
+                  className="text-[12px] font-medium text-text-secondary underline decoration-border-color underline-offset-4 transition-colors hover:text-text-primary"
+                >
+                  Clear
+                </button>
+              )}
             </div>
-          )}
+
+            <p className="mt-3 text-[12px] text-text-secondary" aria-live="polite">
+              {filteredJobs.length === jobs.length
+                ? `${jobs.length} roles`
+                : `${filteredJobs.length} of ${jobs.length} roles`}
+              {selectedCategory && (
+                <>
+                  {' '}in <span className="font-medium text-text-primary">{selectedCategory}</span>
+                </>
+              )}
+              {query.trim() && (
+                <>
+                  {' '}matching <span className="font-medium text-text-primary">“{query.trim()}”</span>
+                </>
+              )}
+            </p>
+          </div>
         </div>
       </header>
 
@@ -479,13 +545,8 @@ export default function InternJobsAlertsPage({ onBack, onPrepJob }: InternJobsAl
               {error}
             </div>
           )}
-          {run?.status === 'failed' && (
-            <div role="status" className="mb-6 border-l-2 border-sjsu-gold bg-gold-soft/60 px-4 py-3 text-sm text-text-primary">
-              The last update didn&apos;t finish, so this list may be out of date.
-            </div>
-          )}
 
-          {loading && !dashboard ? (
+          {loading && jobs.length === 0 ? (
             <div role="status" aria-label="Loading roles" className="animate-pulse border-t-[1.5px] border-rule">
               {[1, 2, 3, 4, 5].map((index) => (
                 <div key={index} className="flex items-start gap-4 border-b border-border-color py-4">
@@ -498,18 +559,19 @@ export default function InternJobsAlertsPage({ onBack, onPrepJob }: InternJobsAl
                 </div>
               ))}
             </div>
-          ) : dashboard && !run ? (
+          ) : jobs.length === 0 ? (
             <EmptyState
-              title="No roles have been collected yet."
-              body="The next check will fill this page. You can come back to it from the sidebar."
+              title="No live roles in the feed yet."
+              body="The board reads current internship postings from employer job boards. Run a check to look for roles."
+              action={{ label: 'Check for new roles', onClick: checkForNewRoles }}
             />
-          ) : dashboard ? (
+          ) : (
             <div className={`transition-opacity ${loading ? 'opacity-50' : ''}`} aria-busy={loading}>
               {filteredJobs.length === 0 ? (
                 <EmptyState
                   title={
                     trackedOnly
-                      ? 'No tracked roles in this snapshot.'
+                      ? 'No tracked roles in this feed.'
                       : selectedCategory
                         ? `No roles in ${selectedCategory}.`
                         : 'No roles match these filters.'
@@ -517,14 +579,13 @@ export default function InternJobsAlertsPage({ onBack, onPrepJob }: InternJobsAl
                   body={
                     trackedOnly
                       ? 'Bookmark a role, or mark one as applied, to keep it in My roles.'
-                      : 'Try a different search, category or filter. The list changes with each snapshot.'
+                      : 'Try a different search, category or filter. The feed updates when you check for new roles.'
                   }
                   action={{ label: 'Clear filters', onClick: clearFilters }}
                 />
               ) : (
                 <JobList
                   jobs={filteredJobs}
-                  newCount={newCount}
                   tracked={tracked}
                   onOpen={openJob}
                   onToggleSaved={toggleSaved}
@@ -536,7 +597,7 @@ export default function InternJobsAlertsPage({ onBack, onPrepJob }: InternJobsAl
                 and your saved roles stay in this browser.
               </p>
             </div>
-          ) : null}
+          )}
         </div>
       </div>
 

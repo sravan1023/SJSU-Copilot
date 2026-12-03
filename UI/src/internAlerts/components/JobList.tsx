@@ -1,21 +1,21 @@
 import { ArrowUpRight, Bookmark, BookmarkCheck } from 'lucide-react';
-import type { SnapshotJob } from '../types/pipeline';
+import type { BoardJob } from '../types/jobs';
 import {
-  field,
   initials,
+  isNewJob,
   jobKey,
   postedText,
+  remoteLabel,
   statusLabel,
   tintFor,
   type TrackMap,
 } from '../lib/jobDisplay';
 
 interface JobListProps {
-  jobs: SnapshotJob[];
-  newCount: number;
+  jobs: BoardJob[];
   tracked: TrackMap;
-  onOpen: (job: SnapshotJob) => void;
-  onToggleSaved: (job: SnapshotJob) => void;
+  onOpen: (job: BoardJob) => void;
+  onToggleSaved: (job: BoardJob) => void;
 }
 
 const NEW_BADGE =
@@ -30,12 +30,12 @@ function StatusBadge({ status }: { status: 'applied' | 'interviewing' }) {
   );
 }
 
-/** The latest snapshot as a shortlist: rank, company tile, role, place, age, save, apply. */
-export default function JobList({ jobs, newCount, tracked, onOpen, onToggleSaved }: JobListProps) {
+/** The live feed as a shortlist: company tile, role, place, age, save, apply. */
+export default function JobList({ jobs, tracked, onOpen, onToggleSaved }: JobListProps) {
   if (jobs.length === 0) {
     return (
       <p className="py-14 text-center font-display text-lg italic text-text-secondary">
-        No roles in this category right now.
+        No roles in this view right now.
       </p>
     );
   }
@@ -43,13 +43,14 @@ export default function JobList({ jobs, newCount, tracked, onOpen, onToggleSaved
   return (
     <ol className="border-t-[1.5px] border-rule">
       {jobs.map((job) => {
-        const location = field(job, 'location');
-        const salary = field(job, 'salary');
-        const posted = field(job, 'posted_date');
+        const posted = job.posted_date || job.fetched_at;
         const record = tracked[jobKey(job)];
         const status = record?.status;
-        const isNew = job.rank_position <= newCount;
+        const isNew = isNewJob(job);
         const saved = Boolean(record);
+        const workplace = remoteLabel(job.remote_status);
+        const showWorkplace =
+          workplace && !(job.location || '').toLowerCase().includes(workplace.toLowerCase());
 
         return (
           <li key={job.id} className="border-b border-border-color">
@@ -60,10 +61,6 @@ export default function JobList({ jobs, newCount, tracked, onOpen, onToggleSaved
                 aria-label={`View details for ${job.title} at ${job.company}`}
                 className="group flex min-w-0 flex-1 items-start gap-3 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:gap-4"
               >
-                <span className="hidden w-6 shrink-0 pt-2 font-mono text-[12px] text-text-secondary sm:block">
-                  {String(job.rank_position).padStart(2, '0')}
-                </span>
-
                 <span
                   aria-hidden="true"
                   className={`mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[12px] font-semibold text-text-primary ${tintFor(job.company)}`}
@@ -82,15 +79,27 @@ export default function JobList({ jobs, newCount, tracked, onOpen, onToggleSaved
                     {job.title}
                   </span>
                   <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-text-secondary">
-                    <span>{location || 'Location not listed'}</span>
-                    {salary && (
+                    <span>{job.location || 'Location not listed'}</span>
+                    {job.salary && (
                       <>
                         <span aria-hidden="true">·</span>
-                        <span>{salary}</span>
+                        <span>{job.salary}</span>
                       </>
                     )}
-                    {posted && <span className="sm:hidden">· {postedText(posted)}</span>}
+                    {showWorkplace && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="rounded-sm bg-bg-hover px-1.5 py-px text-[10.5px] font-medium text-text-secondary">
+                          {workplace}
+                        </span>
+                      </>
+                    )}
                   </span>
+                  {posted && (
+                    <span className="mt-0.5 block text-[11px] text-text-secondary sm:hidden">
+                      Posted {postedText(posted)}
+                    </span>
+                  )}
                 </span>
               </button>
 
@@ -117,9 +126,9 @@ export default function JobList({ jobs, newCount, tracked, onOpen, onToggleSaved
                 )}
               </button>
 
-              {job.job_url && (
+              {job.apply_url && (
                 <a
-                  href={job.job_url}
+                  href={job.apply_url}
                   target="_blank"
                   rel="noreferrer"
                   className="hidden shrink-0 items-center gap-1 pt-2 text-[13px] font-medium text-primary hover:underline sm:inline-flex"

@@ -12,6 +12,7 @@ import hashlib
 import os
 import re
 from datetime import datetime, timezone
+from html import unescape
 from typing import Any
 from xml.etree import ElementTree
 
@@ -523,26 +524,43 @@ async def _discover_ats_slugs(
 def _normalize_greenhouse_job(job: dict, display: str) -> dict:
     loc = job.get("location", {})
     location = loc.get("name", "") if isinstance(loc, dict) else str(loc or "")
+    departments = [d.get("name", "") for d in job.get("departments") or [] if d.get("name")]
+    offices = [o.get("name", "") for o in job.get("offices") or [] if o.get("name")]
+    remote = _normalize_remote_status(location)
     return {
         "id": str(job.get("id", "")),
         "title": job.get("title", ""),
         "company": display,
         "location": location,
         "apply_url": job.get("absolute_url", ""),
-        "posted_date": job.get("updated_at") or job.get("first_published"),
+        "posted_date": job.get("first_published") or job.get("updated_at"),
+        "description": unescape(job.get("content") or ""),
+        "remote_status": remote if remote != "unknown" else "",
+        "tags": departments + offices,
+        "job_type": "internship",
+        "experience_level": "internship",
     }
 
 
 def _normalize_lever_job(job: dict, display: str) -> dict:
     cats = job.get("categories") or {}
+    locations = [loc for loc in (cats.get("allLocations") or []) if loc]
+    location = cats.get("location") or ", ".join(locations)
+    commitment = cats.get("commitment") or ""
+    remote = _normalize_remote_status(str(job.get("workplaceType") or ""))
     return {
         "id": str(job.get("id", "")),
         "title": job.get("text", ""),
         "company": display,
-        "location": cats.get("location", ""),
+        "location": location,
         "apply_url": job.get("hostedUrl") or job.get("applyUrl", ""),
         "posted_date": job.get("createdAt"),
-        "tags": [cats.get("team", ""), cats.get("department", "")],
+        "description": job.get("descriptionPlain") or job.get("description") or "",
+        "remote_status": remote if remote != "unknown" else "",
+        "tags": [cats.get("team", ""), cats.get("department", ""), commitment],
+        "job_type": commitment,
+        "experience_level": commitment,
+        "salary": job.get("salaryRange") or "",
     }
 
 
@@ -550,6 +568,7 @@ def _normalize_ashby_job(job: dict, display: str) -> dict:
     loc = job.get("location") or ""
     if job.get("isRemote") and "remote" not in loc.lower():
         loc = f"{loc}, Remote" if loc else "Remote"
+    remote = _normalize_remote_status(str(job.get("workplaceType") or ("remote" if job.get("isRemote") else "")))
     return {
         "id": str(job.get("id", "")),
         "title": job.get("title", ""),
@@ -557,7 +576,11 @@ def _normalize_ashby_job(job: dict, display: str) -> dict:
         "location": loc,
         "apply_url": job.get("jobUrl") or job.get("applyUrl", ""),
         "posted_date": job.get("publishedAt"),
-        "remote_status": "remote" if job.get("isRemote") else "",
+        "description": job.get("descriptionPlain") or job.get("descriptionHtml") or "",
+        "remote_status": remote if remote != "unknown" else "",
+        "tags": [job.get("department", ""), job.get("team", ""), job.get("employmentType", "")],
+        "job_type": job.get("employmentType", ""),
+        "experience_level": job.get("employmentType", ""),
     }
 
 
@@ -569,7 +592,7 @@ async def _fetch_one_ats_board(
     async with sem:
         try:
             if ats == "greenhouse":
-                url = f"{_ATS_BASE_URLS['greenhouse']}/{slug}/jobs"
+                url = f"{_ATS_BASE_URLS['greenhouse']}/{slug}/jobs?content=true"
                 resp = await client.get(url, timeout=FETCH_TIMEOUT)
                 if resp.status_code != 200:
                     return []
@@ -597,7 +620,7 @@ async def _fetch_one_ats_board(
                 return [
                     _normalize_ashby_job(j, display)
                     for j in resp.json().get("jobs", [])
-                    if _INTERN_RE.search(j.get("title") or "")
+                    if _INTERN_RE.search(j.get("title") or "") and j.get("isListed", True)
                 ]
         except Exception:
             pass

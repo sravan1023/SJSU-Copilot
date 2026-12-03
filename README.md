@@ -12,7 +12,7 @@ A campus assistant for San José State University. Ask it a question about SJSU,
 
 **Degree Progress.** Mark the courses you've finished, are taking and plan to take, and see what's left for your program and what to take next.
 
-**Intern Alerts.** A shortlist of internship and new-grad roles, collected regularly. Search and filter the list, open a role for its details and employer link, save or track it in this browser, and ask Copilot to draft a cover letter, resume bullets or interview prep from the posting. Copilot links out; it never applies for you.
+**Intern Alerts.** A live shortlist of internship and new-grad roles, read from employer job boards. Search and filter the list, open a role for its real description and employer link, save or track it in this browser, and ask Copilot to draft a cover letter, resume bullets or interview prep from the posting. Copilot links out; it never applies for you.
 
 **Projects.** Group related chats, like an internship search or a single class, and keep notes beside them. Each project's notes open in the same block editor, and the Ask panel answers from them in place.
 
