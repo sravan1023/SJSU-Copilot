@@ -73,3 +73,6 @@ supabase/.temp/
 
 # Raw benchmark output (the summaries in backend/bench/ are kept)
 backend/bench/results/
+
+# leftover temp dirs from test/review runs
+backend/.test-tmp-*/

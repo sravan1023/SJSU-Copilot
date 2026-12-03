@@ -46,13 +46,14 @@ def _groq_ok(*deltas):
     )
 
 
-def _chat(routers, content="when is the add deadline", deltas=("Model answer.",)):
+def _chat(routers, content="when is the add deadline", deltas=("Model answer.",),
+          groq_response=None, stream_chat_patch=None, rag_sources=None):
     """POST /api/chat; return (frames, groq route, rag call count, timing record)."""
     rag_calls = []
 
     async def _rag(messages, audience=None, **_kw):
         rag_calls.append(1)
-        return RAG, RAG_SOURCES
+        return RAG, rag_sources or RAG_SOURCES
 
     capture = _Capture()
     logging.getLogger("timings").addHandler(capture)
@@ -72,8 +73,14 @@ def _chat(routers, content="when is the add deadline", deltas=("Model answer.",)
              patch.object(structured_answers, "ROUTERS", routers), \
              patch("routers.chat.build_rag_prompt", _rag), \
              patch.dict("os.environ", {"GROQ_API_KEY": "test-key"}):
-            route = mock.post(llm.GROQ_API_URL).mock(return_value=_groq_ok(*deltas))
-            frames = asyncio.run(go())
+            route = mock.post(llm.GROQ_API_URL).mock(
+                return_value=groq_response or _groq_ok(*deltas)
+            )
+            if stream_chat_patch is not None:
+                with patch("routers.chat.stream_chat", stream_chat_patch):
+                    frames = asyncio.run(go())
+            else:
+                frames = asyncio.run(go())
         timing = next(r for r in capture.records if r.getMessage() == "request timings")
         return frames, route, len(rag_calls), timing
     finally:
@@ -213,7 +220,7 @@ def test_empty_routers_leave_the_stream_unchanged():
     done = frames[-1]
     assert set(done) == {
         "done", "full_response", "validators_run", "validators_passed",
-        "repairs_applied", "sources", "request_id",
+        "repairs_applied", "sources", "request_id", "student_context_used",
     }
     assert rag_calls == 1 and route.call_count == 1
     assert "answer_route" not in timing.counters
@@ -246,3 +253,233 @@ async def _answer_with(text, seen):
             "student",
             "user",
         )
+
+
+
+# -- Hardening: contracts the seam enforces ------------------------------------
+
+PREFIX = Answer(mode="prefix", markdown=CARD_MD, route="crisis", card={"kind": "crisis"})
+
+
+def test_prefix_keeps_the_card_when_the_provider_returns_429():
+    # The crisis scenario: the card is on screen, then Groq says 429. An error
+    # frame would make the client discard the message, so the turn must end in
+    # a done frame that carries the card.
+    resp = httpx.Response(429, headers={"retry-after": "7"}, text="slow down")
+    frames, route, _, timing = _chat([_router(PREFIX)], groq_response=resp)
+
+    assert route.call_count == 1
+    assert not any("error" in f for f in frames)
+    done = frames[-1]
+    assert done["done"] is True and done["answer_mode"] == "prefix"
+    assert done["full_response"].startswith(CARD_MD + "\n\n")
+    assert done["full_response"].endswith(chat_router.PREFIX_FAILURE_LINE)
+    assert done["card"] == {"kind": "crisis"}
+    assert timing.outcome == "upstream_error"
+
+
+def test_prefix_keeps_the_card_when_generation_raises_mid_stream():
+    async def broken(**_kw):
+        yield 'data: {"token": "Partial "}\n\n'
+        raise RuntimeError("boom")
+
+    frames, _, _, timing = _chat([_router(PREFIX)], stream_chat_patch=broken)
+
+    assert not any("error" in f for f in frames)
+    done = frames[-1]
+    # What the client rendered (card, partial answer, note) is what gets saved.
+    shown = "".join(f["token"] for f in frames if "token" in f)
+    assert done["done"] is True and done["full_response"] == shown
+    assert done["full_response"] == (
+        CARD_MD + "\n\nPartial \n\n" + chat_router.PREFIX_FAILURE_LINE
+    )
+    assert timing.outcome == "error"
+
+
+def test_without_a_prefix_an_exception_still_ends_in_an_error_frame():
+    async def broken(**_kw):
+        raise RuntimeError("boom")
+        yield  # pragma: no cover
+
+    frames, _, _, _ = _chat([], stream_chat_patch=broken)
+    assert "error" in frames[-1] and "done" not in frames[-1]
+
+
+def test_prefix_keeps_the_card_when_retrieval_raises_after_the_prefix():
+    async def bad_rag(messages, audience=None, **_kw):
+        raise RuntimeError("search exploded")
+
+    async def go():
+        transport = httpx.ASGITransport(app=main.app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            res = await client.post(
+                "/api/chat",
+                json={"messages": [{"role": "user", "content": "deadline?"}]},
+                headers=AUTH_HEADERS,
+            )
+            return [json.loads(l[6:]) for l in res.text.splitlines() if l.startswith("data: ")]
+
+    with patch.object(structured_answers, "ROUTERS", [_router(PREFIX)]), \
+         patch("routers.chat.build_rag_prompt", bad_rag):
+        frames = asyncio.run(go())
+    assert frames[-1]["done"] is True and frames[-1]["full_response"].startswith(CARD_MD)
+    assert not any("error" in f for f in frames)
+
+
+def test_card_and_context_cannot_act_on_a_gated_turn():
+    card = Answer(mode="card", markdown="CARD", route="x")
+    ctx = Answer(mode="context", rag_prompt="Context: x", route="x")
+    for ans in (card, ctx):
+        frames, route, rag_calls, timing = _chat([_router(ans)], content="thanks")
+        assert route.call_count == 1  # the model answered; the router did not
+        assert frames[-1]["full_response"] == "Model answer."
+        assert "answer_mode" not in frames[-1]
+        assert timing.counters["structured_fallthrough"] == "gated"
+
+
+def test_prefix_may_act_on_a_gated_turn():
+    frames, route, _, timing = _chat([_router(PREFIX)], content="thanks")
+    assert frames[-1]["full_response"] == CARD_MD + "\n\nModel answer."
+    assert timing.counters["answer_mode"] == "prefix"
+
+
+def test_invalid_results_fall_through_and_are_recorded():
+    bad = [
+        "a string, not an Answer",
+        {"mode": "card", "markdown": "dict"},
+        Answer(mode="card", markdown=""),
+        Answer(mode="card", markdown="   "),
+        Answer(mode="context", rag_prompt=None),
+        Answer(mode="context", rag_prompt=""),
+        Answer(mode="prefix", markdown=""),
+        Answer(mode="bogus", markdown="x"),
+        Answer(mode="card", markdown="x", sources="not a list"),
+        Answer(mode="card", markdown="x", card="not a dict"),
+    ]
+    for result in bad:
+        frames, route, rag_calls, timing = _chat([_router(result)])
+        assert rag_calls == 1 and route.call_count == 1, result
+        assert frames[-1]["full_response"] == "Model answer.", result
+        assert not any("error" in f for f in frames), result
+        assert timing.counters["structured_fallthrough"] == "invalid", result
+
+
+def test_an_invalid_result_does_not_hide_a_later_valid_router():
+    good = Answer(mode="card", markdown="good", route="second")
+    frames, route, _, _ = _chat([_router(Answer(mode="card", markdown="")), _router(good)])
+    assert frames[-1]["full_response"] == "good" and route.call_count == 0
+
+
+def test_a_router_cannot_mutate_the_messages_the_model_receives():
+    async def vandal(q):
+        q.messages[-1]["content"] = "TAMPERED"
+        q.messages.append({"role": "user", "content": "INJECTED"})
+        return None
+
+    seen = []
+    frames, route, _, _ = _chat([vandal, _router(None, seen)], content="when is the add deadline")
+
+    body = json.loads(route.calls.last.request.content)["messages"]
+    assert [m["content"] for m in body[1:]] == ["when is the add deadline"]
+    # And the next router got a clean copy, not the vandal's.
+    assert seen[0].messages[-1]["content"] == "when is the add deadline"
+    assert len(seen[0].messages) == 1
+
+
+def test_prefix_sources_are_appended_after_retrieval_sources_without_duplicates():
+    extra = [
+        {"title": "Dup", "url": "https://www.sjsu.edu/retrieved"},
+        {"title": "Cares", "url": "https://www.sjsu.edu/sjsucares/"},
+    ]
+    ans = Answer(mode="prefix", markdown=CARD_MD, sources=extra)
+    frames, _, _, _ = _chat([_router(ans)])
+    # Retrieval's [1] stays [1]; the router's new source follows it.
+    assert frames[-1]["sources"] == [RAG_SOURCES[0], extra[1]]
+
+
+def test_prefix_sources_survive_a_failed_generation():
+    extra = [{"title": "Cares", "url": "https://www.sjsu.edu/sjsucares/"}]
+    ans = Answer(mode="prefix", markdown=CARD_MD, sources=extra)
+    frames, _, _, _ = _chat([_router(ans)], groq_response=httpx.Response(500, text="down"))
+    assert frames[-1]["done"] is True and frames[-1]["sources"] == RAG_SOURCES + extra
+
+
+def test_a_failed_prefix_turn_keeps_retrieval_sources_first():
+    # The model streamed "[1]" before the provider died, so [1] must still be
+    # the retrieval page, not the card's.
+    retrieved = [
+        {"title": f"Page {i}", "url": f"https://www.sjsu.edu/page{i}"} for i in range(1, 4)
+    ]
+    extra = [{"title": "Cares", "url": "https://www.sjsu.edu/sjsucares/"}]
+    ans = Answer(mode="prefix", markdown=CARD_MD, sources=extra)
+
+    async def broken(**_kw):
+        yield 'data: {"token": "See [1]"}\n\n'
+        raise httpx.ReadError("connection reset")
+
+    frames, _, _, timing = _chat(
+        [_router(ans)], stream_chat_patch=broken, rag_sources=retrieved
+    )
+
+    done = frames[-1]
+    assert done["done"] is True and not any("error" in f for f in frames)
+    assert "See [1]" in done["full_response"]
+    assert done["sources"] == retrieved + extra
+    assert done["sources"][:3] == retrieved
+    assert timing.outcome == "error"
+
+
+def test_a_failed_prefix_turn_on_a_provider_error_frame_keeps_retrieval_sources_first():
+    retrieved = [{"title": "Page 1", "url": "https://www.sjsu.edu/page1"}]
+    extra = [{"title": "Cares", "url": "https://www.sjsu.edu/sjsucares/"}]
+    ans = Answer(mode="prefix", markdown=CARD_MD, sources=extra)
+    frames, _, _, timing = _chat(
+        [_router(ans)], groq_response=httpx.Response(500, text="down"), rag_sources=retrieved
+    )
+    assert frames[-1]["sources"] == retrieved + extra
+    assert timing.outcome == "upstream_error"
+
+
+def test_a_render_failure_releases_the_slot_and_ends_in_an_error_frame():
+    from services import student_context as student_ctx
+    import ratelimit
+
+    def boom(_ctx):
+        raise RuntimeError("render exploded")
+
+    payload = {
+        "messages": [{"role": "user", "content": "what classes do I need"}],
+        "model": "quality",
+        "student_context": {"program": "Computer Science"},
+    }
+
+    async def go():
+        transport = httpx.ASGITransport(app=main.app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            out = []
+            for _ in range(2):
+                res = await client.post("/api/chat", json=payload, headers=AUTH_HEADERS)
+                frames = [json.loads(l[6:]) for l in res.text.splitlines() if l.startswith("data: ")]
+                out.append((res.status_code, frames))
+            return out
+
+    env = {
+        "GROQ_API_KEY": "test-key",
+        "DEGREE_CONTEXT_ENABLED": "true",
+        # Enforcement on with a cap of one: a leaked slot makes the second call a 429.
+        "RATE_LIMIT_ENABLED": "true",
+        "MAX_CONCURRENT_PER_PRINCIPAL": "1",
+    }
+    ratelimit.clear_rate_limits()
+    try:
+        with patch.object(student_ctx, "render", boom), \
+             patch("routers.chat.build_rag_prompt", lambda *a, **k: (_ for _ in ()).throw(AssertionError("unreached"))), \
+             patch.dict("os.environ", env):
+            results = asyncio.run(go())
+        assert ratelimit._inflight == {}
+    finally:
+        ratelimit.clear_rate_limits()
+
+    for status, frames in results:
+        assert status == 200  # the second request was not turned away at the cap
+        assert "error" in frames[-1] and "done" not in frames[-1]

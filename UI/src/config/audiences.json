@@ -43,7 +43,7 @@
       "promptContext": "You are helping a currently enrolled SJSU student. Assume they have a MySJSU account and can reach student services directly.",
       "suggestions": [
         { "title": "Degree Requirements", "subtitle": "What classes do I need to graduate?", "prompt": "What classes do I need to graduate?" },
-        { "title": "Registration Dates", "subtitle": "When is the deadline for Spring 2026?", "prompt": "When is the registration deadline for Spring 2026?" },
+        { "title": "Registration Dates", "subtitle": "When do I register for next semester?", "prompt": "When does registration open for next semester, and what are the add and drop deadlines?" },
         { "title": "Professor Office Hours", "subtitle": "Where can I find my professors?", "prompt": "Where can I find my professors' office hours?" },
         { "title": "Financial Aid", "subtitle": "When does my FAFSA need to be in?", "prompt": "When is the FAFSA deadline and how do I check my aid status?" },
         { "title": "Internship Opportunities", "subtitle": "Show me roles for Software Engineering", "prompt": "Show me internship roles for Software Engineering" },

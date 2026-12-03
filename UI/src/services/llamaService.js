@@ -196,6 +196,8 @@ export async function sendMessage({ messages, model = DEFAULT_MODEL_KEY, onChunk
           validatorsPassed: parsed.validators_passed ?? true,
           repairsApplied: parsed.repairs_applied || [],
           sources: parsed.sources || [],
+          // Set for structured answers, e.g. { kind: 'crisis' } for the crisis card.
+          card: parsed.card || null,
           requestId: parsed.request_id || requestId,
         };
       }

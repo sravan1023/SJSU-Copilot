@@ -15,7 +15,9 @@ import ratelimit
 from auth import Principal
 from ratelimit import rate_limited
 from services import structured_answers
+from services import student_context as student_ctx
 from services.llm import stream_chat, generate_title
+from services.token_budget import count_tokens
 from services.web_search import build_rag_prompt
 from services.conversation_state import (
     analyze_conversation_state,
@@ -83,6 +85,11 @@ class ChatRequest(BaseModel):
     # is total, and rejecting a request because a client sent a stale audience
     # id would break the chat over a cosmetic field.
     audience: str | None = Field(default=None, max_length=32)
+    # The student's own profile facts, for the generation prompt only. Bounds are
+    # on the model (an oversize or unknown-field payload is a 422). A guest's, or
+    # any when DEGREE_CONTEXT_ENABLED is off, is dropped below rather than
+    # rejected: a client that sends it has done nothing wrong.
+    student_context: student_ctx.StudentContext | None = None
 
     _check_messages = field_validator("messages")(_check_total_chars)
 
@@ -149,6 +156,61 @@ async def _structured_answer(
     return answer
 
 
+# Shown when the model could not finish after a prefix card was already emitted.
+PREFIX_FAILURE_LINE = "I couldn't finish the rest of this answer — please try again."
+
+
+def _merge_sources(model_sources: list[dict] | None, extra: list[dict]) -> list[dict]:
+    """Retrieval sources first, so the model's [N] numbers stay valid."""
+    merged = list(model_sources or [])
+    seen = {s.get("url") for s in merged}
+    for s in extra or []:
+        if s.get("url") not in seen:
+            merged.append(s)
+            seen.add(s.get("url"))
+    return merged
+
+
+def _prefix_failure_frames(
+    prefix: str,
+    streamed: str,
+    answer,
+    request_id: str,
+    retrieval_sources: list[dict] | None = None,
+) -> list[str]:
+    """Close a prefix-mode turn whose generation failed, keeping the card.
+
+    The client throws on an `error` frame and the UI then overwrites the message
+    and persists nothing, so a `replace` before the error would not save the
+    card. A terminal `done` whose full_response is the card plus a short note
+    is the only shape that keeps and stores it. `streamed` is whatever model
+    text the client already rendered, so the saved text matches the screen.
+
+    `retrieval_sources` go first, as in the normal done frame: the model may
+    already have streamed "[1]", and that must keep pointing at the page it
+    cited, not at the card's.
+    """
+    note = ("\n\n" if streamed else "") + PREFIX_FAILURE_LINE
+    done = {
+        "done": True,
+        "full_response": prefix + streamed + note,
+        "validators_run": [],
+        "validators_passed": True,
+        "repairs_applied": [],
+        "answer_mode": "prefix",
+        # The answer was cut short, so the "based on your profile" caveat has
+        # nothing to attach to.
+        "student_context_used": False,
+        "request_id": request_id,
+    }
+    if answer.card is not None:
+        done["card"] = answer.card
+    merged = _merge_sources(retrieval_sources, answer.sources)
+    if merged:
+        done["sources"] = merged
+    return [_sse({"token": note}), _sse(done)]
+
+
 def _prepend_to_full_text(frame: str, prefix: str, answer) -> str:
     """Make the done and replace frames carry the prefix the client already saw.
 
@@ -170,6 +232,8 @@ def _prepend_to_full_text(frame: str, prefix: str, answer) -> str:
         payload["answer_mode"] = "prefix"
         if answer.card is not None:
             payload["card"] = answer.card
+        if answer.sources:
+            payload["sources"] = _merge_sources(payload.get("sources"), answer.sources)
     return _sse(payload)
 
 
@@ -241,7 +305,25 @@ async def chat(
         observability.record("audience", audience)
         observability.record("history_messages", len(messages))
         outcome = "ok"
+        # Set before anything can raise, so the failure paths can tell whether a
+        # prefix card is already on the client's screen. `streamed` is the model
+        # text sent after it.
+        prefix_text, streamed, structured = "", "", None
+        retrieval_sources: list[dict] = []
+        student_context_prompt = None
         try:
+            # Decided once, here, and kept out of `messages` and out of every call
+            # retrieval makes: the digest may only ever reach the generation prompt.
+            if req.student_context is None:
+                observability.record("student_context", "none")
+            elif principal.kind != "user":
+                observability.record("student_context", "dropped_guest")
+            elif not student_ctx.enabled():
+                observability.record("student_context", "disabled")
+            else:
+                student_context_prompt = student_ctx.render(req.student_context) or None
+                observability.record("student_context", student_ctx.label(req.student_context))
+                observability.record("student_context_tokens", count_tokens(student_context_prompt))
             yield _sse({"status": "received", "request_id": request_id})
 
             with observability.stage("behavior_compute"):
@@ -272,6 +354,7 @@ async def chat(
                     "validators_passed": True,
                     "repairs_applied": [],
                     "answer_mode": "structured",
+                    "student_context_used": False,
                     "card": structured.card,
                     "request_id": request_id,
                 }
@@ -282,7 +365,6 @@ async def chat(
 
             yield _sse({"status": "searching"})
 
-            prefix_text = ""
             if structured is not None and structured.mode == "prefix":
                 # Verbatim, then a separator frame, so the emitted markdown
                 # stays byte-equal to its source and the model's answer starts
@@ -294,6 +376,12 @@ async def chat(
             rag_prompt, sources = None, []
             if structured is not None and structured.mode == "context":
                 rag_prompt, sources = structured.rag_prompt, structured.sources
+            elif structured is not None and structured.route == "crisis_card":
+                # A crisis or basic-needs turn is not searched (user, 2026-12-02):
+                # its text never goes to the query rewrite, DDGS or the embedding
+                # API. The card already carries SJSU's resources; the model
+                # answers from the conversation alone.
+                observability.record("retrieval", "skipped_crisis")
             else:
                 with observability.stage("rag.total"):
                     async for item in _retrieve_with_keepalive(
@@ -303,6 +391,7 @@ async def chat(
                             rag_prompt, sources = item[1]
                         else:
                             yield item
+            retrieval_sources = sources
 
             # Retrieval can take seconds; don't pay for generation if the user
             # already navigated away or hit stop.
@@ -326,10 +415,22 @@ async def chat(
                 sources=sources,
                 request_id=request_id,
                 audience=audience,
+                student_context_prompt=student_context_prompt,
             ):
                 if frame.startswith('data: {"error"'):
                     outcome = "upstream_error"
+                    if prefix_text:
+                        for out in _prefix_failure_frames(
+                            prefix_text, streamed, structured, request_id, retrieval_sources
+                        ):
+                            yield out
+                        return
                 if prefix_text:
+                    if frame.startswith('data: {"token"'):
+                        try:
+                            streamed += json.loads(frame[len("data: "):]).get("token", "")
+                        except json.JSONDecodeError:
+                            pass
                     frame = _prepend_to_full_text(frame, prefix_text, structured)
                 yield frame
 
@@ -348,7 +449,13 @@ async def chat(
             # client understood, or truncated the stream with no terminal frame.
             outcome = "error"
             logger.exception("chat stream failed", extra={"request_id": request_id})
-            yield _sse({"error": "Something went wrong generating this answer."})
+            if prefix_text:
+                for out in _prefix_failure_frames(
+                    prefix_text, streamed, structured, request_id, retrieval_sources
+                ):
+                    yield out
+            else:
+                yield _sse({"error": "Something went wrong generating this answer."})
         finally:
             # The stream is over here and only here; releasing at handler
             # return would under-count every streaming turn.

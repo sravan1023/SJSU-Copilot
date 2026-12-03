@@ -1,24 +1,19 @@
-import { useState, useRef, useCallback } from 'react';
+import { useState, useRef, useCallback, useEffect } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import {
-  Send,
+  ArrowUp,
   ThumbsUp,
   ThumbsDown,
-  Edit2,
-  Paperclip,
-  Mic,
+  Pencil,
   RotateCw,
   Copy,
   Check,
   X,
   Loader2,
-  ExternalLink,
   ChevronLeft,
   ChevronRight,
-  Code2,
-  Sliders,
-  Sparkles,
+  Folder,
 } from 'lucide-react';
 import { SuggestionCard } from './Common';
 
@@ -34,25 +29,15 @@ function CodeBlock({ language, children }) {
   };
 
   return (
-    <div className="relative group/code my-3 rounded-lg overflow-hidden border border-border-color">
-      {/* Header bar */}
-      <div className="flex items-center justify-between bg-[#1e1e2e] dark:bg-[#0d1117] px-4 py-1.5 text-xs">
-        <span className="text-gray-400 flex items-center gap-1.5">
-          <Code2 size={12} />
-          {language || 'code'}
-        </span>
-        <button
-          onClick={handleCopy}
-          className="flex items-center gap-1 text-gray-400 hover:text-white transition-colors"
-        >
+    <div className="my-4 overflow-hidden rounded-md border border-border-color">
+      <div className="flex items-center justify-between border-b border-white/10 bg-[#1C1B18] px-3.5 py-1.5">
+        <span className="font-mono text-[11px] uppercase tracking-wider text-[#A39D91]">{language || 'code'}</span>
+        <button onClick={handleCopy} className="flex items-center gap-1 text-[11px] text-[#A39D91] hover:text-[#ECE6DA] transition-colors">
           {copied ? <><Check size={12} /> Copied</> : <><Copy size={12} /> Copy</>}
         </button>
       </div>
-      {/* Code content */}
-      <pre className="bg-[#1e1e2e] dark:bg-[#0d1117] px-4 py-3 overflow-x-auto text-sm leading-relaxed">
-        <code className={`text-gray-200 ${language ? `language-${language}` : ''}`}>
-          {code}
-        </code>
+      <pre className="overflow-x-auto bg-[#1C1B18] px-4 py-3 text-[13px] leading-relaxed">
+        <code className={`font-mono text-[#ECE6DA] ${language ? `language-${language}` : ''}`}>{code}</code>
       </pre>
     </div>
   );
@@ -79,51 +64,62 @@ function formatReferences(text) {
   return `${before}References\n${items.join('\n')}`.trimEnd();
 }
 
-function MarkdownContent({ text }) {
+// Models break lines inside table cells with `<br>`, since a markdown table
+// cell can't hold a newline. Raw HTML is otherwise shown as text, so this turns
+// only that one tag into a real line break; every other tag stays inert text.
+const BR_TAG = /^<br\s*\/?>$/i;
+function rehypeLineBreaks() {
+  const walk = (node) => {
+    if (!node.children) return;
+    node.children = node.children.map((child) =>
+      child.type === 'raw' && BR_TAG.test(child.value.trim())
+        ? { type: 'element', tagName: 'br', properties: {}, children: [] }
+        : child,
+    );
+    node.children.forEach(walk);
+  };
+  return walk;
+}
+
+export function MarkdownContent({ text }) {
   const formatted = formatReferences(text);
   return (
     <ReactMarkdown
       remarkPlugins={[remarkGfm]}
+      rehypePlugins={[rehypeLineBreaks]}
       components={{
         code({ inline, className, children, ...props }) {
           const match = /language-(\w+)/.exec(className || '');
           if (!inline && (match || String(children).includes('\n'))) {
             return <CodeBlock language={match?.[1]}>{children}</CodeBlock>;
           }
-          return (
-            <code className="bg-black/10 dark:bg-white/10 px-1.5 py-0.5 rounded text-[13px] font-mono" {...props}>
-              {children}
-            </code>
-          );
+          return <code {...props}>{children}</code>;
         },
         a({ href, children }) {
-          return (
-            <a href={href} target="_blank" rel="noopener noreferrer" className="text-sjsu-gold hover:underline inline-flex items-center gap-0.5">
-              {children}<ExternalLink size={11} className="inline ml-0.5" />
-            </a>
-          );
+          return <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>;
         },
         p({ children }) {
-          return <p className="mb-3 last:mb-0">{children}</p>;
+          return <p className="mb-3.5 last:mb-0">{children}</p>;
         },
         ul({ children }) {
-          return <ul className="list-disc ml-5 mb-3 space-y-1">{children}</ul>;
+          return <ul className="mb-3.5 ml-5 list-disc space-y-1.5 marker:text-sjsu-gold">{children}</ul>;
         },
         ol({ children }) {
-          return <ol className="list-decimal ml-5 mb-3 space-y-1">{children}</ol>;
+          return <ol className="mb-3.5 ml-5 list-decimal space-y-1.5 marker:font-mono marker:text-[0.85em] marker:text-text-secondary">{children}</ol>;
         },
-        li({ children }) {
-          return <li className="leading-relaxed">{children}</li>;
+        table({ children }) {
+          return (
+            <div className="my-4 overflow-x-auto">
+              <table className="w-full border-collapse text-sm">{children}</table>
+            </div>
+          );
         },
-        strong({ children }) {
-          return <strong className="font-semibold">{children}</strong>;
+        th({ children }) {
+          return <th className="border-b-[1.5px] border-rule px-2 py-1.5 text-left font-semibold">{children}</th>;
         },
-        blockquote({ children }) {
-          return <blockquote className="border-l-3 border-sjsu-gold pl-4 italic text-text-secondary my-3">{children}</blockquote>;
+        td({ children }) {
+          return <td className="border-b border-border-color px-2 py-1.5 align-top">{children}</td>;
         },
-        h1({ children }) { return <h1 className="text-xl font-bold mb-2 mt-4">{children}</h1>; },
-        h2({ children }) { return <h2 className="text-lg font-bold mb-2 mt-3">{children}</h2>; },
-        h3({ children }) { return <h3 className="text-base font-semibold mb-1 mt-2">{children}</h3>; },
       }}
     >
       {formatted}
@@ -136,12 +132,59 @@ function MarkdownContent({ text }) {
 // Kept here rather than in App so the wording lives with the presentation —
 // audience-specific copy will replace these.
 const STATUS_LABELS = {
-  received: 'Thinking',
-  searching: 'Searching university sources',
-  generating: 'Writing answer',
+  received: 'Reading your question',
+  searching: 'Checking SJSU sources',
+  generating: 'Writing the answer',
 };
 
-const statusLabelFor = (key) => STATUS_LABELS[key] || 'Thinking';
+const statusLabelFor = (key) => STATUS_LABELS[key] || 'Reading your question';
+
+function StatusLine({ status }) {
+  return (
+    <div role="status" className="select-none">
+      <p className="font-display text-[15px] italic text-text-secondary">{statusLabelFor(status)}…</p>
+      <div className="mt-2 h-[2px] w-40 overflow-hidden rounded-full bg-border-color">
+        <div className="h-full w-1/3 rounded-full bg-sjsu-gold animate-[copilot-progress_1.4s_ease-in-out_infinite]" />
+      </div>
+    </div>
+  );
+}
+
+function greeting(now = new Date()) {
+  const h = now.getHours();
+  return h < 5 ? 'Working late' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+}
+
+const dateLine = (now = new Date()) =>
+  now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+
+const quietButton =
+  'p-1.5 rounded text-text-secondary hover:text-text-primary hover:bg-bg-hover transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-primary';
+
+function VersionNav({ msg }) {
+  if (!msg.versions || msg.versions.length <= 1) return null;
+  return (
+    <div className="mt-1.5 flex items-center gap-1 text-[11px] text-text-secondary">
+      <button
+        onClick={() => msg.onVersionChange?.(msg.versionIndex - 1)}
+        disabled={msg.versionIndex <= 0}
+        className="p-0.5 rounded hover:bg-bg-hover disabled:opacity-30"
+        aria-label="Previous version"
+      >
+        <ChevronLeft size={12} />
+      </button>
+      <span className="font-mono">{msg.versionIndex + 1}/{msg.versions.length}</span>
+      <button
+        onClick={() => msg.onVersionChange?.(msg.versionIndex + 1)}
+        disabled={msg.versionIndex >= msg.versions.length - 1}
+        className="p-0.5 rounded hover:bg-bg-hover disabled:opacity-30"
+        aria-label="Next version"
+      >
+        <ChevronRight size={12} />
+      </button>
+    </div>
+  );
+}
 
 // ── Main component ───────────────────────────────────────────
 export default function MainChat({
@@ -162,9 +205,9 @@ export default function MainChat({
   onEditAndResubmit,
   onSuggestionClick,
   onFeedback,
-  onBehaviorSettings,
-  hasConversation,
-  activeBehaviorScope,
+  firstName,
+  project,
+  onOpenProject,
 }) {
   const chatContainerRef = useRef(null);
 
@@ -237,84 +280,121 @@ export default function MainChat({
     }
   };
 
-  return (
-    <main className="flex-1 flex flex-col relative bg-bg-main transition-colors duration-300 min-w-0">
-      {/* Top Navigation */}
-      <header className="flex items-center justify-between px-10 py-5 z-10 transition-colors duration-300">
-        <div className="flex items-center gap-4 ml-auto">
-          {hasConversation && (() => {
-            const isConvo = activeBehaviorScope === 'conversation';
-            const isProject = activeBehaviorScope === 'project';
-            const isAuto = !isConvo && !isProject;
-            const ScopeIcon = isAuto ? Sparkles : Sliders;
-            return (
-              <button
-                onClick={onBehaviorSettings}
-                className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm font-medium border transition-colors ${
-                  isConvo
-                    ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-500'
-                    : isProject
-                      ? 'bg-sjsu-gold/10 border-sjsu-gold/30 text-sjsu-gold'
-                      : 'bg-violet-500/5 border-violet-500/20 text-violet-400 hover:bg-violet-500/10'
-                }`}
-                title={
-                  isConvo ? 'Manual override active for this chat — click to edit'
-                  : isProject ? 'Manual override active for this project — click to edit'
-                  : 'Auto-adapted to your conversation — click to override'
-                }
-              >
-                <ScopeIcon size={14} />
-                <span className="hidden sm:inline">
-                  {isConvo ? 'Chat Override' : isProject ? 'Project Override' : 'Auto'}
-                </span>
-              </button>
-            );
-          })()}
-          <select
-            value={selectedModel}
-            onChange={(e) => setSelectedModel(e.target.value)}
-            className="bg-bg-surface border border-border-color text-text-primary text-sm rounded-lg px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-sjsu-gold/30 cursor-pointer transition-colors"
-          >
-            <option value="fast">Fast</option>
-            <option value="quality">Thinking</option>
-          </select>
-        </div>
-      </header>
+  // The composer grows with its text, up to a limit.
+  const composerRef = useRef(null);
+  useEffect(() => {
+    const el = composerRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
+    // No scrollbar until the text outgrows the cap.
+    el.style.overflowY = el.scrollHeight > 200 ? 'auto' : 'hidden';
+  }, [input]);
 
-      {/* Chat Content */}
-      <div
-        ref={chatContainerRef}
-        onScroll={handleChatScroll}
-        className="flex-1 overflow-y-auto px-8 md:px-16 py-6 pb-40 scrollbar-hide"
-      >
-        {messages.length === 0 ? (
-          <div className="h-full flex flex-col items-center justify-center">
-            <div className="relative text-center mb-10">
-              <h1 className="text-7xl font-display font-bold text-text-primary/10 select-none pointer-events-none tracking-tighter leading-none transition-colors duration-300">
-                SJSU <br /> COPILOT
-              </h1>
-              {/* The wordmark above is decorative. This is the line that
-                  actually addresses the person, and it differs per audience --
-                  an alum and a visitor are not asking the same kinds of
-                  question. */}
-              {audience?.welcomeHeadline && (
-                <p className="mt-4 text-lg text-text-secondary">{audience.welcomeHeadline}</p>
-              )}
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 w-full max-w-3xl">
-              {(audience?.suggestions || []).map((card) => (
-                <SuggestionCard
-                  key={card.title}
-                  title={card.title}
-                  subtitle={card.subtitle}
-                  onClick={() => handleSuggestionClick(card.prompt)}
-                />
+  // Inside a project, a way back to it sits where the date line would.
+  const projectCrumb = project ? (
+    <button
+      type="button"
+      onClick={() => onOpenProject?.(project.id)}
+      className="group inline-flex max-w-full items-center gap-1.5 rounded-sm text-[13px] text-text-secondary transition-colors hover:text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+    >
+      <Folder size={13} aria-hidden="true" className="shrink-0 text-sjsu-gold" />
+      <span className="truncate font-medium">{project.name}</span>
+    </button>
+  ) : null;
+
+  const composer = (
+    <>
+      <div className="rounded-xl border border-border-color bg-bg-input shadow-[0_1px_2px_rgba(28,27,24,0.05)] transition-colors focus-within:border-text-secondary">
+        <textarea
+          ref={composerRef}
+          rows={1}
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              if (input.trim()) handleSend();
+            }
+          }}
+          aria-label="Your question"
+          placeholder="Ask about deadlines, classes, your program…"
+          className="block max-h-[200px] w-full resize-none overflow-y-hidden bg-transparent px-4 pt-3.5 pb-1 text-[15px] leading-relaxed text-text-primary placeholder:text-text-secondary focus:outline-none"
+        />
+        <div className="flex items-center justify-between gap-3 px-2.5 pb-2.5 pt-1">
+          <div className="flex items-center gap-2">
+            <div role="radiogroup" aria-label="Model" className="flex rounded-full border border-border-color p-0.5 text-xs">
+              {[['fast', 'Fast'], ['quality', 'Thorough']].map(([value, label]) => (
+                <button
+                  key={value}
+                  role="radio"
+                  aria-checked={selectedModel === value}
+                  onClick={() => setSelectedModel(value)}
+                  className={`rounded-full px-3 py-1 font-medium transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-primary ${
+                    selectedModel === value ? 'bg-brand text-on-brand' : 'text-text-secondary hover:text-text-primary'
+                  }`}
+                >
+                  {label}
+                </button>
               ))}
             </div>
           </div>
+          <button
+            onClick={handleSend}
+            disabled={!input.trim()}
+            aria-label="Send"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand text-on-brand transition-opacity hover:bg-brand-hover disabled:opacity-25 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-bg-input"
+          >
+            <ArrowUp size={16} />
+          </button>
+        </div>
+      </div>
+      <p className="mt-2 text-center text-[11px] text-text-secondary">
+        Answers can be wrong. Check MySJSU for your own records.
+      </p>
+    </>
+  );
+
+  return (
+    <main className="flex-1 flex flex-col relative bg-bg-main transition-colors duration-300 min-w-0">
+      {/* Chat content */}
+      <div
+        ref={chatContainerRef}
+        onScroll={handleChatScroll}
+        className={`relative flex-1 overflow-y-auto px-6 md:px-12 ${messages.length === 0 ? 'py-10' : 'pt-10 pb-44'}`}
+      >
+        {messages.length === 0 ? (
+          <div className="mx-auto flex min-h-full w-full max-w-2xl flex-col justify-center">
+            {projectCrumb ? <p>{projectCrumb}</p> : <p className="kicker">{dateLine()}</p>}
+            <h1 className="mt-3 font-display text-[44px] md:text-[56px] font-medium leading-[1.02] tracking-tight text-text-primary">
+              {greeting()}{firstName ? <>, <span className="italic text-primary">{firstName}</span></> : ''}.
+            </h1>
+            {/* Differs per audience: an alum and a visitor ask different things. */}
+            <p className="mt-3 font-display text-xl text-text-secondary">
+              {audience?.welcomeHeadline || 'What can I help you find?'}
+            </p>
+
+            <div className="mt-8">{composer}</div>
+
+            {(audience?.suggestions || []).length > 0 && (
+              <section className="mt-12" aria-labelledby="suggestions-heading">
+                <h2 id="suggestions-heading" className="kicker border-b border-border-color pb-2">Or try one of these</h2>
+                <div className="grid grid-cols-1 md:grid-cols-2 md:gap-x-10">
+                  {(audience?.suggestions || []).map((card) => (
+                    <SuggestionCard
+                      key={card.title}
+                      title={card.title}
+                      subtitle={card.subtitle}
+                      onClick={() => handleSuggestionClick(card.prompt)}
+                    />
+                  ))}
+                </div>
+              </section>
+            )}
+          </div>
         ) : (
-          <div className="max-w-3xl mx-auto space-y-8">
-            {/* Load older indicator */}
+          <div className="mx-auto max-w-2xl">
+            {projectCrumb && <p className="-mt-4 mb-8">{projectCrumb}</p>}
             {loadingMessages && (
               <div className="flex justify-center py-3">
                 <Loader2 size={18} className="animate-spin text-text-secondary" />
@@ -323,237 +403,128 @@ export default function MainChat({
             {hasMoreMessages && !loadingMessages && (
               <button
                 onClick={onLoadOlderMessages}
-                className="w-full text-center py-2 text-xs text-text-secondary hover:text-text-primary transition-colors"
+                className="mb-6 w-full py-2 text-center text-xs text-text-secondary hover:text-text-primary"
               >
-                Load older messages
+                Load earlier messages
               </button>
             )}
 
-            <div className="flex items-center justify-between px-1 py-4">
-              <h2 className="text-lg font-semibold text-text-primary">SJSU Academic Assistant</h2>
-            </div>
-
-            {/* ── Messages ────────────────────────────────── */}
-            {messages.map((msg) => (
-              <div key={msg.id} className={`flex flex-col mb-5 group ${msg.sender === 'user' ? 'items-end' : 'items-start'}`}>
-
-                {/* ── User message ──────────────────────── */}
+            {messages.map((msg, i) => (
+              <div key={msg.id} className="group">
                 {msg.sender === 'user' ? (
-                  <div className="flex flex-col items-end max-w-[80%]">
+                  /* ── The question ── */
+                  <div className={`${i > 0 ? 'mt-12 pt-8 border-t border-border-color' : ''}`}>
                     {editingId === msg.id ? (
-                      <div className="w-full bg-[#f4f4f4] dark:bg-[#2f2f2f] rounded-[22px] p-2 border border-sjsu-gold/30">
+                      <div className="rounded-md border border-primary bg-bg-input p-2">
                         <textarea
                           value={editText}
                           onChange={(e) => setEditText(e.target.value)}
                           onKeyDown={(e) => {
-                            if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submitEdit(); }
+                            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submitEdit(); }
                             if (e.key === 'Escape') cancelEditing();
                           }}
-                          className="w-full bg-transparent text-text-primary px-3 py-2 focus:outline-none resize-none min-h-15"
+                          className="min-h-15 w-full resize-none bg-transparent px-2 py-1.5 font-display text-xl text-text-primary focus:outline-none"
+                          aria-label="Edit your question"
                           autoFocus
                         />
-                        <div className="flex justify-end gap-2 pt-1 pr-1">
-                          <button onClick={cancelEditing} className="p-1.5 rounded-full hover:bg-white/10 text-text-secondary transition-colors">
-                            <X size={16} />
-                          </button>
-                          <button
-                            onClick={submitEdit}
-                            className="p-1.5 rounded-full bg-sjsu-gold text-white hover:bg-sjsu-gold-hover transition-colors"
-                            title="Submit edited message"
-                          >
-                            <Send size={16} />
+                        <div className="flex justify-end gap-2 pt-1">
+                          <button onClick={cancelEditing} className="rounded px-3 py-1 text-sm text-text-secondary hover:bg-bg-hover">Cancel</button>
+                          <button onClick={submitEdit} className="rounded bg-brand px-3 py-1 text-sm font-medium text-on-brand hover:bg-brand-hover">
+                            Ask again
                           </button>
                         </div>
                       </div>
                     ) : (
-                      <div className="bg-[#f4f4f4] dark:bg-[#2f2f2f] text-text-primary px-5 py-3.5 rounded-[20px] text-sm leading-relaxed relative group">
-                        {msg.text}
+                      <div className="flex items-start gap-3">
+                        <p className="flex-1 whitespace-pre-wrap font-display text-[21px] font-semibold leading-snug text-text-primary">
+                          {msg.text}
+                        </p>
                         <button
                           onClick={() => startEditing(msg.id, msg.text)}
-                          className="absolute -left-10 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-100 p-2 hover:bg-bg-hover rounded-full transition-all text-text-secondary"
-                          title="Edit & resubmit"
+                          className={`${quietButton} mt-0.5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100`}
+                          title="Edit and ask again"
+                          aria-label="Edit and ask again"
                         >
-                          <Edit2 size={14} />
+                          <Pencil size={14} />
                         </button>
                       </div>
                     )}
-
-                    {/* Branch navigation for user messages with versions */}
-                    {msg.versions && msg.versions.length > 1 && (
-                      <div className="flex items-center gap-1 mt-1 text-[11px] text-text-secondary">
-                        <button
-                          onClick={() => msg.onVersionChange?.(msg.versionIndex - 1)}
-                          disabled={msg.versionIndex <= 0}
-                          className="p-0.5 hover:bg-bg-hover rounded disabled:opacity-30 transition-colors"
-                        >
-                          <ChevronLeft size={12} />
-                        </button>
-                        <span>{msg.versionIndex + 1} / {msg.versions.length}</span>
-                        <button
-                          onClick={() => msg.onVersionChange?.(msg.versionIndex + 1)}
-                          disabled={msg.versionIndex >= msg.versions.length - 1}
-                          className="p-0.5 hover:bg-bg-hover rounded disabled:opacity-30 transition-colors"
-                        >
-                          <ChevronRight size={12} />
-                        </button>
-                      </div>
-                    )}
+                    <VersionNav msg={msg} />
                   </div>
-
-                /* ── Bot message ──────────────────────────── */
                 ) : (
-                  <div className="w-full max-w-3xl pr-4">
-                    {/* Markdown-rendered content */}
-                    <div className="prose max-w-none text-text-primary leading-7 text-sm markdown-body">
+                  /* ── The answer ── */
+                  <div className="mt-5">
+                    <div className="prose-answer text-text-primary">
                       <MarkdownContent text={msg.text} />
-                      {/* Before the first token arrives, say what the backend is
-                          doing rather than showing a bare blinking cursor. */}
-                      {isStreaming(msg) && !msg.text && (
-                        <span className="inline-flex items-center space-x-2 text-text-secondary select-none">
-                          <span className="text-sm font-medium animate-pulse italic">
-                            {statusLabelFor(streamStatus)}
-                          </span>
-                          <span className="flex space-x-1">
-                            <span className="w-1.5 h-1.5 bg-[#E5A823] rounded-full animate-bounce [animation-delay:-0.3s]"></span>
-                            <span className="w-1.5 h-1.5 bg-[#E5A823] rounded-full animate-bounce [animation-delay:-0.15s]"></span>
-                            <span className="w-1.5 h-1.5 bg-[#E5A823] rounded-full animate-bounce"></span>
-                          </span>
-                        </span>
-                      )}
-                      {/* Streaming cursor */}
+                      {isStreaming(msg) && !msg.text && <StatusLine status={streamStatus} />}
                       {isStreaming(msg) && msg.text && (
-                        <span className="inline-block w-2 h-4 bg-sjsu-gold/80 rounded-sm animate-pulse ml-0.5 align-middle" />
+                        <span aria-hidden="true" className="ml-0.5 inline-block h-[1.05em] w-[2px] animate-pulse bg-text-primary align-[-0.15em]" />
                       )}
                     </div>
 
-                    {/* Action buttons — only show when not streaming */}
                     {!isStreaming(msg) && msg.text && (
-                      <div className="flex items-center gap-1 mt-2">
-                        {/* Copy */}
-                        <button
-                          onClick={() => copyResponse(msg.id, msg.text)}
-                          className="hover:bg-bg-hover p-1.5 rounded-md transition-colors text-text-secondary hover:text-text-primary"
-                          title="Copy response"
-                        >
-                          {copiedMsgId === msg.id ? <Check size={15} className="text-green-500" /> : <Copy size={15} />}
+                      <div className="mt-3 flex items-center gap-0.5 opacity-60 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+                        <button onClick={() => copyResponse(msg.id, msg.text)} className={quietButton} title="Copy answer" aria-label="Copy answer">
+                          {copiedMsgId === msg.id ? <Check size={14} className="text-success" /> : <Copy size={14} />}
                         </button>
 
-                        {/* Regenerate — only on last bot message */}
                         {isLastBot(msg) && !msg.text.startsWith('**Error:**') && (
-                          <button
-                            onClick={() => onRegenerate?.()}
-                            className="hover:bg-bg-hover p-1.5 rounded-md transition-colors text-text-secondary hover:text-text-primary"
-                            title="Regenerate response"
-                          >
-                            <RotateCw size={15} />
+                          <button onClick={() => onRegenerate?.()} className={quietButton} title="Write a new answer" aria-label="Write a new answer">
+                            <RotateCw size={14} />
                           </button>
                         )}
 
-                        {/* Retry — only on error messages */}
                         {isLastBot(msg) && msg.text.startsWith('**Error:**') && (
                           <button
                             onClick={() => onRegenerate?.()}
-                            className="hover:bg-bg-hover px-2.5 py-1 rounded-md transition-colors text-red-400 hover:text-red-300 text-xs font-medium flex items-center gap-1"
-                            title="Retry"
+                            className="flex items-center gap-1 rounded px-2.5 py-1 text-xs font-medium text-danger hover:bg-danger-soft"
                           >
-                            <RotateCw size={13} /> Retry
+                            <RotateCw size={13} /> Try again
                           </button>
                         )}
 
-                        {/* Feedback */}
+                        <span className="mx-1 h-3.5 w-px bg-border-color" aria-hidden="true" />
                         <button
                           onClick={() => toggleFeedback(msg.id, 'up')}
-                          className={`hover:bg-bg-hover p-1.5 rounded-md transition-colors ${
-                            feedback[msg.id] === 'up' ? 'text-green-500' : 'text-text-secondary hover:text-text-primary'
-                          }`}
-                          title="Good response"
+                          className={`${quietButton} ${feedback[msg.id] === 'up' ? '!text-success' : ''}`}
+                          title="Helpful"
+                          aria-label="Helpful"
+                          aria-pressed={feedback[msg.id] === 'up'}
                         >
-                          <ThumbsUp size={15} fill={feedback[msg.id] === 'up' ? 'currentColor' : 'none'} />
+                          <ThumbsUp size={14} fill={feedback[msg.id] === 'up' ? 'currentColor' : 'none'} />
                         </button>
                         <button
                           onClick={() => toggleFeedback(msg.id, 'down')}
-                          className={`hover:bg-bg-hover p-1.5 rounded-md transition-colors ${
-                            feedback[msg.id] === 'down' ? 'text-red-400' : 'text-text-secondary hover:text-text-primary'
-                          }`}
-                          title="Bad response"
+                          className={`${quietButton} ${feedback[msg.id] === 'down' ? '!text-danger' : ''}`}
+                          title="Not helpful"
+                          aria-label="Not helpful"
+                          aria-pressed={feedback[msg.id] === 'down'}
                         >
-                          <ThumbsDown size={15} fill={feedback[msg.id] === 'down' ? 'currentColor' : 'none'} />
+                          <ThumbsDown size={14} fill={feedback[msg.id] === 'down' ? 'currentColor' : 'none'} />
                         </button>
                       </div>
                     )}
-
-                    {/* Branch navigation for bot messages with versions */}
-                    {msg.versions && msg.versions.length > 1 && (
-                      <div className="flex items-center gap-1 mt-1 text-[11px] text-text-secondary">
-                        <button
-                          onClick={() => msg.onVersionChange?.(msg.versionIndex - 1)}
-                          disabled={msg.versionIndex <= 0}
-                          className="p-0.5 hover:bg-bg-hover rounded disabled:opacity-30 transition-colors"
-                        >
-                          <ChevronLeft size={12} />
-                        </button>
-                        <span>{msg.versionIndex + 1} / {msg.versions.length}</span>
-                        <button
-                          onClick={() => msg.onVersionChange?.(msg.versionIndex + 1)}
-                          disabled={msg.versionIndex >= msg.versions.length - 1}
-                          className="p-0.5 hover:bg-bg-hover rounded disabled:opacity-30 transition-colors"
-                        >
-                          <ChevronRight size={12} />
-                        </button>
-                      </div>
-                    )}
+                    <VersionNav msg={msg} />
                   </div>
                 )}
               </div>
             ))}
 
-            {/* Typing indicator (shows when streaming hasn't started yet) */}
-            {isTyping && !messages.some(m => isStreaming(m)) && (
-              <div className="flex flex-col mb-4 items-start animate-fade-in">
-                <div className="flex items-center space-x-2 h-7 px-3 text-text-secondary select-none">
-                  <span className="text-sm font-medium animate-pulse italic">{statusLabelFor(streamStatus)}</span>
-                  <div className="flex space-x-1 mt-1">
-                    <div className="w-1.5 h-1.5 bg-[#E5A823] rounded-full animate-bounce [animation-delay:-0.3s]"></div>
-                    <div className="w-1.5 h-1.5 bg-[#E5A823] rounded-full animate-bounce [animation-delay:-0.15s]"></div>
-                    <div className="w-1.5 h-1.5 bg-[#E5A823] rounded-full animate-bounce"></div>
-                  </div>
-                </div>
-              </div>
+            {/* Before streaming starts */}
+            {isTyping && !messages.some((m) => isStreaming(m)) && (
+              <div className="mt-5"><StatusLine status={streamStatus} /></div>
             )}
-
           </div>
         )}
         <div ref={messagesEndRef} />
       </div>
 
-      {/* Input Area */}
-      <div className="absolute bottom-4 left-0 right-0 px-8 py-3 flex flex-col items-center bg-transparent z-20">
-        <div className="w-full max-w-3xl relative">
-          <div className="w-full bg-white dark:bg-bg-input border border-[#E5A823]/30 dark:border-border-color text-text-primary rounded-xl flex items-center shadow-sm transition-colors duration-300 focus-within:ring-2 focus-within:ring-[#E5A823]/20 dark:focus-within:ring-primary/20">
-            <button className="pl-4 py-3.5 text-text-secondary hover:text-text-primary transition-colors">
-              <Paperclip size={18} />
-            </button>
-            <input
-              type="text"
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && !e.shiftKey && handleSend()}
-              className="flex-1 bg-transparent border-none text-sm text-text-primary pl-3 pr-14 py-3.5 focus:outline-none placeholder-text-secondary"
-              placeholder="Send a message..."
-            />
-            <button className="absolute right-12 top-1/2 -translate-y-1/2 text-text-secondary hover:text-text-primary p-1.5 transition-colors">
-              <Mic size={18} />
-            </button>
-            <button
-              onClick={handleSend}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 bg-[#E5A823] hover:bg-[#c9921f] text-white p-1.5 rounded transition-colors"
-              disabled={!input.trim()}
-            >
-              <Send size={16} />
-            </button>
-          </div>
+      {/* Composer, docked once the conversation has started */}
+      {messages.length > 0 && (
+        <div className="pointer-events-none absolute bottom-0 left-0 right-0 z-20 bg-gradient-to-t from-bg-main from-60% to-transparent px-6 md:px-12 pt-10 pb-5">
+          <div className="pointer-events-auto mx-auto w-full max-w-2xl">{composer}</div>
         </div>
-      </div>
+      )}
     </main>
   );
 }

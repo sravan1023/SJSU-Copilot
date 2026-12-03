@@ -1,27 +1,44 @@
 import { useState, useRef, useEffect } from 'react';
-import { MessageSquare, Link as LinkIcon, Pencil, Trash2, Check, X, ChevronRight, ChevronDown, FolderOpen, Plus, ArrowRightFromLine, ArrowRightToLine, Sliders } from 'lucide-react';
+import { ArrowRight, Pencil, Trash2, Check, X, Folder, ArrowRightToLine } from 'lucide-react';
+
+// Shared pieces of the sidebar and the chat's empty state, in the campus
+// editorial style: lists read like a table of contents, the active row carries a
+// gold rule at its left edge, and row actions appear on hover or keyboard focus.
+
+const rowBase =
+    'group relative flex items-center gap-2 rounded-md cursor-pointer transition-colors';
+// `quiet` rows (past chats) sit a step back so the open one stands out.
+const rowState = (active, quiet = false) =>
+    active
+        ? 'bg-sidebar-hover text-sidebar-text-main font-medium before:absolute before:left-0 before:top-1.5 before:bottom-1.5 before:w-[3px] before:rounded-full before:bg-sjsu-gold'
+        : `${quiet ? 'text-sidebar-text-main/70' : 'text-sidebar-text-main/90'} hover:bg-sidebar-hover hover:text-sidebar-text-main`;
+const iconButton =
+    'p-1 rounded text-sidebar-text-muted hover:text-sidebar-text-main hover:bg-bg-hover transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-primary';
+const dangerButton =
+    'p-1 rounded text-sidebar-text-muted hover:text-danger hover:bg-danger-soft transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-primary';
+const inlineInput =
+    'w-full rounded border border-sidebar-border bg-bg-input px-1.5 py-0.5 text-sm text-sidebar-text-main focus:outline-none focus:border-primary';
+// Actions take no room until wanted, so titles get the full width.
+const actionsCls = 'hidden group-hover:flex group-focus-within:flex items-center gap-0.5 shrink-0';
 
 export function SuggestionCard({ title, subtitle, onClick }) {
     return (
-        <button onClick={onClick} className="bg-bg-surface hover:bg-bg-hover border border-border-color px-5 py-5 rounded-xl text-left transition-colors h-24 flex flex-col justify-center shadow-sm w-full">
-            <h4 className="font-semibold text-text-primary text-sm mb-1">{title}</h4>
-            <p className="text-xs text-text-secondary leading-snug">{subtitle}</p>
-        </button>
-    );
-}
-
-export function LinkItem({ label, href, isFirst = false }) {
-    const Wrapper = href ? 'a' : 'div';
-    return (
-        <Wrapper
-            {...(href ? { href, target: '_blank', rel: 'noreferrer' } : {})}
-            className={`flex items-center justify-between px-4 py-3.5 bg-bg-surface hover:bg-bg-hover transition-colors cursor-pointer group ${!isFirst ? 'border-t border-border-color' : ''}`}
+        <button
+            onClick={onClick}
+            className="group w-full text-left py-3 border-b border-border-color flex items-start justify-between gap-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-sm"
         >
-            <span className="text-sm underline text-text-primary font-medium group-hover:text-black dark:group-hover:text-white">
-                {label}
+            <span className="min-w-0">
+                <span className="block text-[15px] text-text-primary leading-snug group-hover:text-primary transition-colors">
+                    {subtitle}
+                </span>
+                <span className="mt-0.5 block text-[12.5px] text-text-secondary">{title}</span>
             </span>
-            <LinkIcon size={14} className="text-sjsu-gold group-hover:text-black dark:group-hover:text-white" />
-        </Wrapper>
+            <ArrowRight
+                size={15}
+                aria-hidden="true"
+                className="mt-1 shrink-0 text-text-secondary opacity-0 transition-all group-hover:translate-x-0.5 group-hover:opacity-100 group-hover:text-primary group-focus-visible:opacity-100"
+            />
+        </button>
     );
 }
 
@@ -29,14 +46,11 @@ export function SidebarToolItem({ icon, label, active = false, onClick }) {
     return (
         <button
             onClick={onClick}
-            className={`w-full flex items-center gap-3 px-2 py-2 rounded-lg cursor-pointer transition-colors group ${
-                active ? 'bg-white/15' : 'hover:bg-white/10'
-            }`}
+            aria-current={active ? 'page' : undefined}
+            className={`${rowBase} ${rowState(active)} w-full px-3 py-1.5 text-left text-sm focus:outline-none focus-visible:ring-1 focus-visible:ring-primary`}
         >
-            <div className={`transition-colors ${active ? 'text-white' : 'text-sidebar-text-muted group-hover:text-white'}`}>
-                {icon}
-            </div>
-            <span className="text-sm text-sidebar-text-main font-medium">{label}</span>
+            <span className={active ? 'text-primary' : 'text-sidebar-text-muted group-hover:text-sidebar-text-main'}>{icon}</span>
+            <span>{label}</span>
         </button>
     );
 }
@@ -45,6 +59,7 @@ export function HistoryItem({ id, title, preview, active, onClick, onRename, onD
     const [renaming, setRenaming] = useState(false);
     const [renameValue, setRenameValue] = useState(title || '');
     const [showProjectPicker, setShowProjectPicker] = useState(false);
+    const [confirming, setConfirming] = useState(false);
     const inputRef = useRef(null);
 
     useEffect(() => {
@@ -57,19 +72,15 @@ export function HistoryItem({ id, title, preview, active, onClick, onRename, onD
         setRenaming(false);
     };
 
-    const displayTitle = title || preview || 'New Chat';
+    const displayTitle = title || preview || 'New chat';
 
     return (
         <li
-            onClick={() => !renaming && !showProjectPicker && onClick?.(id)}
-            className={`flex items-center gap-2 px-2 py-2 rounded-lg cursor-pointer transition-all group relative overflow-hidden ${
-                active ? 'bg-white/15' : 'hover:bg-white/10'
-            }`}
+            onClick={() => !renaming && !showProjectPicker && !confirming && onClick?.(id)}
+            aria-current={active ? 'true' : undefined}
+            className={`${rowBase} ${rowState(active, true)} px-3 py-1.5`}
         >
-            <MessageSquare size={14} className="text-sidebar-text-muted shrink-0" />
-
             {renaming ? (
-                /* ── Rename input ── */
                 <div className="flex items-center gap-1 min-w-0 flex-1" onClick={(e) => e.stopPropagation()}>
                     <input
                         ref={inputRef}
@@ -79,40 +90,39 @@ export function HistoryItem({ id, title, preview, active, onClick, onRename, onD
                             if (e.key === 'Enter') submitRename();
                             if (e.key === 'Escape') setRenaming(false);
                         }}
-                        className="bg-white/10 text-white text-sm rounded px-1.5 py-0.5 w-full focus:outline-none focus:ring-1 focus:ring-sjsu-gold/50"
+                        className={inlineInput}
                     />
-                    <button onClick={submitRename} className="shrink-0 p-1 rounded hover:bg-white/10 text-green-400 hover:text-green-300 transition-colors" title="Save">
-                        <Check size={13} />
-                    </button>
-                    <button onClick={() => setRenaming(false)} className="shrink-0 p-1 rounded hover:bg-white/10 text-sidebar-text-muted hover:text-white transition-colors" title="Cancel">
-                        <X size={13} />
-                    </button>
+                    <button onClick={submitRename} className={iconButton} title="Save"><Check size={13} /></button>
+                    <button onClick={() => setRenaming(false)} className={iconButton} title="Cancel"><X size={13} /></button>
+                </div>
+            ) : confirming ? (
+                <div className="flex min-w-0 flex-1 items-center gap-3 text-sm" onClick={(e) => e.stopPropagation()}>
+                    <span className="min-w-0 flex-1 truncate">Delete this chat?</span>
+                    <button onClick={() => { setConfirming(false); onDelete?.(id); }} className="shrink-0 font-medium text-danger hover:underline">Delete</button>
+                    <button autoFocus onClick={() => setConfirming(false)} className="shrink-0 text-sidebar-text-muted hover:text-sidebar-text-main">Keep</button>
                 </div>
             ) : (
                 <>
-                    {/* Title */}
-                    <div className="min-w-0 flex-1">
-                        <span className="truncate block text-sm">{displayTitle}</span>
-                    </div>
-
-                    {/* Action icons — visible on hover */}
-                    <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" onClick={(e) => e.stopPropagation()}>
+                    <span className="truncate flex-1 min-w-0 text-[13.5px]">{displayTitle}</span>
+                    <div className={`${actionsCls} ${showProjectPicker ? '!flex' : ''}`} onClick={(e) => e.stopPropagation()}>
                         {projects.length > 0 && (
                             <div className="relative">
                                 <button
-                                    onClick={() => setShowProjectPicker(v => !v)}
-                                    className="p-1.5 rounded-md hover:bg-white/15 text-sidebar-text-muted hover:text-sjsu-gold transition-colors"
+                                    onClick={() => setShowProjectPicker((v) => !v)}
+                                    className={iconButton}
                                     title="Move to project"
+                                    aria-expanded={showProjectPicker}
                                 >
                                     <ArrowRightToLine size={13} />
                                 </button>
                                 {showProjectPicker && (
-                                    <div className="absolute left-0 top-full mt-1 bg-[#1e293b] border border-white/10 rounded-lg shadow-xl py-1 z-20 min-w-[140px]">
+                                    <div className="absolute right-0 top-full mt-1 z-20 min-w-[160px] rounded-md border border-border-color bg-bg-surface py-1 shadow-[0_6px_24px_-8px_rgba(28,27,24,0.25)]">
+                                        <p className="kicker px-3 pt-1 pb-1.5">Move to</p>
                                         {projects.map((p) => (
                                             <button
                                                 key={p.id}
                                                 onClick={() => { onMoveToProject?.(id, p.id); setShowProjectPicker(false); }}
-                                                className="w-full text-left px-3 py-1.5 text-xs text-white hover:bg-white/10 transition-colors truncate"
+                                                className="w-full truncate px-3 py-1.5 text-left text-sm text-text-primary hover:bg-bg-hover"
                                             >
                                                 {p.name}
                                             </button>
@@ -121,222 +131,33 @@ export function HistoryItem({ id, title, preview, active, onClick, onRename, onD
                                 )}
                             </div>
                         )}
-                        <button
-                            onClick={() => { setRenameValue(title || ''); setRenaming(true); }}
-                            className="p-1.5 rounded-md hover:bg-white/15 text-sidebar-text-muted hover:text-white transition-colors"
-                            title="Rename"
-                        >
+                        <button onClick={() => { setRenameValue(title || ''); setRenaming(true); }} className={iconButton} title="Rename">
                             <Pencil size={13} />
                         </button>
-                        <button
-                            onClick={() => onDelete?.(id)}
-                            className="p-1.5 rounded-md hover:bg-red-500/20 text-sidebar-text-muted hover:text-red-400 transition-colors"
-                            title="Delete"
-                        >
+                        <button onClick={() => setConfirming(true)} className={dangerButton} title="Delete">
                             <Trash2 size={13} />
                         </button>
                     </div>
-
-                    {/* Gradient fade — hides on hover when icons appear */}
-                    <div className="absolute right-0 top-0 bottom-0 w-12 bg-linear-to-l from-bg-sidebar via-bg-sidebar/80 to-transparent pointer-events-none group-hover:opacity-0 transition-opacity" />
                 </>
             )}
         </li>
     );
 }
 
-// ── Project Item (collapsible group in sidebar) ────────────────────────
+// ── Project row in the sidebar: opens the project's own page ───────────
 
-export function ProjectItem({
-    id,
-    name,
-    conversations = [],
-    expanded,
-    onToggle,
-    currentConversationId,
-    onSelectConversation,
-    onRenameProject,
-    onDeleteProject,
-    onNewChatInProject,
-    onRenameConversation,
-    onDeleteConversation,
-    onRemoveFromProject,
-    onBehaviorSettings,
-}) {
-    const [renaming, setRenaming] = useState(false);
-    const [renameValue, setRenameValue] = useState(name || '');
-    const inputRef = useRef(null);
-
-    useEffect(() => {
-        if (renaming) inputRef.current?.focus();
-    }, [renaming]);
-
-    const submitRename = () => {
-        const trimmed = renameValue.trim();
-        if (trimmed && trimmed !== name) onRenameProject?.(id, trimmed);
-        setRenaming(false);
-    };
-
+export function ProjectItem({ id, name, active, onOpen }) {
     return (
-        <li className="mb-1">
-            {/* Project header row */}
-            <div
-                onClick={() => !renaming && onToggle?.(id)}
-                className="flex items-center gap-1.5 px-2 py-2 rounded-lg cursor-pointer transition-all group relative hover:bg-white/10"
+        <li>
+            <button
+                type="button"
+                onClick={() => onOpen?.(id)}
+                aria-current={active ? 'page' : undefined}
+                className={`${rowBase} ${rowState(active)} w-full px-3 py-1.5 text-left text-sm focus:outline-none focus-visible:ring-1 focus-visible:ring-primary`}
             >
-                <FolderOpen size={14} className="text-sjsu-gold shrink-0" />
-
-                {renaming ? (
-                    <div className="flex items-center gap-1 min-w-0 flex-1" onClick={(e) => e.stopPropagation()}>
-                        <input
-                            ref={inputRef}
-                            value={renameValue}
-                            onChange={(e) => setRenameValue(e.target.value)}
-                            onKeyDown={(e) => {
-                                if (e.key === 'Enter') submitRename();
-                                if (e.key === 'Escape') setRenaming(false);
-                            }}
-                            className="bg-white/10 text-white text-sm rounded px-1.5 py-0.5 w-full focus:outline-none focus:ring-1 focus:ring-sjsu-gold/50"
-                        />
-                        <button onClick={submitRename} className="shrink-0 p-1 rounded hover:bg-white/10 text-green-400" title="Save">
-                            <Check size={13} />
-                        </button>
-                        <button onClick={() => setRenaming(false)} className="shrink-0 p-1 rounded hover:bg-white/10 text-sidebar-text-muted" title="Cancel">
-                            <X size={13} />
-                        </button>
-                    </div>
-                ) : (
-                    <>
-                        <span className="truncate text-sm font-medium flex-1">{name}</span>
-                        <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
-                            <button
-                                onClick={(e) => { e.stopPropagation(); onNewChatInProject?.(id); }}
-                                className="p-1 rounded-md hover:bg-white/15 text-sidebar-text-muted hover:text-white transition-colors"
-                                title="New chat in project"
-                            >
-                                <Plus size={13} />
-                            </button>
-                            <button
-                                onClick={(e) => { e.stopPropagation(); onBehaviorSettings?.(id, name); }}
-                                className="p-1 rounded-md hover:bg-white/15 text-sidebar-text-muted hover:text-sjsu-gold transition-colors"
-                                title="Project behavior settings"
-                            >
-                                <Sliders size={13} />
-                            </button>
-                            <button
-                                onClick={(e) => { e.stopPropagation(); setRenameValue(name || ''); setRenaming(true); }}
-                                className="p-1 rounded-md hover:bg-white/15 text-sidebar-text-muted hover:text-white transition-colors"
-                                title="Rename project"
-                            >
-                                <Pencil size={13} />
-                            </button>
-                            <button
-                                onClick={(e) => { e.stopPropagation(); onDeleteProject?.(id); }}
-                                className="p-1 rounded-md hover:bg-red-500/20 text-sidebar-text-muted hover:text-red-400 transition-colors"
-                                title="Delete project"
-                            >
-                                <Trash2 size={13} />
-                            </button>
-                        </div>
-                    </>
-                )}
-            </div>
-
-            {/* Nested conversations */}
-            {expanded && (
-                <ul className="ml-5 mt-0.5 space-y-0.5 border-l border-white/10 pl-2">
-                    {conversations.map((c) => (
-                        <ProjectConversationItem
-                            key={c.id}
-                            id={c.id}
-                            title={c.title}
-                            preview={c.last_message_preview}
-                            active={c.id === currentConversationId}
-                            onClick={onSelectConversation}
-                            onRename={onRenameConversation}
-                            onDelete={onDeleteConversation}
-                            onRemoveFromProject={onRemoveFromProject}
-                        />
-                    ))}
-                    {conversations.length === 0 && (
-                        <li className="text-[11px] text-sidebar-text-muted px-2 py-1.5 italic">No chats yet</li>
-                    )}
-                </ul>
-            )}
-        </li>
-    );
-}
-
-function ProjectConversationItem({ id, title, preview, active, onClick, onRename, onDelete, onRemoveFromProject }) {
-    const [renaming, setRenaming] = useState(false);
-    const [renameValue, setRenameValue] = useState(title || '');
-    const inputRef = useRef(null);
-
-    useEffect(() => {
-        if (renaming) inputRef.current?.focus();
-    }, [renaming]);
-
-    const submitRename = () => {
-        const trimmed = renameValue.trim();
-        if (trimmed && trimmed !== title) onRename?.(id, trimmed);
-        setRenaming(false);
-    };
-
-    const displayTitle = title || preview || 'New Chat';
-
-    return (
-        <li
-            onClick={() => !renaming && onClick?.(id)}
-            className={`flex items-center gap-1.5 px-2 py-1.5 rounded-md cursor-pointer transition-all group relative overflow-hidden text-[13px] ${
-                active ? 'bg-white/15' : 'hover:bg-white/10'
-            }`}
-        >
-            <MessageSquare size={12} className="text-sidebar-text-muted shrink-0" />
-
-            {renaming ? (
-                <div className="flex items-center gap-1 min-w-0 flex-1" onClick={(e) => e.stopPropagation()}>
-                    <input
-                        ref={inputRef}
-                        value={renameValue}
-                        onChange={(e) => setRenameValue(e.target.value)}
-                        onKeyDown={(e) => {
-                            if (e.key === 'Enter') submitRename();
-                            if (e.key === 'Escape') setRenaming(false);
-                        }}
-                        className="bg-white/10 text-white text-xs rounded px-1.5 py-0.5 w-full focus:outline-none focus:ring-1 focus:ring-sjsu-gold/50"
-                    />
-                    <button onClick={submitRename} className="shrink-0 p-0.5 text-green-400"><Check size={11} /></button>
-                    <button onClick={() => setRenaming(false)} className="shrink-0 p-0.5 text-sidebar-text-muted"><X size={11} /></button>
-                </div>
-            ) : (
-                <>
-                    <span className="truncate flex-1">{displayTitle}</span>
-                    <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
-                        <button
-                            onClick={(e) => { e.stopPropagation(); setRenameValue(title || ''); setRenaming(true); }}
-                            className="p-1 rounded hover:bg-white/15 text-sidebar-text-muted hover:text-white transition-colors"
-                            title="Rename"
-                        >
-                            <Pencil size={11} />
-                        </button>
-                        <button
-                            onClick={(e) => { e.stopPropagation(); onRemoveFromProject?.(id); }}
-                            className="p-1 rounded hover:bg-white/15 text-sidebar-text-muted hover:text-white transition-colors"
-                            title="Remove from project"
-                        >
-                            <ArrowRightFromLine size={11} />
-                        </button>
-                        <button
-                            onClick={(e) => { e.stopPropagation(); onDelete?.(id); }}
-                            className="p-1 rounded hover:bg-red-500/20 text-sidebar-text-muted hover:text-red-400 transition-colors"
-                            title="Delete"
-                        >
-                            <Trash2 size={11} />
-                        </button>
-                    </div>
-                    <div className="absolute right-0 top-0 bottom-0 w-8 bg-linear-to-l from-bg-sidebar via-bg-sidebar/80 to-transparent pointer-events-none group-hover:opacity-0 transition-opacity" />
-                </>
-            )}
+                <Folder size={14} aria-hidden="true" className={`shrink-0 ${active ? 'text-sjsu-gold' : 'text-sidebar-text-muted group-hover:text-sjsu-gold'}`} />
+                <span className="min-w-0 flex-1 truncate">{name}</span>
+            </button>
         </li>
     );
 }

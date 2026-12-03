@@ -42,6 +42,17 @@ export async function renameProject(projectId, name) {
 }
 
 /**
+ * Save a project's notes (kept in the `description` column).
+ */
+export async function updateProjectNotes(projectId, description) {
+  const { error } = await supabase
+    .from('projects')
+    .update({ description: description || null })
+    .eq('id', projectId);
+  if (error) throw error;
+}
+
+/**
  * Delete a project. Conversations are unlinked (project_id set to null), not deleted.
  */
 export async function deleteProject(projectId) {

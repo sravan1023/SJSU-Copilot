@@ -1,8 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import {
-  Trash2, Archive, RotateCcw, Search, X, Edit3, Check,
-  RefreshCw, ChevronDown, ChevronUp, Database, Sparkles,
-} from 'lucide-react';
+import { Trash2, Archive, RotateCcw, Search, X, Pencil, Check, RefreshCw } from 'lucide-react';
 import { supabase } from '../supabaseClient';
 
 // ── Helpers ───────────────────────────────────────────────
@@ -11,29 +8,6 @@ const CATEGORY_LABELS = {
   preference: 'Preference', decision: 'Decision', constraint: 'Constraint',
   fact: 'Fact', task: 'Task', context: 'Context',
 };
-
-const SCOPE_COLORS = {
-  global:       'bg-blue-500/10 text-blue-600 dark:text-blue-400 ring-blue-500/20',
-  project:      'bg-purple-500/10 text-purple-600 dark:text-purple-400 ring-purple-500/20',
-  conversation: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 ring-emerald-500/20',
-};
-
-const CATEGORY_COLORS = {
-  preference: 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
-  decision:   'bg-sky-500/10 text-sky-600 dark:text-sky-400',
-  constraint: 'bg-red-500/10 text-red-600 dark:text-red-400',
-  fact:       'bg-slate-500/10 text-slate-600 dark:text-slate-400',
-  task:       'bg-orange-500/10 text-orange-600 dark:text-orange-400',
-  context:    'bg-teal-500/10 text-teal-600 dark:text-teal-400',
-};
-
-function Tag({ text, className }) {
-  return (
-    <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wide ${className}`}>
-      {text}
-    </span>
-  );
-}
 
 function timeAgo(dateStr) {
   const diff = Date.now() - new Date(dateStr).getTime();
@@ -73,130 +47,109 @@ function MemoryRow({ memory, projectName, onArchive, onRestore, onDelete, onEdit
     if (e.key === 'Escape') { setEditing(false); setEditContent(memory.content); }
   };
 
+  const iconBtn = 'rounded p-1 text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary';
+
   return (
-    <div className={`group relative transition-opacity ${isArchived ? 'opacity-50' : ''}`}>
-      <div className="flex gap-3 py-3">
-        {/* Importance bar */}
-        <div className="flex flex-col items-center pt-1 shrink-0" title={`Importance: ${memory.importance}/10`}>
-          <div className="w-1 rounded-full bg-border-color overflow-hidden" style={{ height: '40px' }}>
-            <div
-              className="w-full rounded-full bg-sjsu-gold transition-all"
-              style={{ height: `${memory.importance * 10}%` , marginTop: `${100 - memory.importance * 10}%` }}
+    <li className={`group relative flex gap-4 py-4 transition-opacity ${isArchived ? 'opacity-55' : ''}`}>
+      {/* Importance, out of 10 */}
+      <span
+        className="w-7 shrink-0 pt-0.5 text-right font-mono text-xs text-text-secondary"
+        title={`Importance: ${memory.importance}/10`}
+      >
+        {String(memory.importance).padStart(2, '0')}
+      </span>
+
+      {/* Content */}
+      <div className="min-w-0 flex-1">
+        {editing ? (
+          <div className="space-y-2">
+            <textarea
+              value={editContent}
+              onChange={(e) => setEditContent(e.target.value)}
+              onKeyDown={handleKeyDown}
+              aria-label="Edit memory"
+              className="w-full resize-none rounded-md border border-border-color bg-bg-input px-3 py-2 text-[15px] text-text-primary transition-colors focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/15"
+              rows={2}
+              autoFocus
             />
-          </div>
-        </div>
-
-        {/* Content */}
-        <div className="flex-1 min-w-0">
-          {editing ? (
-            <div className="space-y-2">
-              <textarea
-                value={editContent}
-                onChange={(e) => setEditContent(e.target.value)}
-                onKeyDown={handleKeyDown}
-                className="w-full bg-bg-main border border-border-color rounded-lg px-3 py-2 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-sjsu-gold/40 focus:border-sjsu-gold resize-none transition-all"
-                rows={2}
-                autoFocus
-              />
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={handleSave}
-                  disabled={saving}
-                  className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-sjsu-gold hover:bg-sjsu-gold-hover text-white text-xs font-semibold transition-colors disabled:opacity-50"
-                >
-                  <Check size={10} />
-                  {saving ? 'Saving...' : 'Save'}
-                </button>
-                <button
-                  onClick={() => { setEditing(false); setEditContent(memory.content); }}
-                  className="px-2.5 py-1 rounded-md text-xs text-text-secondary hover:bg-bg-hover transition-colors"
-                >
-                  Cancel
-                </button>
-              </div>
+            <div className="flex items-center gap-3">
+              <button
+                onClick={handleSave}
+                disabled={saving}
+                className="rounded-md bg-brand px-3 py-1 text-xs font-semibold text-on-brand transition-colors hover:bg-brand-hover disabled:opacity-50"
+              >
+                {saving ? 'Saving…' : 'Save'}
+              </button>
+              <button
+                onClick={() => { setEditing(false); setEditContent(memory.content); }}
+                className="text-xs text-text-secondary hover:text-text-primary"
+              >
+                Cancel
+              </button>
             </div>
-          ) : (
-            <p className="text-sm text-text-primary leading-relaxed">
-              {isLong && !expanded ? `${memory.content.slice(0, 140)}...` : memory.content}
-              {isLong && (
-                <button
-                  onClick={() => setExpanded(v => !v)}
-                  className="inline-flex items-center gap-0.5 ml-1 text-xs text-text-secondary hover:text-text-primary transition-colors"
-                >
-                  {expanded ? <><ChevronUp size={10} /> less</> : <><ChevronDown size={10} /> more</>}
-                </button>
-              )}
-            </p>
-          )}
-
-          {/* Meta row */}
-          <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
-            <Tag text={SCOPE_LABELS[memory.scope] || memory.scope} className={SCOPE_COLORS[memory.scope]} />
-            <Tag text={CATEGORY_LABELS[memory.category] || memory.category} className={CATEGORY_COLORS[memory.category]} />
-            {memory.scope === 'project' && projectName && (
-              <span className="text-[10px] text-text-secondary">{projectName}</span>
+          </div>
+        ) : (
+          <p className="text-[15px] leading-relaxed text-text-primary">
+            {isLong && !expanded ? `${memory.content.slice(0, 140)}…` : memory.content}
+            {isLong && (
+              <button
+                onClick={() => setExpanded(v => !v)}
+                className="ml-1.5 text-xs text-primary underline decoration-primary/30 underline-offset-2 hover:decoration-sjsu-gold"
+              >
+                {expanded ? 'less' : 'more'}
+              </button>
             )}
-            <span className="text-[10px] text-text-secondary ml-auto">{timeAgo(memory.created_at)}</span>
-          </div>
-        </div>
+          </p>
+        )}
 
-        {/* Actions — show on hover */}
-        <div className="flex items-start gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity pt-0.5">
-          {!editing && !isArchived && (
-            <button
-              onClick={() => { setEditing(true); setEditContent(memory.content); }}
-              className="p-1 rounded-md text-text-secondary hover:text-text-primary hover:bg-bg-hover transition-colors"
-              title="Edit"
-            >
-              <Edit3 size={13} />
-            </button>
-          )}
-          {!isArchived ? (
-            <button
-              onClick={() => onArchive(memory.id)}
-              className="p-1 rounded-md text-text-secondary hover:text-amber-600 hover:bg-amber-500/10 transition-colors"
-              title="Archive"
-            >
-              <Archive size={13} />
-            </button>
-          ) : (
-            <button
-              onClick={() => onRestore(memory.id)}
-              className="p-1 rounded-md text-text-secondary hover:text-emerald-600 hover:bg-emerald-500/10 transition-colors"
-              title="Restore"
-            >
-              <RotateCcw size={13} />
-            </button>
-          )}
-          {confirmDelete ? (
-            <div className="flex items-center gap-0.5">
-              <button
-                onClick={() => onDelete(memory.id)}
-                className="p-1 rounded-md text-red-600 hover:bg-red-500/10 transition-colors"
-                title="Confirm"
-              >
-                <Check size={13} />
-              </button>
-              <button
-                onClick={() => setConfirmDelete(false)}
-                className="p-1 rounded-md text-text-secondary hover:bg-bg-hover transition-colors"
-                title="Cancel"
-              >
-                <X size={13} />
-              </button>
-            </div>
-          ) : (
-            <button
-              onClick={() => setConfirmDelete(true)}
-              className="p-1 rounded-md text-text-secondary hover:text-red-600 hover:bg-red-500/10 transition-colors"
-              title="Delete"
-            >
-              <Trash2 size={13} />
-            </button>
-          )}
-        </div>
+        {/* Meta row */}
+        <p className="mt-1.5 flex flex-wrap items-center gap-x-2 text-[11px] text-text-secondary">
+          <span className="font-semibold uppercase tracking-[0.1em]">{CATEGORY_LABELS[memory.category] || memory.category}</span>
+          <span aria-hidden="true">·</span>
+          <span>{SCOPE_LABELS[memory.scope] || memory.scope}{memory.scope === 'project' && projectName ? `: ${projectName}` : ''}</span>
+          <span aria-hidden="true">·</span>
+          <span>{timeAgo(memory.created_at)}</span>
+          {isArchived && <><span aria-hidden="true">·</span><span className="italic">archived</span></>}
+        </p>
       </div>
-    </div>
+
+      {/* Actions, on hover or keyboard focus */}
+      <div className="flex shrink-0 items-start gap-0.5 pt-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+        {!editing && !isArchived && (
+          <button onClick={() => { setEditing(true); setEditContent(memory.content); }} className={iconBtn} title="Edit" aria-label="Edit memory">
+            <Pencil size={13} />
+          </button>
+        )}
+        {!isArchived ? (
+          <button onClick={() => onArchive(memory.id)} className={iconBtn} title="Archive" aria-label="Archive memory">
+            <Archive size={13} />
+          </button>
+        ) : (
+          <button onClick={() => onRestore(memory.id)} className={iconBtn} title="Restore" aria-label="Restore memory">
+            <RotateCcw size={13} />
+          </button>
+        )}
+        {confirmDelete ? (
+          <span className="flex items-center gap-0.5">
+            <button onClick={() => onDelete(memory.id)} className="rounded p-1 text-danger hover:bg-danger-soft" title="Confirm delete" aria-label="Confirm delete">
+              <Check size={13} />
+            </button>
+            <button onClick={() => setConfirmDelete(false)} className={iconBtn} title="Cancel" aria-label="Cancel delete">
+              <X size={13} />
+            </button>
+          </span>
+        ) : (
+          <button
+            onClick={() => setConfirmDelete(true)}
+            className="rounded p-1 text-text-secondary transition-colors hover:bg-danger-soft hover:text-danger"
+            title="Delete"
+            aria-label="Delete memory"
+          >
+            <Trash2 size={13} />
+          </button>
+        )}
+      </div>
+    </li>
   );
 }
 
@@ -277,61 +230,63 @@ export default function MemoryManagement({ user }) {
 
   const activeCount = memories.filter(m => m.status === 'active').length;
 
-  const pillClass = (active) =>
-    `px-2.5 py-1 rounded-md text-xs font-medium transition-all ${
+  const filterClass = (active) =>
+    `-mb-px border-b-2 pb-1.5 text-[13px] font-medium transition-colors ${
       active
-        ? 'bg-sjsu-gold/10 text-sjsu-gold ring-1 ring-sjsu-gold/30'
-        : 'text-text-secondary hover:text-text-primary hover:bg-bg-hover'
+        ? 'border-sjsu-gold text-text-primary'
+        : 'border-transparent text-text-secondary hover:text-text-primary'
     }`;
 
   // ── Render ──────────────────────────────────────────────
   return (
     <div className="space-y-5">
       {/* Toolbar */}
-      <div className="space-y-3">
+      <div className="space-y-4">
         {/* Search */}
         <div className="flex items-center gap-2">
           <div className="relative flex-1">
-            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-secondary pointer-events-none" />
+            <Search size={14} aria-hidden="true" className="pointer-events-none absolute left-0 top-1/2 -translate-y-1/2 text-text-secondary" />
             <input
-              type="text"
-              placeholder="Search memories..."
+              type="search"
+              aria-label="Search memories"
+              placeholder="Search memories"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full bg-bg-main border border-border-color rounded-lg pl-9 pr-8 py-2 text-sm text-text-primary placeholder-text-secondary focus:outline-none focus:ring-2 focus:ring-sjsu-gold/40 focus:border-sjsu-gold transition-all"
+              className="w-full border-0 border-b border-border-color bg-transparent py-2 pl-6 pr-7 text-[15px] text-text-primary placeholder:text-text-secondary/70 transition-colors focus:border-primary focus:outline-none [&::-webkit-search-cancel-button]:hidden"
             />
             {searchQuery && (
-              <button onClick={() => setSearchQuery('')} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-text-secondary hover:text-text-primary">
+              <button onClick={() => setSearchQuery('')} aria-label="Clear search" className="absolute right-0 top-1/2 -translate-y-1/2 text-text-secondary hover:text-text-primary">
                 <X size={14} />
               </button>
             )}
           </div>
           <button
             onClick={loadMemories}
-            className="p-2 rounded-lg text-text-secondary hover:text-text-primary hover:bg-bg-hover transition-colors"
+            className="rounded p-2 text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary"
             title="Refresh"
+            aria-label="Refresh memories"
           >
             <RefreshCw size={15} className={loading ? 'animate-spin' : ''} />
           </button>
         </div>
 
         {/* Filters row */}
-        <div className="flex items-center gap-4">
-          <div className="flex items-center gap-1 bg-bg-main rounded-lg p-0.5">
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-border-color">
+          <div className="flex items-center gap-4" role="group" aria-label="Scope">
             {['all', 'global', 'project', 'conversation'].map(s => (
-              <button key={s} onClick={() => setScopeFilter(s)} className={pillClass(scopeFilter === s)}>
+              <button key={s} onClick={() => setScopeFilter(s)} aria-pressed={scopeFilter === s} className={filterClass(scopeFilter === s)}>
                 {s === 'all' ? 'All' : s === 'conversation' ? 'Chat' : s.charAt(0).toUpperCase() + s.slice(1)}
               </button>
             ))}
           </div>
-          <div className="w-px h-5 bg-border-color" />
-          <div className="flex items-center gap-1 bg-bg-main rounded-lg p-0.5">
+          <span className="h-4 w-px bg-border-color pb-1.5" aria-hidden="true" />
+          <div className="flex items-center gap-4" role="group" aria-label="Status">
             {[
               { key: 'active', label: 'Active' },
               { key: 'archived', label: 'Archived' },
-              { key: 'all', label: 'All' },
+              { key: 'all', label: 'Any status' },
             ].map(({ key, label }) => (
-              <button key={key} onClick={() => setStatusFilter(key)} className={pillClass(statusFilter === key)}>
+              <button key={key} onClick={() => setStatusFilter(key)} aria-pressed={statusFilter === key} className={filterClass(statusFilter === key)}>
                 {label}
               </button>
             ))}
@@ -339,15 +294,15 @@ export default function MemoryManagement({ user }) {
           <div className="flex-1" />
           {activeCount > 0 && (
             confirmClearAll ? (
-              <div className="flex items-center gap-1.5">
-                <span className="text-xs text-red-500 font-medium">Delete all?</span>
-                <button onClick={handleClearAll} className="px-2 py-1 rounded-md bg-red-600 text-white text-xs font-semibold hover:bg-red-700 transition-colors">Yes</button>
-                <button onClick={() => setConfirmClearAll(false)} className="px-2 py-1 rounded-md text-xs text-text-secondary hover:bg-bg-hover transition-colors">No</button>
+              <div className="flex items-center gap-2 pb-1.5">
+                <span className="text-xs font-medium text-danger">Delete every active memory?</span>
+                <button onClick={handleClearAll} className="rounded bg-danger px-2 py-0.5 text-xs font-semibold text-bg-main hover:opacity-90">Delete</button>
+                <button onClick={() => setConfirmClearAll(false)} className="text-xs text-text-secondary hover:text-text-primary">Keep</button>
               </div>
             ) : (
               <button
                 onClick={() => setConfirmClearAll(true)}
-                className="text-xs text-text-secondary hover:text-red-500 transition-colors"
+                className="pb-1.5 text-xs text-text-secondary transition-colors hover:text-danger"
               >
                 Clear all
               </button>
@@ -358,41 +313,32 @@ export default function MemoryManagement({ user }) {
 
       {/* List */}
       {loading ? (
-        <div className="space-y-3 animate-pulse">
+        <div className="animate-pulse">
           {[1, 2, 3].map(i => (
-            <div key={i} className="flex gap-3 py-3">
-              <div className="w-1 h-10 bg-border-color rounded-full" />
+            <div key={i} className="flex gap-4 border-b border-border-color py-4">
+              <div className="h-3 w-7 rounded bg-border-color" />
               <div className="flex-1 space-y-2">
-                <div className="h-3.5 bg-border-color rounded w-3/4" />
-                <div className="h-3 bg-border-color/60 rounded w-1/2" />
+                <div className="h-3.5 w-3/4 rounded bg-border-color" />
+                <div className="h-3 w-1/2 rounded bg-border-color/60" />
               </div>
             </div>
           ))}
         </div>
       ) : filtered.length === 0 ? (
-        <div className="flex flex-col items-center py-16 text-center">
-          <div className="w-14 h-14 rounded-2xl bg-bg-surface border border-border-color flex items-center justify-center mb-4">
-            {memories.length === 0 ? (
-              <Sparkles size={24} className="text-text-secondary/40" />
-            ) : (
-              <Database size={24} className="text-text-secondary/40" />
-            )}
-          </div>
-          <p className="text-sm font-semibold text-text-primary">
-            {memories.length === 0 ? 'No memories yet' : 'Nothing matches'}
+        <div className="py-14 text-center">
+          <p className="font-display text-xl font-semibold text-text-primary">
+            {memories.length === 0 ? 'Nothing remembered yet' : 'Nothing matches'}
           </p>
-          <p className="text-xs text-text-secondary mt-1 max-w-xs">
-            {memories.length === 0
-              ? 'As you chat, Copilot will automatically remember important details about your preferences and context.'
-              : 'Try adjusting your scope or status filters above.'}
+          <p className="mx-auto mt-1.5 max-w-sm font-display text-[15px] italic text-text-secondary">
+            {memories.length === 0 ? '' : 'Try another filter.'}
           </p>
         </div>
       ) : (
         <>
-          <div className="text-[11px] text-text-secondary">
-            {filtered.length} {filtered.length === 1 ? 'memory' : 'memories'}
-          </div>
-          <div className="divide-y divide-border-color/50">
+          <p className="kicker">
+            {filtered.length} {filtered.length === 1 ? 'memory' : 'memories'} <span className="normal-case tracking-normal font-normal">· sorted by importance</span>
+          </p>
+          <ul className="divide-y divide-border-color border-t border-border-color">
             {filtered.map(memory => (
               <MemoryRow
                 key={memory.id}
@@ -404,7 +350,7 @@ export default function MemoryManagement({ user }) {
                 onEdit={handleEdit}
               />
             ))}
-          </div>
+          </ul>
         </>
       )}
     </div>
