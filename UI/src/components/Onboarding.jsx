@@ -17,9 +17,8 @@ import { completeOnboarding } from '../services/profileService';
  * 2. **Skipping still writes `onboarded_at`.** Otherwise "skip" would mean
  *    "ask me again on every single load", which is not what the button says.
  *
- * Rendered over the app shell after sign-in, so it uses the semantic theme
- * tokens the in-app components use, rather than the hardcoded hex of
- * Login/Signup/VerifyEmail.
+ * Styled like the sign-in screens: a nameplate, a large question, and the
+ * choices set as a ruled list rather than a grid of cards.
  */
 export default function Onboarding({ user, profile, onDone }) {
   const [audience, setAudience] = useState(profile?.active_audience || 'student');
@@ -50,27 +49,31 @@ export default function Onboarding({ user, profile, onDone }) {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-bg-main p-4">
-      <div className="w-full max-w-2xl bg-bg-surface border border-border-color rounded-2xl shadow-2xl p-8 md:p-10">
-        <div className="flex items-center gap-3 mb-8">
-          <img src="/spartan.svg" alt="SJSU" className="w-9 h-9" />
-          <span className="text-text-primary text-lg font-bold tracking-wide">SJSU COPILOT</span>
+    <div className="min-h-screen bg-bg-main text-text-primary">
+      <div className="mx-auto w-full max-w-2xl px-6 py-12 md:py-16">
+        <div className="mb-12 flex items-center gap-2.5">
+          <img src="/spartan.svg" alt="" className="h-7 w-7" />
+          <span className="font-display text-xl font-semibold">Copilot</span>
+          <span className="kicker ml-1 pt-0.5">San José State</span>
         </div>
 
-        <h1 className="text-2xl font-bold text-text-primary mb-1">Which best describes you?</h1>
-        <p className="text-text-secondary text-sm mb-6">
+        <p className="kicker mb-2">Before you start</p>
+        <h1 className="font-display text-[40px] font-semibold leading-tight">
+          Which best <span className="mark">describes you</span>?
+        </h1>
+        <p className="mt-3 mb-8 max-w-xl text-[15px] leading-relaxed text-text-secondary">
           This changes the suggestions you see and how answers are written. You can change it later
           in your profile.
         </p>
 
         {error && (
-          <div className="bg-red-500/10 border border-red-500/30 rounded-lg px-4 py-3 text-red-400 text-sm mb-5">
+          <div role="alert" className="mb-6 border-l-2 border-danger bg-danger-soft px-3.5 py-2.5 text-sm text-danger">
             {error}
           </div>
         )}
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-6">
-          {ONBOARDING_ORDER.map((id) => {
+        <div role="radiogroup" aria-label="Who you are" className="mb-8 border-t-[1.5px] border-rule">
+          {ONBOARDING_ORDER.map((id, index) => {
             const option = AUDIENCES[id];
             if (!option) return null;
             const active = id === audience;
@@ -78,15 +81,25 @@ export default function Onboarding({ user, profile, onDone }) {
               <button
                 key={id}
                 type="button"
+                role="radio"
+                aria-checked={active}
                 onClick={() => { setAudience(id); setDetails({}); }}
-                className={`text-left px-4 py-3 rounded-lg border transition-colors ${
-                  active
-                    ? 'border-sjsu-gold bg-sjsu-gold/10'
-                    : 'border-border-color hover:border-sjsu-gold/50 hover:bg-white/5'
+                className={`group relative flex w-full items-start gap-5 border-b border-border-color py-4 pl-4 pr-3 text-left transition-colors ${
+                  active ? 'bg-gold-soft/60' : 'hover:bg-bg-hover/60'
                 }`}
               >
-                <span className="block text-sm font-semibold text-text-primary">{option.label}</span>
-                <span className="block text-xs text-text-secondary mt-0.5">{option.blurb}</span>
+                {active && <span className="absolute left-0 top-0 bottom-0 w-[3px] bg-sjsu-gold" aria-hidden="true" />}
+                <span className="pt-1 font-mono text-xs text-text-secondary">0{index + 1}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block font-display text-xl font-semibold leading-snug">{option.label}</span>
+                  <span className="mt-0.5 block text-sm text-text-secondary">{option.blurb}</span>
+                </span>
+                <span
+                  aria-hidden="true"
+                  className={`mt-1.5 h-4 w-4 shrink-0 rounded-full border-[1.5px] transition-colors ${
+                    active ? 'border-brand bg-brand shadow-[inset_0_0_0_3px_var(--bg-main)]' : 'border-text-secondary'
+                  }`}
+                />
               </button>
             );
           })}
@@ -95,16 +108,16 @@ export default function Onboarding({ user, profile, onDone }) {
         {/* A declaration, never a verification. Staff verify affiliations; the
             database will not let a user set their own status above 'declared'. */}
         {selected?.declaresAffiliation && (
-          <label className="flex items-start gap-2.5 mb-6 cursor-pointer select-none">
+          <label className="mb-8 flex cursor-pointer select-none items-start gap-2.5">
             <input
               type="checkbox"
               checked={declare}
               onChange={(e) => setDeclare(e.target.checked)}
-              className="mt-0.5 w-4 h-4 rounded border-border-color bg-bg-main accent-sjsu-gold"
+              className="mt-0.5 h-4 w-4 rounded border-border-color accent-primary"
             />
-            <span className="text-text-secondary text-sm">
+            <span className="text-sm text-text-primary">
               Record that I said I am {selected.label.toLowerCase()}.
-              <span className="block text-xs text-text-secondary/70 mt-0.5">
+              <span className="mt-0.5 block text-xs text-text-secondary">
                 Saved as something you told us, not as something we checked.
               </span>
             </span>
@@ -112,22 +125,23 @@ export default function Onboarding({ user, profile, onDone }) {
         )}
 
         {extraFields.length > 0 && (
-          <div className="mb-8">
-            <h2 className="text-sm font-semibold text-text-secondary uppercase tracking-wide mb-3">
-              Optional
+          <div className="mb-10">
+            <h2 className="rule-title mb-4 text-lg">
+              A little more <span className="font-normal italic text-text-secondary">(optional)</span>
             </h2>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               {extraFields.map((field) => (
                 <div key={field.name} className={field.span === 2 ? 'md:col-span-2' : ''}>
-                  <label className="block text-xs font-medium text-text-secondary mb-1.5">
+                  <label htmlFor={`onb-${field.name}`} className="mb-1.5 block text-[13px] font-medium text-text-primary">
                     {field.label}
                   </label>
                   <input
+                    id={`onb-${field.name}`}
                     type={field.type === 'month' ? 'month' : 'text'}
                     value={details[field.name] || ''}
                     placeholder={field.placeholder || ''}
                     onChange={(e) => setDetails(prev => ({ ...prev, [field.name]: e.target.value }))}
-                    className="w-full bg-bg-main border border-border-color rounded-lg px-3 py-2.5 text-sm text-text-primary placeholder-text-secondary focus:outline-none focus:ring-2 focus:ring-sjsu-gold/40 focus:border-sjsu-gold transition-all"
+                    className="w-full rounded-md border border-border-color bg-bg-input px-3.5 py-2.5 text-[15px] text-text-primary placeholder:text-text-secondary/70 transition-colors focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/15"
                   />
                 </div>
               ))}
@@ -135,22 +149,22 @@ export default function Onboarding({ user, profile, onDone }) {
           </div>
         )}
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-4">
           <button
             type="button"
             disabled={saving}
             onClick={() => finish()}
-            className="flex-1 bg-sjsu-gold hover:brightness-110 disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold py-3 rounded-lg transition-all"
+            className="rounded-md bg-brand px-8 py-2.5 text-[15px] font-semibold text-on-brand transition-colors hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-45"
           >
-            {saving ? 'Saving...' : 'Continue'}
+            {saving ? 'Saving…' : 'Continue'}
           </button>
           <button
             type="button"
             disabled={saving}
             onClick={() => finish({ skip: true })}
-            className="px-5 py-3 rounded-lg text-text-secondary hover:text-text-primary disabled:opacity-50 transition-colors"
+            className="text-sm text-text-secondary underline decoration-border-color underline-offset-4 transition-colors hover:text-text-primary disabled:opacity-50"
           >
-            Skip
+            Skip for now
           </button>
         </div>
       </div>

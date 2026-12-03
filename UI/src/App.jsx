@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useCallback, useMemo, lazy, Suspense } from 'react';
+import { Menu, X } from 'lucide-react';
 import Sidebar from './components/Sidebar';
 import MainChat from './components/MainChat';
 import RightPanel from './components/RightPanel';
@@ -13,7 +14,7 @@ import VerifyEmail from './components/VerifyEmail';
 import Onboarding from './components/Onboarding';
 import { supabase } from './supabaseClient';
 import { ensureProfile } from './supabaseHelpers';
-import { sendMessage, generateTitle, fetchAutoBehavior, DEFAULT_MODEL_KEY } from './services/llamaService';
+import { sendMessage, generateTitle, DEFAULT_MODEL_KEY } from './services/llamaService';
 import { startTurn } from './services/telemetryService';
 import { primeAuthToken, clearAuthToken, getAuthToken } from './services/authToken';
 // Conversations, messages, behaviour overrides, feedback and memory all go
@@ -25,8 +26,9 @@ import { resolveAudience } from './config/audiences';
 // Account-only surfaces stay direct: a guest never reaches the personalization
 // panel or the projects tree, and an ephemeral stand-in for either would be
 // worse than not offering them.
-import { fetchBehaviorSettings, updateBehaviorSettings, upsertScopedBehavior, deleteScopedBehavior, DEFAULT_BEHAVIOR } from './services/behaviorService';
+import { fetchBehaviorSettings, updateBehaviorSettings, clearBehaviorFields, upsertScopedBehavior, clearScopedBehaviorFields, deleteScopedBehavior } from './services/behaviorService';
 import ScopedBehaviorPanel from './components/ScopedBehaviorPanel';
+import ProjectPage from './components/ProjectPage';
 import {
   fetchProjects,
   createProject,
@@ -35,8 +37,14 @@ import {
   fetchProjectConversations,
   assignConversationToProject,
   unassignConversationFromProject,
+  updateProjectNotes,
 } from './services/projectService';
 import './App.css';
+
+const THEME_KEY = 'copilot-theme';
+const readThemeChoice = () => {
+  try { return localStorage.getItem(THEME_KEY); } catch { return null; }
+};
 
 export default function App() {
   const [authPage, setAuthPage] = useState('login');
@@ -219,7 +227,39 @@ export default function App() {
   const canDegree = !!can.degreeProgress && audience?.id === 'student';
   const sidebarCapabilities = { ...can, degreeProgress: canDegree };
 
-  const [isDarkMode, setIsDarkMode] = useState(false);
+  const [isDarkMode, setIsDarkMode] = useState(() => {
+    const saved = readThemeChoice();
+    if (saved) return saved === 'dark';
+    return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
+  });
+  // A choice made in the app sticks; until then the device setting is followed.
+  const chooseDarkMode = (dark) => {
+    try { localStorage.setItem(THEME_KEY, dark ? 'dark' : 'light'); } catch { /* private mode */ }
+    setIsDarkMode(dark);
+  };
+  useEffect(() => {
+    const mq = window.matchMedia?.('(prefers-color-scheme: dark)');
+    if (!mq) return undefined;
+    const follow = (e) => { if (!readThemeChoice()) setIsDarkMode(e.matches); };
+    mq.addEventListener('change', follow);
+    return () => mq.removeEventListener('change', follow);
+  }, []);
+
+  // One line at the top of the screen when something the user did fails.
+  const [notice, setNotice] = useState(null);
+  const reportError = useCallback((message, err) => {
+    console.error(message, err?.message || err);
+    setNotice({ id: Date.now(), message });
+  }, []);
+  useEffect(() => {
+    if (!notice) return undefined;
+    const t = setTimeout(() => setNotice(null), 6000);
+    return () => clearTimeout(t);
+  }, [notice]);
+
+  // Below md the sidebar is a drawer behind a menu button.
+  const [navOpen, setNavOpen] = useState(false);
+  const closingNav = (fn) => (...args) => { setNavOpen(false); return fn?.(...args); };
   const [currentPage, setCurrentPage] = useState('chat');
   const [rightPanelContent, setRightPanelContent] = useState('empty');
   const [rightPanelLinks, setRightPanelLinks] = useState([]);
@@ -241,8 +281,8 @@ export default function App() {
 
   const [projects, setProjects] = useState([]);
   const [projectConversations, setProjectConversations] = useState({});
-  const [expandedProjects, setExpandedProjects] = useState({});
   const [activeProjectId, setActiveProjectId] = useState(null); // project context for new chats
+  const [openProjectId, setOpenProjectId] = useState(null);     // project whose page is showing
 
   // Behavior settings
   const [behaviorSettings, setBehaviorSettings] = useState(null);
@@ -255,8 +295,6 @@ export default function App() {
     scopeLabel: '',       // display name
   });
   const [scopedBehavior, setScopedBehavior] = useState(null);        // the override row (null = no override)
-  const [activeBehaviorScope, setActiveBehaviorScope] = useState('user'); // 'user' | 'project' | 'conversation'
-  const [autoBehavior, setAutoBehavior] = useState(null);            // auto-detected behavior from backend
 
   useEffect(() => {
     if (isDarkMode) {
@@ -316,9 +354,9 @@ export default function App() {
       }
       setHasMoreConversations(data.length === 20);
     } catch (err) {
-      console.error('Failed to load conversations:', err.message);
+      reportError("Couldn't load your chats.", err);
     }
-  }, [store]);
+  }, [store, reportError]);
 
   useEffect(() => {
     loadConversations();
@@ -366,9 +404,9 @@ export default function App() {
       const data = await fetchProjects();
       setProjects(data);
     } catch (err) {
-      console.error('Failed to load projects:', err.message);
+      reportError("Couldn't load your projects.", err);
     }
-  }, [can.projects]);
+  }, [can.projects, reportError]);
 
   useEffect(() => {
     loadProjects();
@@ -391,39 +429,26 @@ export default function App() {
       const updated = await updateBehaviorSettings(user.id, updates);
       setBehaviorSettings(updated);
     } catch (err) {
-      console.error('Failed to update behavior settings:', err.message);
+      reportError("Couldn't save that setting.", err);
+    }
+  };
+
+  const handleClearBehavior = async (fields) => {
+    if (!can.profile || !user?.id) return;
+    try {
+      setBehaviorSettings(await clearBehaviorFields(user.id, fields));
+    } catch (err) {
+      reportError("Couldn't reset that setting.", err);
     }
   };
 
   // ── Scoped behavior panel helpers ──────────────────────────────────────────
-
-  // Detect which scope is active for the current conversation
-  useEffect(() => {
-    if (!store || !currentConversationId) {
-      setActiveBehaviorScope('user');
-      return;
-    }
-    store
-      .detectActiveScope({ projectId: activeProjectId, conversationId: currentConversationId })
-      .then(setActiveBehaviorScope);
-  }, [store, currentConversationId, activeProjectId, scopedPanel.open]);
 
   const openScopedPanel = async (scope, scopeId, scopeLabel) => {
     if (!store) return;
     setScopedBehavior(await store.fetchScopedBehavior({ scope, scopeId }));
 
     setScopedPanel({ open: true, scope, scopeId, scopeLabel });
-
-    // Fetch auto-detected behavior for this conversation's context
-    const context = messages.slice(-20).map(m => ({
-      role: m.sender === 'user' ? 'user' : 'assistant',
-      content: m.text,
-    }));
-    if (context.length > 0) {
-      fetchAutoBehavior(context).then(result => {
-        if (result?.behavior) setAutoBehavior(result.behavior);
-      }).catch(() => {});
-    }
   };
 
   const handleSaveScopedBehavior = async (updates) => {
@@ -435,7 +460,27 @@ export default function App() {
       });
       setScopedBehavior(result);
     } catch (err) {
-      console.error('Failed to save scoped behavior:', err.message);
+      reportError("Couldn't save that style.", err);
+    }
+  };
+
+  const handleClearScopedBehavior = async (fields) => {
+    if (!can.profile || !user?.id || !scopedPanel.scopeId) return;
+    const where = {
+      projectId: scopedPanel.scope === 'project' ? scopedPanel.scopeId : null,
+      conversationId: scopedPanel.scope === 'conversation' ? scopedPanel.scopeId : null,
+    };
+    try {
+      const left = await clearScopedBehaviorFields(user.id, fields, where);
+      // Nothing left set: drop the row rather than keep an empty override.
+      if (Object.keys(left).length === 0) {
+        await deleteScopedBehavior(user.id, where);
+        setScopedBehavior(null);
+      } else {
+        setScopedBehavior(left);
+      }
+    } catch (err) {
+      reportError("Couldn't reset that style.", err);
     }
   };
 
@@ -448,7 +493,7 @@ export default function App() {
       });
       setScopedBehavior(null);
     } catch (err) {
-      console.error('Failed to delete scoped behavior:', err.message);
+      reportError("Couldn't reset that style.", err);
     }
   };
 
@@ -456,38 +501,25 @@ export default function App() {
     openScopedPanel('project', projectId, projectName);
   };
 
-  const handleOpenConversationBehavior = () => {
-    if (!currentConversationId) return;
-    const convo = conversations.find(c => c.id === currentConversationId);
-    // Also check project conversations
-    let title = convo?.title;
-    if (!title) {
-      for (const convos of Object.values(projectConversations)) {
-        const found = convos.find(c => c.id === currentConversationId);
-        if (found) { title = found.title; break; }
-      }
-    }
-    openScopedPanel('conversation', currentConversationId, title || 'Current Chat');
-  };
-
   const loadProjectConvos = useCallback(async (projectId) => {
     try {
       const convos = await fetchProjectConversations(projectId);
       setProjectConversations(prev => ({ ...prev, [projectId]: convos }));
     } catch (err) {
-      console.error('Failed to load project conversations:', err.message);
+      reportError("Couldn't load this project's chats.", err);
     }
-  }, []);
+  }, [reportError]);
 
   const handleCreateProject = async (name) => {
     if (!can.projects || !user?.id) return;
     try {
       const project = await createProject(user.id, name);
       setProjects(prev => [project, ...prev]);
-      setExpandedProjects(prev => ({ ...prev, [project.id]: true }));
       setProjectConversations(prev => ({ ...prev, [project.id]: [] }));
+      setOpenProjectId(project.id);
+      setCurrentPage('project');
     } catch (err) {
-      console.error('Create project failed:', err.message);
+      reportError("Couldn't create the project.", err);
     }
   };
 
@@ -496,7 +528,7 @@ export default function App() {
       await renameProject(projectId, newName);
       setProjects(prev => prev.map(p => p.id === projectId ? { ...p, name: newName } : p));
     } catch (err) {
-      console.error('Rename project failed:', err.message);
+      reportError("Couldn't rename the project.", err);
     }
   };
 
@@ -510,19 +542,31 @@ export default function App() {
         return next;
       });
       if (activeProjectId === projectId) setActiveProjectId(null);
+      if (openProjectId === projectId) {
+        setOpenProjectId(null);
+        setCurrentPage(page => (page === 'project' ? 'chat' : page));
+      }
       loadConversations();
     } catch (err) {
-      console.error('Delete project failed:', err.message);
+      reportError("Couldn't delete the project.", err);
     }
   };
 
-  const handleToggleProject = useCallback((projectId) => {
-    setExpandedProjects(prev => {
-      const nowExpanded = !prev[projectId];
-      if (nowExpanded) loadProjectConvos(projectId);
-      return { ...prev, [projectId]: nowExpanded };
-    });
+  const openProject = useCallback((projectId) => {
+    setOpenProjectId(projectId);
+    setCurrentPage('project');
+    loadProjectConvos(projectId);
   }, [loadProjectConvos]);
+
+  const handleSaveProjectNotes = async (projectId, text) => {
+    await updateProjectNotes(projectId, text);
+    setProjects(prev => prev.map(p => (p.id === projectId ? { ...p, description: text || null } : p)));
+  };
+
+  const loadProjectStyle = useCallback(
+    (projectId) => (store ? store.fetchScopedBehavior({ scope: 'project', scopeId: projectId }) : Promise.resolve(null)),
+    [store],
+  );
 
   const handleNewChatInProject = (projectId) => {
     setActiveProjectId(projectId);
@@ -538,9 +582,9 @@ export default function App() {
       await assignConversationToProject(conversationId, projectId);
       setConversations(prev => prev.filter(c => c.id !== conversationId));
       loadProjectConvos(projectId);
-      setExpandedProjects(prev => ({ ...prev, [projectId]: true }));
+      if (currentConversationId === conversationId) setActiveProjectId(projectId);
     } catch (err) {
-      console.error('Assign to project failed:', err.message);
+      reportError("Couldn't move the chat.", err);
     }
   };
 
@@ -554,15 +598,18 @@ export default function App() {
         }
         return next;
       });
+      if (currentConversationId === conversationId) setActiveProjectId(null);
       loadConversations();
     } catch (err) {
-      console.error('Remove from project failed:', err.message);
+      reportError("Couldn't move the chat out of the project.", err);
     }
   };
 
-  const openConversation = useCallback(async (conversationId) => {
+  // Sidebar chats are standalone; the project page passes its own id.
+  const openConversation = useCallback(async (conversationId, projectId = null) => {
     if (!store) return;
     setCurrentConversationId(conversationId);
+    setActiveProjectId(projectId);
     setMessages([]);
     setCurrentPage('chat');
     setLoadingMessages(true);
@@ -581,11 +628,11 @@ export default function App() {
       setHasMoreMessages(msgs.length === 30);
       if (mapped.length > 0) setRightPanelContent('empty');
     } catch (err) {
-      console.error('Failed to load messages:', err.message);
+      reportError("Couldn't open that chat.", err);
     } finally {
       setLoadingMessages(false);
     }
-  }, [store]);
+  }, [store, reportError]);
 
   const loadOlderMessages = useCallback(async () => {
     if (!store || !currentConversationId || !hasMoreMessages || loadingMessages) return;
@@ -604,11 +651,11 @@ export default function App() {
       setMessages(prev => [...mapped, ...prev]);
       setHasMoreMessages(older.length === 30);
     } catch (err) {
-      console.error('Failed to load older messages:', err.message);
+      reportError("Couldn't load earlier messages.", err);
     } finally {
       setLoadingMessages(false);
     }
-  }, [store, currentConversationId, hasMoreMessages, loadingMessages, messages]);
+  }, [store, currentConversationId, hasMoreMessages, loadingMessages, messages, reportError]);
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -1022,8 +1069,15 @@ export default function App() {
       setConversations(prev =>
         prev.map(c => (c.id === convoId ? { ...c, title: newTitle } : c))
       );
+      setProjectConversations(prev => {
+        const next = {};
+        for (const [pid, convos] of Object.entries(prev)) {
+          next[pid] = convos.map(c => (c.id === convoId ? { ...c, title: newTitle } : c));
+        }
+        return next;
+      });
     } catch (err) {
-      console.error('Rename failed:', err.message);
+      reportError("Couldn't rename the chat.", err);
     }
   };
 
@@ -1045,7 +1099,7 @@ export default function App() {
         setRightPanelLinks([]);
       }
     } catch (err) {
-      console.error('Delete failed:', err.message);
+      reportError("Couldn't delete the chat.", err);
     }
   };
 
@@ -1096,14 +1150,16 @@ export default function App() {
     setCurrentPage('chat');
     setProjects([]);
     setProjectConversations({});
-    setExpandedProjects({});
+    setOpenProjectId(null);
     setActiveProjectId(null);
   };
 
   if (authLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#0F172A]">
-        <div className="text-white text-lg">Loading...</div>
+      <div role="status" className="min-h-screen flex flex-col items-center justify-center bg-bg-main text-text-primary">
+        <p className="kicker">San José State</p>
+        <p className="mt-1 font-display text-4xl font-semibold tracking-tight">Copilot</p>
+        <p className="mt-4 font-display italic text-text-secondary">Opening…</p>
       </div>
     );
   }
@@ -1159,15 +1215,21 @@ export default function App() {
   }
 
   return (
-    <div className="flex h-screen text-text-primary font-sans overflow-hidden transition-colors duration-300 bg-bg-main">
+    <div className="relative flex h-screen text-text-primary font-sans overflow-hidden transition-colors duration-300 bg-bg-main">
+      {/* Phones: the sidebar is a drawer over a dimmed page. */}
+      {navOpen && (
+        <div aria-hidden="true" onClick={() => setNavOpen(false)} className="fixed inset-0 z-30 bg-[#0E1B2C]/45 md:hidden" />
+      )}
       <Sidebar
-        startNewChat={startNewChat}
+        open={navOpen}
+        onClose={() => setNavOpen(false)}
+        startNewChat={closingNav(startNewChat)}
         isDarkMode={isDarkMode}
-        setIsDarkMode={setIsDarkMode}
-        onProfileClick={() => setCurrentPage('profile')}
-        onInternAlertsClick={() => setCurrentPage('intern-alerts')}
-        onRegistrationClick={() => setCurrentPage('registration')}
-        onDegreeProgressClick={() => setCurrentPage('degree')}
+        setIsDarkMode={chooseDarkMode}
+        onProfileClick={closingNav(() => setCurrentPage('profile'))}
+        onInternAlertsClick={closingNav(() => setCurrentPage('intern-alerts'))}
+        onRegistrationClick={closingNav(() => setCurrentPage('registration'))}
+        onDegreeProgressClick={closingNav(() => setCurrentPage('degree'))}
         onLogout={handleLogout}
         user={user}
         capabilities={sidebarCapabilities}
@@ -1175,23 +1237,33 @@ export default function App() {
         currentPage={currentPage}
         conversations={conversations}
         currentConversationId={currentConversationId}
-        onSelectConversation={openConversation}
+        onSelectConversation={closingNav(openConversation)}
         onRenameConversation={handleRenameConversation}
         onDeleteConversation={handleDeleteConversation}
         hasMoreConversations={hasMoreConversations}
         onLoadMoreConversations={loadMoreConversations}
         projects={projects}
-        projectConversations={projectConversations}
         onCreateProject={handleCreateProject}
-        onRenameProject={handleRenameProject}
-        onDeleteProject={handleDeleteProject}
-        onNewChatInProject={handleNewChatInProject}
-        onToggleProject={handleToggleProject}
-        expandedProjects={expandedProjects}
+        onOpenProject={closingNav(openProject)}
+        currentProjectId={currentPage === 'project' ? openProjectId : currentPage === 'chat' ? activeProjectId : null}
         onAssignToProject={handleAssignToProject}
-        onRemoveFromProject={handleRemoveFromProject}
-        onProjectBehaviorSettings={handleOpenProjectBehavior}
       />
+
+      <div className="flex min-w-0 flex-1 flex-col">
+      {/* Phones only: the way into the sidebar. */}
+      <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border-color bg-bg-main px-2 md:hidden">
+        <button
+          type="button"
+          onClick={() => setNavOpen(true)}
+          aria-label="Open menu"
+          aria-expanded={navOpen}
+          className="rounded-md p-2 text-text-primary hover:bg-bg-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        >
+          <Menu size={20} />
+        </button>
+        <span className="font-display text-[17px] font-semibold tracking-tight">Copilot</span>
+      </div>
+      <div className="relative flex min-h-0 flex-1">
 
       {/* Capability-checked as well as hidden in the sidebar: the entry points
           are gone for a guest, but currentPage is state that survives a
@@ -1204,12 +1276,33 @@ export default function App() {
           onProfileChange={setProfile}
           behaviorSettings={behaviorSettings}
           onUpdateBehavior={handleUpdateBehavior}
-          autoBehavior={autoBehavior}
+          onClearBehavior={handleClearBehavior}
         />
       ) : currentPage === 'intern-alerts' && can.internAlerts ? (
         <InternJobsAlertsPage onBack={() => setCurrentPage('chat')} />
       ) : currentPage === 'registration' && can.registrationInfo ? (
         <RegistrationInfoPage onBack={() => setCurrentPage('chat')} />
+      ) : currentPage === 'project' && can.projects && openProjectId ? (
+        <ProjectPage
+          key={openProjectId}
+          project={projects.find(p => p.id === openProjectId)}
+          chats={projectConversations[openProjectId]}
+          onBack={() => setCurrentPage('chat')}
+          onOpenChat={(id) => openConversation(id, openProjectId)}
+          onNewChat={() => handleNewChatInProject(openProjectId)}
+          onRename={handleRenameProject}
+          onSaveNotes={handleSaveProjectNotes}
+          onDelete={handleDeleteProject}
+          onRenameChat={handleRenameConversation}
+          onRemoveChat={handleRemoveFromProject}
+          onDeleteChat={handleDeleteConversation}
+          onEditStyle={() => {
+            const p = projects.find(x => x.id === openProjectId);
+            handleOpenProjectBehavior(openProjectId, p?.name || 'Project');
+          }}
+          loadStyle={loadProjectStyle}
+          styleVersion={scopedPanel.open}
+        />
       ) : currentPage === 'degree' && canDegree ? (
         <Suspense fallback={<div className="flex-1 bg-bg-main" />}>
           <DegreeProgressPage
@@ -1239,12 +1332,27 @@ export default function App() {
             onEditAndResubmit={handleEditAndResubmit}
             onSuggestionClick={handleSuggestionClick}
             onFeedback={handleFeedback}
-            onBehaviorSettings={handleOpenConversationBehavior}
-            hasConversation={!!currentConversationId}
-            activeBehaviorScope={activeBehaviorScope}
+            project={activeProjectId ? projects.find(p => p.id === activeProjectId) : null}
+            onOpenProject={openProject}
+            firstName={principal?.kind === 'guest' ? '' : (user?.user_metadata?.full_name || user?.user_metadata?.name || '').trim().split(/\s+/)[0]}
           />
           <RightPanel rightPanelContent={rightPanelContent} links={rightPanelLinks} />
         </>
+      )}
+      </div>
+      </div>
+
+      {notice && (
+        <div
+          key={notice.id}
+          role="alert"
+          className="fixed left-1/2 top-4 z-[60] flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-3 rounded-md border-l-4 border-danger bg-text-primary py-2.5 pl-3.5 pr-2 text-sm text-bg-main shadow-[0_8px_30px_-8px_rgba(14,27,44,0.45)]"
+        >
+          <span>{notice.message}</span>
+          <button type="button" onClick={() => setNotice(null)} aria-label="Dismiss" className="rounded p-1 opacity-70 hover:opacity-100">
+            <X size={14} />
+          </button>
+        </div>
       )}
 
       {/* Scoped Behavior Panel (project or conversation override) */}
@@ -1253,10 +1361,9 @@ export default function App() {
         onClose={() => setScopedPanel(prev => ({ ...prev, open: false }))}
         scope={scopedPanel.scope}
         scopeLabel={scopedPanel.scopeLabel}
-        scopeId={scopedPanel.scopeId}
-        autoBehavior={autoBehavior || { ...DEFAULT_BEHAVIOR, ...(behaviorSettings || {}) }}
         scopedBehavior={scopedBehavior}
         onSave={handleSaveScopedBehavior}
+        onClear={handleClearScopedBehavior}
         onDelete={handleDeleteScopedBehavior}
       />
     </div>

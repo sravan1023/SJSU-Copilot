@@ -166,6 +166,27 @@ export async function updateBehaviorSettings(userId, updates) {
 }
 
 /**
+ * Return global (user-level) fields to auto: a null field falls through to
+ * the behavior the backend detects per conversation.
+ */
+export async function clearBehaviorFields(userId, fields) {
+  const cleared = {};
+  for (const f of fields) if (BEHAVIOR_FIELDS.includes(f)) cleared[f] = null;
+  if (Object.keys(cleared).length === 0) return fetchBehaviorSettings(userId);
+
+  const { data, error } = await supabase
+    .from('behavior_settings')
+    .update({ ...cleared, updated_at: new Date().toISOString() })
+    .eq('user_id', userId)
+    .is('project_id', null)
+    .is('conversation_id', null)
+    .select(COLUMNS)
+    .maybeSingle();
+  if (error) throw error;
+  return pickNonNullFields(data || {});
+}
+
+/**
  * Upsert behavior settings for a specific scope (project or conversation).
  * Pass projectId OR conversationId (not both) to set that scope's override.
  * Pass neither to update the global user-level settings.
@@ -195,6 +216,25 @@ export async function upsertScopedBehavior(userId, updates, { projectId = null, 
     .single();
   if (error) throw error;
   return pickNonNullFields(data);
+}
+
+/**
+ * Return fields of one project or chat override to inherit from the wider
+ * scope. Returns what is still set; the caller deletes the row when nothing is.
+ */
+export async function clearScopedBehaviorFields(userId, fields, { projectId = null, conversationId = null } = {}) {
+  const cleared = {};
+  for (const f of fields) if (BEHAVIOR_FIELDS.includes(f)) cleared[f] = null;
+  let query = supabase
+    .from('behavior_settings')
+    .update({ ...cleared, updated_at: new Date().toISOString() })
+    .eq('user_id', userId);
+  query = conversationId
+    ? query.eq('conversation_id', conversationId)
+    : query.eq('project_id', projectId).is('conversation_id', null);
+  const { data, error } = await query.select(COLUMNS).maybeSingle();
+  if (error) throw error;
+  return pickNonNullFields(data || {});
 }
 
 /**

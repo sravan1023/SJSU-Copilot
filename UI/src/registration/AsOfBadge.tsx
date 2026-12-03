@@ -1,4 +1,4 @@
-import { AlertTriangle, ExternalLink } from 'lucide-react';
+import { ArrowUpRight } from 'lucide-react';
 import type { Snapshot } from './lib/api';
 
 // A bare 'YYYY-MM-DD' (page_last_updated) is a calendar day, not an instant.
@@ -11,45 +11,44 @@ function fmtDay(iso: string | null): string {
   if (!iso) return 'unknown';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString('en-US', {
+  return d.toLocaleDateString('en-US', {
     month: 'short', day: 'numeric', year: 'numeric',
-    ...(DATE_ONLY.test(iso)
-      ? { timeZone: 'UTC' }
-      : { timeZone: 'America/Los_Angeles', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }),
+    timeZone: DATE_ONLY.test(iso) ? 'UTC' : 'America/Los_Angeles',
   });
 }
 
-/** Where a set of dates came from and how fresh it is. One badge per source. */
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return 'source';
+  }
+}
+
+/** One line per source: what it is, how fresh it is, and a link to SJSU's page. */
 export default function AsOfBadge({ title, snapshot }: { title: string; snapshot: Snapshot | null }) {
   if (!snapshot) return null;
   return (
-    <div
-      className={`rounded-md border p-3 text-xs ${
-        snapshot.stale
-          ? 'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200'
-          : 'border-border-color bg-bg-surface text-text-secondary'
-      }`}
-    >
-      <div className="font-semibold text-text-primary">{title}</div>
-      <div className="mt-1 break-words">
-        SJSU page last updated: {snapshot.page_last_updated ? fmtDay(snapshot.page_last_updated) : 'not stated'}
-        <span aria-hidden="true"> · </span>
-        We last checked: {fmtDay(snapshot.verified_at)}
-      </div>
+    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 border-b border-border-color py-2.5 text-[13px]">
+      <span className="font-medium text-text-primary">{title}</span>
+      <span className="text-text-secondary">
+        {snapshot.page_last_updated ? <>SJSU updated {fmtDay(snapshot.page_last_updated)} · </> : null}
+        checked {fmtDay(snapshot.verified_at)}
+      </span>
       {snapshot.stale && (
-        <div className="mt-1 flex items-start gap-1.5 font-medium" role="alert">
-          <AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
-          <span>This may be out of date. Check SJSU&apos;s source page.</span>
-        </div>
+        <span role="status" className="rounded-sm bg-gold-soft px-1.5 text-[12px] font-medium text-text-primary">
+          May be out of date
+        </span>
       )}
       {snapshot.source_url && (
         <a
           href={snapshot.source_url}
           target="_blank"
           rel="noopener noreferrer"
-          className="mt-1 inline-flex items-center gap-1 underline hover:text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-sjsu-gold"
+          className="ml-auto inline-flex items-center gap-0.5 font-mono text-[12px] text-text-secondary transition-colors hover:text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-sm"
         >
-          View SJSU&apos;s page <ExternalLink size={12} aria-hidden="true" />
+          {hostOf(snapshot.source_url)}
+          <ArrowUpRight size={12} aria-hidden="true" />
         </a>
       )}
     </div>
