@@ -5,6 +5,15 @@
     <link rel="icon" type="image/svg+xml" href="/spartan.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>SJSU COPILOT</title>
+    <!-- Set dark mode before first paint, so a dark page doesn't flash white. Mirrors App.jsx. -->
+    <script>
+      try {
+        var t = localStorage.getItem('copilot-theme');
+        if (t === 'dark' || (!t && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+          document.documentElement.classList.add('dark');
+        }
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

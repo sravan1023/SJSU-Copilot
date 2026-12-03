@@ -91,10 +91,31 @@ export async function fetchBehaviorSettings(userId) {
  * @returns {Promise<Object>} object containing only non-null override fields
  */
 export async function resolveEffectiveBehavior(userId, projectId, conversationId) {
-  const { data, error } = await supabase
+  // Only the three scopes that can apply. This previously selected every
+  // behaviour row the user owned and filtered client-side, so the work grew
+  // with each project and conversation they had ever customised — on the
+  // critical path of every message.
+  const scopes = ['and(project_id.is.null,conversation_id.is.null)'];
+  if (projectId) scopes.push(`and(project_id.eq.${projectId},conversation_id.is.null)`);
+  if (conversationId) scopes.push(`conversation_id.eq.${conversationId}`);
+
+  let { data, error } = await supabase
     .from('behavior_settings')
     .select(COLUMNS)
-    .eq('user_id', userId);
+    .eq('user_id', userId)
+    .or(scopes.join(','));
+
+  if (error) {
+    // Fall back to the unfiltered query rather than silently losing the user's
+    // settings. Losing them would not surface as an error anywhere — the caller
+    // treats a rejection as "no overrides" — so this degrades to slower rather
+    // than to wrong.
+    console.warn('Scoped behavior query failed, falling back to full fetch:', error.message);
+    ({ data, error } = await supabase
+      .from('behavior_settings')
+      .select(COLUMNS)
+      .eq('user_id', userId));
+  }
 
   if (error) throw error;
 
@@ -145,6 +166,27 @@ export async function updateBehaviorSettings(userId, updates) {
 }
 
 /**
+ * Return global (user-level) fields to auto: a null field falls through to
+ * the behavior the backend detects per conversation.
+ */
+export async function clearBehaviorFields(userId, fields) {
+  const cleared = {};
+  for (const f of fields) if (BEHAVIOR_FIELDS.includes(f)) cleared[f] = null;
+  if (Object.keys(cleared).length === 0) return fetchBehaviorSettings(userId);
+
+  const { data, error } = await supabase
+    .from('behavior_settings')
+    .update({ ...cleared, updated_at: new Date().toISOString() })
+    .eq('user_id', userId)
+    .is('project_id', null)
+    .is('conversation_id', null)
+    .select(COLUMNS)
+    .maybeSingle();
+  if (error) throw error;
+  return pickNonNullFields(data || {});
+}
+
+/**
  * Upsert behavior settings for a specific scope (project or conversation).
  * Pass projectId OR conversationId (not both) to set that scope's override.
  * Pass neither to update the global user-level settings.
@@ -174,6 +216,80 @@ export async function upsertScopedBehavior(userId, updates, { projectId = null, 
     .single();
   if (error) throw error;
   return pickNonNullFields(data);
+}
+
+/**
+ * Return fields of one project or chat override to inherit from the wider
+ * scope. Returns what is still set; the caller deletes the row when nothing is.
+ */
+export async function clearScopedBehaviorFields(userId, fields, { projectId = null, conversationId = null } = {}) {
+  const cleared = {};
+  for (const f of fields) if (BEHAVIOR_FIELDS.includes(f)) cleared[f] = null;
+  let query = supabase
+    .from('behavior_settings')
+    .update({ ...cleared, updated_at: new Date().toISOString() })
+    .eq('user_id', userId);
+  query = conversationId
+    ? query.eq('conversation_id', conversationId)
+    : query.eq('project_id', projectId).is('conversation_id', null);
+  const { data, error } = await query.select(COLUMNS).maybeSingle();
+  if (error) throw error;
+  return pickNonNullFields(data || {});
+}
+
+/**
+ * Which scope the current conversation's overrides actually come from.
+ *
+ * Returns 'conversation' | 'project' | 'user'. Never throws: the caller uses
+ * this only to label a button, so a failure degrades to 'user' rather than
+ * breaking the panel.
+ *
+ * Lived inline in App.jsx until Phase 2. It is here because App.jsx reaching
+ * into `supabase` directly meant no adapter could intercept it, and for a
+ * principal with no user id it would have queried `user_id = null`.
+ */
+export async function detectActiveScope(userId, { projectId = null, conversationId = null } = {}) {
+  if (!userId || !conversationId) return 'user';
+  try {
+    const { data } = await supabase
+      .from('behavior_settings')
+      .select('project_id, conversation_id')
+      .eq('user_id', userId);
+
+    const rows = data || [];
+    if (rows.some(r => r.conversation_id === conversationId)) return 'conversation';
+    if (projectId && rows.some(r => r.project_id === projectId && !r.conversation_id)) return 'project';
+    return 'user';
+  } catch {
+    return 'user';
+  }
+}
+
+/**
+ * The stored override row for one scope, or null when none exists.
+ *
+ * Also previously inline in App.jsx. Same contract as above: never throws, and
+ * null means "this scope has no override", which is not an error.
+ */
+export async function fetchScopedBehavior(userId, { scope, scopeId } = {}) {
+  if (!userId || !scopeId) return null;
+  try {
+    let query = supabase
+      .from('behavior_settings')
+      .select(COLUMNS)
+      .eq('user_id', userId);
+
+    if (scope === 'project') {
+      query = query.eq('project_id', scopeId).is('conversation_id', null);
+    } else {
+      query = query.eq('conversation_id', scopeId);
+    }
+
+    const { data } = await query.maybeSingle();
+    return data || null;
+  } catch {
+    return null;
+  }
 }
 
 /**
