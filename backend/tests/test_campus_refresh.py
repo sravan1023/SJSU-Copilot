@@ -571,12 +571,16 @@ def test_the_refresh_only_ever_fetches_www_sjsu_edu():
 
 def test_plan_units():
     units = refresh.plan_units(date(2026, 10, 1))
+    terms3 = ("fall-2026", "spring-2027", "summer-2027")
     assert [(u.source, u.scope) for u in units] == [
-        ("registrar", "fall-2026"), ("registrar", "spring-2027"), ("registrar", "summer-2027"),
-        ("academic", "ay-2026-2027"),
+        *[("registrar", t) for t in terms3], *[("schedule", t) for t in terms3],
+        *[("exams", t) for t in terms3], ("academic", "ay-2026-2027"),
     ]
     only = refresh.plan_units(date(2026, 10, 1), term="spring-2027")
-    assert [(u.source, u.scope) for u in only] == [("registrar", "spring-2027"), ("academic", "ay-2026-2027")]
+    assert [(u.source, u.scope) for u in only] == [
+        ("registrar", "spring-2027"), ("schedule", "spring-2027"), ("exams", "spring-2027"),
+        ("academic", "ay-2026-2027"),
+    ]
     assert [u.source for u in refresh.plan_units(date(2026, 10, 1), source="academic")] == ["academic"]
 
 

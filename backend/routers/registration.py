@@ -64,3 +64,60 @@ async def get_deadlines(term: str | None = Query(default=None, max_length=32)):
         raise _unavailable(exc)
     body["how"] = resolved.how
     return body
+
+
+def _term_or(default_phrase: str, term: str | None) -> str:
+    if term is None:
+        return registration.resolve_term(default_phrase, registration.pacific_today()).term
+    if not terms.TERM_KEY_RE.match(term):
+        raise HTTPException(status_code=422, detail="term must look like fall-2026")
+    return term
+
+
+@router.get("/registration/classes", dependencies=[_reg_limited])
+async def get_classes(
+    term: str | None = Query(default=None, max_length=32),
+    q: str | None = Query(default=None, max_length=60),
+    ge: str | None = Query(default=None, max_length=32),
+    mode: str | None = Query(default=None, max_length=20),
+    open_only: bool = False,
+    limit: int = Query(default=50, ge=1, le=registration.CLASS_LIMIT_MAX),
+    offset: int = Query(default=0, ge=0, le=10_000),
+):
+    _guard()
+    resolved = _term_or("this semester", term)
+    try:
+        return await registration.search_classes(
+            resolved, q=q, ge=ge, mode=mode, open_only=open_only, limit=limit, offset=offset
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    except registration.RegistrationUnavailable as exc:
+        raise _unavailable(exc)
+
+
+@router.get("/registration/final-exam", dependencies=[_reg_limited])
+async def get_final_exam(
+    class_number: int = Query(ge=1000, le=999_999),
+    term: str | None = Query(default=None, max_length=32),
+):
+    _guard()
+    try:
+        return await registration.final_exam(_term_or("this semester", term), class_number)
+    except registration.RegistrationUnavailable as exc:
+        raise _unavailable(exc)
+
+
+@router.get("/registration/offerings", dependencies=[_reg_limited])
+async def get_offerings(
+    courses: str = Query(max_length=1500, description="Comma-separated course keys, e.g. CS 146,CMPE 255"),
+    term: str | None = Query(default=None, max_length=32),
+):
+    _guard()
+    items = [c for c in courses.split(",") if c.strip()]
+    if len(items) > registration.OFFERINGS_MAX_COURSES:
+        raise HTTPException(status_code=422, detail="too many courses")
+    try:
+        return await registration.offerings(_term_or("next semester", term), items)
+    except registration.RegistrationUnavailable as exc:
+        raise _unavailable(exc)

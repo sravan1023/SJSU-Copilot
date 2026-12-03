@@ -144,7 +144,7 @@ def test_refresh_passes_validated_source_and_term(spawned):
 
 
 @pytest.mark.parametrize("body", [
-    {"source": "schedule"},               # not an enum member
+    {"source": "bursar"},                 # not an enum member
     {"source": "registrar; rm -rf /"},
     {"term": "fall-2026 --dry-run"},
     {"term": "../../etc"},

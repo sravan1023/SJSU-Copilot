@@ -59,7 +59,7 @@ _last_exit: int | None = None  # exit code of the last reaped child
 
 
 class RefreshRequest(BaseModel):
-    source: Literal["registrar", "academic"] | None = None
+    source: Literal["registrar", "academic", "schedule", "exams"] | None = None
     term: str | None = Field(default=None, max_length=32)
 
     # Validated with the same Python regex the CLI uses, not a Field `pattern`:

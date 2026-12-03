@@ -31,6 +31,7 @@ import time
 from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
+from datetime import time as dt_time
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -490,4 +491,232 @@ async def term_events(
     verified = _ts(pointer.get("verified_at"))
     if verified:
         observability.record("reg_snapshot_age_h", int((now - verified).total_seconds() // 3600))
+    return out
+
+
+# -- Class search, final exams, offerings (B3, B4, Degree Progress) -----------------
+#
+# Same shape as the deadlines: resolve the term's pointer for a source, read that
+# snapshot's rows. Sections are queried, not cached (filters vary); a snapshot's
+# exam rules are a few dozen rows and are cached like event rows.
+
+CLASS_LIMIT_MAX = 100
+OFFERINGS_MAX_COURSES = 60
+MODES = ("In Person", "Fully Online", "Hybrid")
+_SECTION_FIELDS = (
+    "class_number,course_key,section,mode,title,satisfies_raw,satisfies,units_min,units_max,"
+    "type,days,start_time,end_time,times_raw,meetings,meeting_count,instructor,location,"
+    "start_date,end_date,open_seats,notes"
+)
+_COURSE_KEY_RE = re.compile(r"^[A-Z][A-Z0-9]{0,7}(?: [A-Z][A-Z0-9]{0,7})? \d{1,3}[A-Z]{0,3}$")
+_QUERY_COURSE = re.compile(r"^([A-Z][A-Z0-9]*?)\s*(\d{1,3}[A-Z]{0,3})$")
+_SAFE_QUERY = re.compile(r"[^A-Za-z0-9 &'\-]")
+MYSJSU_URL = "https://cmsweb.cms.sjsu.edu/"
+_rules_cache: OrderedDict[str, list[dict]] = OrderedDict()
+
+
+def normalise_course(text: str) -> str | None:
+    """'cs146', 'CS 146', ' cmpe  255 ' -> 'CS 146' / 'CMPE 255'; None if not a course."""
+    t = " ".join(_SAFE_QUERY.sub(" ", text or "").upper().split())
+    if " " in t:
+        subject, _, number = t.rpartition(" ")
+        key = f"{subject} {number}"
+    else:
+        m = _QUERY_COURSE.match(t)
+        if not m:
+            return None
+        key = f"{m.group(1)} {m.group(2)}"
+    return key if _COURSE_KEY_RE.match(key) else None
+
+
+def class_query_params(
+    snapshot_id: str, *, q: str | None, ge: str | None, mode: str | None, open_only: bool,
+    limit: int, offset: int,
+) -> dict:
+    """PostgREST params for a class search. Raises ValueError on a bad filter."""
+    params: dict = {
+        "select": _SECTION_FIELDS,
+        "snapshot_id": f"eq.{snapshot_id}",
+        "order": "course_key.asc,section.asc",
+        "limit": str(limit + 1),  # one extra says whether there is a next page
+        "offset": str(offset),
+    }
+    text = " ".join(_SAFE_QUERY.sub(" ", q or "").split())
+    if text:
+        course = normalise_course(text)
+        if course:
+            params["course_key"] = f"eq.{course}"
+        elif re.fullmatch(r"[A-Za-z][A-Za-z0-9]{0,6}", text):
+            # A bare word: a subject code ('CS', 'BUS1') or a title word ('art').
+            params["or"] = f"(course_key.like.{text.upper()} *,title.ilike.*{text}*)"
+        else:
+            params["title"] = f"ilike.*{text}*"
+    if ge:
+        if ge not in _tag_ids():
+            raise ValueError("unknown requirement tag")
+        params["satisfies"] = f'cs.{{"{ge}"}}'
+    if mode:
+        if mode not in MODES:
+            raise ValueError("unknown mode")
+        params["mode"] = f"eq.{mode}"
+    if open_only:
+        params["open_seats"] = "gt.0"
+    return params
+
+
+def _tag_ids() -> set[str]:
+    from campus.registration import keys  # the vocabulary file is read once, lazily
+
+    return set(keys.tag_ids())
+
+
+async def search_classes(
+    term: str, *, q: str | None = None, ge: str | None = None, mode: str | None = None,
+    open_only: bool = False, limit: int = 50, offset: int = 0, now: datetime | None = None,
+) -> dict:
+    now = now or datetime.now(timezone.utc)
+    limit = max(1, min(limit, CLASS_LIMIT_MAX))
+    out: dict = {"term": term, "label": term_label(term), "status": "not_loaded", "snapshot": None,
+                 "classes": [], "has_more": False, "offset": offset, "mysjsu_url": MYSJSU_URL}
+    with observability.stage("reg.query"):
+        found = await _pointer("schedule", term)
+        if found is None:
+            return out
+        pointer, snap = found
+        params = class_query_params(pointer["snapshot_id"], q=q, ge=ge, mode=mode, open_only=open_only,
+                                    limit=limit, offset=offset)
+        rows = await get_rows("reg_class_sections", params)
+    out["status"] = "ok"
+    out["snapshot"] = _snapshot_block(term, pointer, snap, now)
+    out["has_more"] = len(rows) > limit
+    out["classes"] = rows[:limit]
+    return out
+
+
+async def _exam_rules(snapshot_id: str) -> list[dict]:
+    hit = _rules_cache.get(snapshot_id)
+    if hit is not None:
+        _rules_cache.move_to_end(snapshot_id)
+        return hit
+    rows = await get_rows("reg_exam_rules", {
+        "select": "day_patterns,start_time_from,start_time_to,exam_date,exam_start,exam_end,"
+                  "is_exception,course_keys,note,raw",
+        "snapshot_id": f"eq.{snapshot_id}",
+        "limit": "500",
+    })
+    if rows:
+        _rules_cache[snapshot_id] = rows
+        while len(_rules_cache) > EVENT_CACHE_SIZE:
+            _rules_cache.popitem(last=False)
+    return rows
+
+
+def _t(value) -> dt_time | None:
+    return dt_time.fromisoformat(value) if value else None
+
+
+def _kind(rule: dict) -> str:
+    return ((rule.get("raw") or {}).get("kind")) or ""
+
+
+def _slot(rule: dict) -> dict:
+    return {"date": rule.get("exam_date"), "start": rule.get("exam_start"), "end": rule.get("exam_end")}
+
+
+def compute_exam(section: dict, rules: list[dict]) -> dict:
+    """The final exam for one section, from the term's rules. Never a guess:
+    anything the rules don't settle comes back as `cant_compute` with the reason."""
+    makeup = next((r for r in rules if _kind(r) == "makeup"), None)
+    base = {"makeup": _slot(makeup) if makeup else None}
+    for r in rules:
+        if _kind(r) == "common" and section.get("course_key") in (r.get("course_keys") or []):
+            return {**base, "status": "ok", "rule": "common", "slot": _slot(r),
+                    "why": f"{section['course_key']} has a common final."}
+    if (section.get("meeting_count") or 1) > 1:
+        return {**base, "status": "cant_compute", "rule": None, "slot": None,
+                "why": "This section has more than one meeting pattern. SJSU schedules it by the first "
+                       "pattern listed in MySJSU, which this page can't confirm."}
+    days, start = (section.get("days") or "").replace(" ", ""), _t(section.get("start_time"))
+    if not start or not days or "TBA" in days:
+        periods = [_slot(r) for r in rules if _kind(r) == "online_tba"]
+        return {**base, "status": "no_set_time", "rule": "online_tba", "slot": None, "periods": periods,
+                "why": "No set meeting time: the instructor picks one of the online/hybrid exam periods."}
+    if days == "S":
+        sat = next((r for r in rules if _kind(r) == "saturday"), None)
+        if sat:
+            end = (datetime.combine(date.min, start) + timedelta(hours=2)).time()
+            return {**base, "status": "ok", "rule": "saturday",
+                    "slot": {"date": sat.get("exam_date"), "start": start.isoformat(), "end": end.isoformat()},
+                    "why": "Saturday classes hold the final at their usual start time, for 2 hours."}
+    evening = [
+        r for r in rules if _kind(r) in ("late_afternoon", "night")
+        and any(d in days for d in r.get("day_patterns") or [])
+        and _t(r.get("start_time_from")) <= start <= _t(r.get("start_time_to"))
+    ]
+    if evening:
+        first = min(evening, key=lambda r: r.get("exam_date") or "")
+        return {**base, "status": "ok", "rule": _kind(first), "slot": _slot(first),
+                "why": "Late-afternoon and night classes use the earliest matching evening slot."}
+    for r in rules:
+        if _kind(r).startswith("group_") and days in (r.get("day_patterns") or []) \
+                and _t(r.get("start_time_from")) <= start <= _t(r.get("start_time_to")):
+            group = _kind(r).split("_", 1)[1]
+            return {**base, "status": "ok", "rule": _kind(r), "slot": _slot(r),
+                    "why": f"{days} classes are Group {group}; this one starts at {start:%H:%M}."}
+    return {**base, "status": "cant_compute", "rule": None, "slot": None,
+            "why": "This meeting pattern and start time aren't on SJSU's exam table. Check the syllabus; "
+                   "the make-up day is the usual fallback."}
+
+
+async def final_exam(term: str, class_number: int, *, now: datetime | None = None) -> dict:
+    now = now or datetime.now(timezone.utc)
+    out: dict = {"term": term, "label": term_label(term), "status": "not_loaded", "class_number": class_number,
+                 "section": None, "exam": None, "snapshot": None, "exam_snapshot": None}
+    with observability.stage("reg.query"):
+        sched, exams = await _pointer("schedule", term), await _pointer("exams", term)
+        if sched is None or exams is None:
+            return out
+        rows = await get_rows("reg_class_sections", {
+            "select": _SECTION_FIELDS, "snapshot_id": f"eq.{sched[0]['snapshot_id']}",
+            "class_number": f"eq.{class_number}", "limit": "1",
+        })
+        rules = await _exam_rules(exams[0]["snapshot_id"])
+    out["snapshot"] = _snapshot_block(term, sched[0], sched[1], now)
+    out["exam_snapshot"] = _snapshot_block(term, exams[0], exams[1], now)
+    if not rows:
+        out["status"] = "not_found"
+        return out
+    out["status"] = "ok"
+    out["section"] = rows[0]
+    out["exam"] = compute_exam(rows[0], rules)
+    return out
+
+
+async def offerings(term: str, courses: list[str], *, now: datetime | None = None) -> dict:
+    """Section and open-seat counts for each course in `term` (Degree Progress)."""
+    now = now or datetime.now(timezone.utc)
+    keys_ = list(dict.fromkeys(c for c in (normalise_course(x) for x in courses) if c))[:OFFERINGS_MAX_COURSES]
+    out: dict = {"term": term, "label": term_label(term), "status": "not_loaded", "snapshot": None,
+                 "courses": {}}
+    with observability.stage("reg.query"):
+        found = await _pointer("schedule", term)
+        if found is None:
+            return out
+        pointer, snap = found
+        rows = []
+        if keys_:
+            quoted = ",".join(f'"{k}"' for k in keys_)
+            rows = await get_rows("reg_class_sections", {
+                "select": "course_key,open_seats", "snapshot_id": f"eq.{pointer['snapshot_id']}",
+                "course_key": f"in.({quoted})", "limit": "5000",
+            })
+    counts = {k: {"sections": 0, "open_seats": 0} for k in keys_}
+    for r in rows:
+        c = counts.get(r.get("course_key"))
+        if c is not None:
+            c["sections"] += 1
+            c["open_seats"] += max(0, r.get("open_seats") or 0)
+    out["status"] = "ok"
+    out["snapshot"] = _snapshot_block(term, pointer, snap, now)
+    out["courses"] = counts
     return out

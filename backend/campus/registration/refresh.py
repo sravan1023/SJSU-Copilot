@@ -1,12 +1,14 @@
 """Refresh SJSU's registration calendars into campus snapshots, failing closed.
 
     python -m campus.registration.refresh [--dry-run] [--fixture-dir DIR]
-                                          [--source registrar|academic] [--term fall-2026]
+                                          [--source registrar|academic|schedule|exams]
+                                          [--term fall-2026]
 
 An offline pipeline like `kb/`: it is never run inside a request, and it calls
 `load_dotenv()` itself. This step covers the deadline sources (the registrar term
-calendar and the academic calendar); the schedule and exam sources arrive in B2
-and the bursar in C1, and slot into `plan_units`, `PARSERS` and `run_checks`.
+calendar and the academic calendar), the Schedule of Classes (`schedule`, into
+reg_class_sections) and the final-exam schedule (`exams`, into reg_exam_rules).
+The bursar (C1) would slot into `plan_units`, `PARSERS` and `run_checks` the same way.
 
 For each (source, scope) unit, in order:
 
@@ -60,6 +62,9 @@ from campus.registration.parse_calendar import (
     parse_academic_calendar,
     parse_registrar_calendar,
 )
+from campus.registration.parse_exam_rules import KNOWN_HEADERS as EXAM_HEADERS
+from campus.registration.parse_exam_rules import parse_exam_rules
+from campus.registration.parse_schedule import SCHEDULE_HEADER, parse_schedule
 from kb.fetcher import Outcome, conditional_get
 from kb.robots import USER_AGENT, RobotsCache
 
@@ -71,10 +76,25 @@ DEFAULT_CRAWL_DELAY = 1.0
 PARSERS = {
     "registrar": parse_registrar_calendar,
     "academic": parse_academic_calendar,
+    "schedule": parse_schedule,
+    "exams": parse_exam_rules,
 }
+# Sources whose parse is a calendar (CalendarParse rows with dates and labels).
+CALENDAR_SOURCES = ("registrar", "academic")
 # Row floors. They allow a newly posted term to be partial; the 70% check is what
 # protects a term we already hold.
-MIN_ROWS = {"registrar": 10, "academic": 10}
+# The schedule floor is low because a newly posted term starts partial (Spring 2027
+# was 1.57 MB against Fall's 3.76 MB when first posted) and summer is small.
+MIN_ROWS = {"registrar": 10, "academic": 10, "schedule": 200, "exams": 20}
+# The schedule rejects rows only for a bad class number or section cell (plan: at
+# least 99% valid class numbers).
+MAX_REJECTED_FRACTION_BY_SOURCE = {"schedule": 0.01}
+# SJSU's own page repeats a class number now and then (Spring 2027: FLED 285, 24031,
+# twice with differing cells). The first copy is kept; more than this many clashes
+# means the page or the parser is wrong.
+MAX_DUPLICATE_CLASHES = 5
+# Every final-exam page has these; without them the lookup can't place most classes.
+REQUIRED_EXAM_KINDS = ("group_I", "group_II")
 PREVIOUS_FRACTION = 0.70
 MAX_REJECTED_FRACTION = 0.25
 MAX_WEEKDAY_REJECT_FRACTION = 0.10
@@ -103,6 +123,10 @@ class Unit:
             return f"registrar-calendar-{self.scope}.html"
         if self.source == "academic":
             return f"academic-calendar-{self.scope[3:]}.html"
+        if self.source == "schedule":
+            return f"schedule-{self.scope}.html"
+        if self.source == "exams":
+            return f"final-exam-schedule-{self.scope}.html"
         raise ValueError(self.source)
 
 
@@ -121,6 +145,10 @@ def plan_units(today: date, *, source: str | None = None, term: str | None = Non
     units = []
     if source in (None, "registrar"):
         units += [Unit("registrar", t) for t in term_keys]
+    if source in (None, "schedule"):
+        units += [Unit("schedule", t) for t in term_keys]
+    if source in (None, "exams"):
+        units += [Unit("exams", t) for t in term_keys]
     if source in (None, "academic"):
         units.extend(Unit("academic", ay) for ay in dict.fromkeys(ay_for_term(t) for t in term_keys))
     return units
@@ -129,8 +157,16 @@ def plan_units(today: date, *, source: str | None = None, term: str | None = Non
 # -- Hashing and drift checks ---------------------------------------------------
 
 
-def content_hash(parsed: CalendarParse) -> str:
+def content_hash(parsed) -> str:
     """Hash of what was parsed, not of the HTML (which carries per-fetch noise)."""
+    if not isinstance(parsed, CalendarParse):
+        blob = json.dumps(
+            {"headers": [list(h) for h in parsed.headers],
+             "last_updated": parsed.last_updated.isoformat() if parsed.last_updated else None,
+             "rows": parsed.rows, "rejected": parsed.rejected},
+            sort_keys=True, ensure_ascii=False, default=str,
+        )
+        return hashlib.sha256(blob.encode("utf-8")).hexdigest()
     canonical = {
         "headers": [list(h) for h in parsed.headers],
         "last_updated": parsed.last_updated.isoformat() if parsed.last_updated else None,
@@ -204,6 +240,10 @@ def run_checks(
         header_ok = bool(parsed.headers) and not parsed.unknown_headers and any(
             layout in parsed.headers for layout in REGISTRAR_LAYOUTS
         )
+    elif unit.source == "schedule":
+        header_ok = SCHEDULE_HEADER in parsed.headers and not parsed.unknown_headers
+    elif unit.source == "exams":
+        header_ok = bool(parsed.headers) and all(h in EXAM_HEADERS for h in parsed.headers)
     else:
         header_ok = bool(parsed.headers) and not parsed.unknown_headers
     add(
@@ -227,13 +267,30 @@ def run_checks(
         )
 
     total = parsed.data_rows or 1
+    max_rejected = MAX_REJECTED_FRACTION_BY_SOURCE.get(unit.source, MAX_REJECTED_FRACTION)
     add(
         "rejected_rows",
-        len(parsed.rejected) <= MAX_REJECTED_FRACTION * total,
+        len(parsed.rejected) <= max_rejected * total,
         f"{len(parsed.rejected)} of {parsed.data_rows} rejected",
     )
     malformed = [r for r in parsed.rejected if r["reason"] in ("unexpected column count", "empty label")]
     add("row_shape", not malformed, f"{len(malformed)} malformed rows")
+
+    if unit.source == "schedule":
+        clashes = [r for r in parsed.rejected if r["reason"].startswith("duplicate class number")]
+        add("duplicates", len(clashes) <= MAX_DUPLICATE_CLASHES,
+            f"{len(clashes)} class numbers with different cells, {parsed.duplicates_dropped} exact duplicates dropped")
+    if unit.source == "exams":
+        missing = [k for k in REQUIRED_EXAM_KINDS if k not in parsed.kinds]
+        add("exam_groups", not missing, f"missing {missing}" if missing else f"kinds {sorted(parsed.kinds)}")
+
+    if unit.source not in CALENDAR_SOURCES:
+        add(
+            "last_updated",
+            parsed.last_updated is not None,
+            parsed.last_updated.isoformat() if parsed.last_updated else "no 'Last Updated' line",
+        )
+        return checks
 
     weekday_rejects = [r for r in parsed.rejected if "weekday" in r["reason"]]
     mismatched = _weekday_mismatches(parsed.rows)
@@ -305,6 +362,8 @@ async def fetch_unit(
     started = time.monotonic()
     if fixture_dir is not None:
         path = fixture_dir / unit.fixture_name
+        if not path.is_file():  # the schedule fixture is a trimmed copy of the page
+            path = path.with_name(path.name.replace(".html", ".trimmed.html"))
         if not path.is_file():
             return Fetched("not_found", detail=f"no fixture {path.name}")
         data = path.read_bytes()
@@ -366,7 +425,7 @@ class UnitResult:
     swapped: bool = False
     notes: list[str] = field(default_factory=list)
     checks: dict = field(default_factory=dict)
-    parsed: CalendarParse | None = None
+    parsed: object | None = None  # CalendarParse, ScheduleParse or ExamParse
 
     def stats(self) -> dict:
         return {
@@ -465,8 +524,8 @@ async def process_unit(
         snapshot_id = await store.stage_snapshot(
             client, row_count=len(parsed.rows), checks=checks, **common
         )
-        await store.insert_events(client, snapshot_id, parsed.rows)
-        staged = await store.count_events(client, snapshot_id)
+        await store.insert_rows(client, unit.source, snapshot_id, parsed.rows)
+        staged = await store.count_rows(client, unit.source, snapshot_id)
         if staged != len(parsed.rows):
             raise store.StoreError(f"staged {staged} rows, expected {len(parsed.rows)}")
     except (store.StoreError, httpx.HTTPError) as exc:
@@ -590,6 +649,13 @@ def print_dry_run(report: RunReport) -> None:
         print(f"   bytes {res.bytes}  truncated {res.truncated}  fetch {res.fetch_ms} ms  "
               f"parse {res.parse_ms} ms  last updated {p.last_updated}")
         print(f"   {len(p.rows)} rows, {len(p.rejected)} rejected")
+        if res.source not in CALENDAR_SOURCES:
+            for rej in p.rejected[:20]:
+                print(f"   REJECTED {rej['label_raw']!r} {rej['date_raw']!r}: {rej['reason']}")
+            print("   drift checks:")
+            for name, c in res.checks.items():
+                print(f"     {'ok  ' if c['ok'] else 'FAIL'} {name:<17} {c['detail']}")
+            continue
         cells: dict[tuple[str, str], list[dict]] = {}
         for r in p.rows:
             cells.setdefault((r["date_raw"], r["label_raw"]), []).append(r)
@@ -608,7 +674,7 @@ def print_summary(report: RunReport) -> None:
     print(f"\nrefresh {report.outcome}" + (f": {report.error}" if report.error else ""))
     for r in report.results:
         extra = f" ({r.reason})" if r.reason else ""
-        print(f"  {r.source:<9} {r.scope:<14} {r.status:<10} rows {r.rows:<3} "
+        print(f"  {r.source:<9} {r.scope:<14} {r.status:<10} rows {r.rows:<4} "
               f"rejected {r.rejected:<2} {' '.join(r.notes)}{extra}")
 
 

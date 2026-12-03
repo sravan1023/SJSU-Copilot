@@ -29,7 +29,7 @@ from __future__ import annotations
 
 import logging
 import os
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Any
 
 import httpx
@@ -279,17 +279,64 @@ async def insert_events(
     return len(payload)
 
 
-async def count_events(client: httpx.AsyncClient, snapshot_id: str) -> int:
-    """How many reg_term_events rows a snapshot has, by `Prefer: count=exact`."""
+_SECTION_COLUMNS = (
+    "class_number", "course_key", "section", "mode", "title", "satisfies_raw", "satisfies",
+    "units_min", "units_max", "type", "days", "start_time", "end_time", "times_raw", "meetings",
+    "meeting_count", "instructor", "location", "start_date", "end_date", "open_seats", "notes",
+)
+_RULE_COLUMNS = (
+    "day_patterns", "start_time_from", "start_time_to", "exam_date", "exam_start", "exam_end",
+    "is_exception", "course_keys", "note", "raw",
+)
+# source -> (table, columns). reg_term_events keeps its own validated path above.
+ROW_TABLES = {
+    "schedule": ("reg_class_sections", _SECTION_COLUMNS),
+    "exams": ("reg_exam_rules", _RULE_COLUMNS),
+}
+
+
+def _plain(value: Any) -> Any:
+    return value.isoformat() if isinstance(value, (date, datetime, time)) else value
+
+
+def _table_row(snapshot_id: str, row: dict, columns: tuple[str, ...]) -> dict:
+    out = {"snapshot_id": snapshot_id, **{c: _plain(row.get(c)) for c in columns}}
+    if "meeting_count" in out:
+        meetings = out.get("meetings") or []
+        if out["meeting_count"] is None or out["meeting_count"] < 1 or len(meetings) not in (0, out["meeting_count"]):
+            raise StoreError("meetings must agree with meeting_count (reg_class_sections_meetings_check)")
+    return out
+
+
+async def insert_rows(
+    client: httpx.AsyncClient, source: str, snapshot_id: str, rows: list[dict], *, batch_size: int | None = None
+) -> int:
+    """Insert a snapshot's rows into its source's table. Term events go through insert_events."""
+    if source not in ROW_TABLES:
+        return await insert_events(client, snapshot_id, rows, batch_size=batch_size)
+    table, columns = ROW_TABLES[source]
+    batch_size = batch_size or BATCH_SIZE
+    payload = [_table_row(snapshot_id, r, columns) for r in rows]
+    for i in range(0, len(payload), batch_size):
+        await _request(client, "POST", table, json_body=payload[i : i + batch_size], prefer="return=minimal")
+    return len(payload)
+
+
+async def count_rows(client: httpx.AsyncClient, source: str, snapshot_id: str) -> int:
+    return await count_events(client, snapshot_id, table=ROW_TABLES.get(source, ("reg_term_events",))[0])
+
+
+async def count_events(client: httpx.AsyncClient, snapshot_id: str, *, table: str = "reg_term_events") -> int:
+    """How many rows of `table` a snapshot has, by `Prefer: count=exact`."""
     res = await client.request(
         "GET",
-        f"{_base_url()}/rest/v1/reg_term_events",
+        f"{_base_url()}/rest/v1/{table}",
         params={"select": "id", "snapshot_id": f"eq.{snapshot_id}"},
         headers=_headers("count=exact", {"Range-Unit": "items", "Range": "0-0"}),
         timeout=HTTP_TIMEOUT,
     )
     if res.status_code >= 400:
-        raise _error(res, "GET", "reg_term_events")
+        raise _error(res, "GET", table)
     total = (res.headers.get("content-range") or "").rsplit("/", 1)[-1]
     if not total.isdigit():
         raise StoreError(f"no row count in content-range {res.headers.get('content-range')!r}")
