@@ -1,5 +1,5 @@
 import { internAlertsSupabase } from './supabase';
-import type { DashboardPayload, PipelineRun, PipelineState, SnapshotJob } from '../types/pipeline';
+import type { DashboardPayload, JobDetail, PipelineRun, PipelineState, SnapshotJob } from '../types/pipeline';
 
 const PIPELINE_KEY = 'intern_jobs_alert';
 
@@ -52,4 +52,24 @@ export async function fetchInternJobsDashboard(): Promise<DashboardPayload> {
     jobs: jobs ?? [],
     state: state ?? null,
   };
+}
+
+/**
+ * Snapshot rows keep only what the feed needs. The detail panel asks for the
+ * rest of the listing on demand, keyed by the snapshot's source_record_id.
+ */
+export async function fetchJobDetail(id: string): Promise<JobDetail | null> {
+  if (!id) return null;
+  const { data, error } = await internAlertsSupabase
+    .from('job_listings')
+    .select(
+      'id,title,company,location,salary,description,remote_status,tags,experience_level,job_type,posted_date,apply_url',
+    )
+    .eq('id', id)
+    .maybeSingle<JobDetail>();
+
+  if (error) {
+    throw new Error(`Failed to fetch role details: ${error.message}`);
+  }
+  return data ?? null;
 }

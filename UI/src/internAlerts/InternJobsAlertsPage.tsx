@@ -1,11 +1,23 @@
-import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ChevronDown, RotateCw } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ArrowLeft, ChevronDown, RotateCw, Search, X } from 'lucide-react';
 import JobList from './components/JobList';
-import { fetchInternJobsDashboard } from './lib/api';
-import type { DashboardPayload, SnapshotJob } from './types/pipeline';
+import JobDetailPanel, { type PrepMode } from './components/JobDetailPanel';
+import { fetchInternJobsDashboard, fetchJobDetail } from './lib/api';
+import {
+  field,
+  jobKey,
+  loadTracked,
+  plainText,
+  saveTracked,
+  updatedText,
+  type TrackMap,
+  type TrackStatus,
+} from './lib/jobDisplay';
+import type { DashboardPayload, JobDetail, SnapshotJob } from './types/pipeline';
 
 interface InternJobsAlertsPageProps {
   onBack: () => void;
+  onPrepJob?: (prompt: string) => void;
 }
 
 const CATEGORY_DEFINITIONS = [
@@ -47,37 +59,156 @@ const MATCHERS = CATEGORY_DEFINITIONS.map((c) => ({
 
 const matches = (job: SnapshotJob, re: RegExp) => re.test(job.title || '') || re.test(job.company || '');
 
-function updatedText(iso: string | null | undefined): string {
-  if (!iso) return '';
-  const t = new Date(iso).getTime();
-  if (Number.isNaN(t)) return '';
-  const mins = Math.round((Date.now() - t) / 60_000);
-  if (mins < 1) return 'just now';
-  if (mins < 60) return `${mins} min ago`;
-  const hrs = Math.round(mins / 60);
-  if (hrs < 24) return `${hrs} hr ago`;
-  const days = Math.round(hrs / 24);
-  return days === 1 ? 'yesterday' : `${days} days ago`;
+function categoriesFor(job: SnapshotJob): string[] {
+  return MATCHERS.filter((matcher) => matches(job, matcher.re)).map((matcher) => matcher.label);
 }
 
-export default function InternJobsAlertsPage({ onBack }: InternJobsAlertsPageProps) {
+function buildPrepPrompt(job: SnapshotJob, detail: JobDetail | null, mode: PrepMode): string {
+  const location = field(job, 'location') || detail?.location || 'Not listed';
+  const description = detail?.description ? plainText(detail.description) : '';
+  const areas = categoriesFor(job);
+  const brief = [
+    `Role: ${job.title}`,
+    `Company: ${job.company}`,
+    `Location: ${location}`,
+    areas.length > 0 ? `Role area: ${areas.slice(0, 2).join(', ')}` : '',
+    job.job_url ? `Posting: ${job.job_url}` : '',
+    description ? `\nJob description:\n${description.slice(0, 3500)}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const ask =
+    mode === 'cover'
+      ? 'Draft a cover letter for this role. Keep it under 250 words, specific to the company and role, and in my voice. Use my notes only if they are relevant. Do not invent experience or skills.'
+      : mode === 'resume'
+        ? 'Rewrite three resume bullets to match this role. Use only experience I have listed or that appears in my notes; if you need details, ask me first. Keep each bullet under 30 words and lead with impact.'
+        : 'Help me prepare for an interview for this role. Give me six likely questions with a short outline for each answer, plus three questions to ask the interviewer.';
+
+  return `${ask}\n\n${brief}`;
+}
+
+function FilterChip({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      className={`inline-flex h-9 items-center gap-1.5 rounded-full border px-3 text-[12px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+        active
+          ? 'border-primary bg-primary-soft text-primary'
+          : 'border-border-color bg-bg-main text-text-secondary hover:border-text-secondary hover:text-text-primary'
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
+
+function EmptyState({
+  title,
+  body,
+  action,
+}: {
+  title: string;
+  body: string;
+  action?: { label: string; onClick: () => void };
+}) {
+  return (
+    <div className="py-16 text-center">
+      <p className="font-display text-xl italic text-text-secondary">{title}</p>
+      <p className="mx-auto mt-2 max-w-md text-[13px] leading-relaxed text-text-secondary">{body}</p>
+      {action && (
+        <button
+          type="button"
+          onClick={action.onClick}
+          className="mt-4 text-sm font-medium text-primary hover:underline"
+        >
+          {action.label}
+        </button>
+      )}
+    </div>
+  );
+}
+
+export default function InternJobsAlertsPage({ onBack, onPrepJob }: InternJobsAlertsPageProps) {
   const [dashboard, setDashboard] = useState<DashboardPayload | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<CategoryLabel | null>(null);
+  const [query, setQuery] = useState('');
+  const [newOnly, setNewOnly] = useState(false);
+  const [trackedOnly, setTrackedOnly] = useState(false);
+  const [tracked, setTracked] = useState<TrackMap>(() => loadTracked());
+  const [activeJob, setActiveJob] = useState<SnapshotJob | null>(null);
+  const [detail, setDetail] = useState<JobDetail | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const detailCache = useRef<Map<string, JobDetail | null>>(new Map());
 
   const jobs = useMemo(() => dashboard?.jobs ?? [], [dashboard?.jobs]);
 
+  useEffect(() => {
+    saveTracked(tracked);
+  }, [tracked]);
+
   const categories = useMemo(
-    () => MATCHERS.map((m) => ({ label: m.label, count: jobs.filter((j) => matches(j, m.re)).length })),
+    () => MATCHERS.map((matcher) => ({
+      label: matcher.label,
+      count: jobs.filter((job) => matches(job, matcher.re)).length,
+    })),
     [jobs],
   );
 
+  const run = dashboard?.latestRun ?? null;
+  const newCount = run?.new_jobs_count ?? 0;
+  const updated = updatedText(run?.finished_at ?? run?.started_at);
+  const runTime = run?.finished_at ?? run?.started_at ?? null;
+  const staleDays = runTime ? Math.floor((Date.now() - Date.parse(runTime)) / 86_400_000) : null;
+  const isStale = staleDays !== null && staleDays > 14;
+
+  const trackedVisible = useMemo(
+    () => jobs.filter((job) => Boolean(tracked[jobKey(job)])).length,
+    [jobs, tracked],
+  );
+
   const filteredJobs = useMemo(() => {
-    if (!selectedCategory) return jobs;
-    const re = MATCHERS.find((m) => m.label === selectedCategory)?.re;
-    return re ? jobs.filter((j) => matches(j, re)) : jobs;
-  }, [jobs, selectedCategory]);
+    let list = jobs;
+    if (selectedCategory) {
+      const matcher = MATCHERS.find((entry) => entry.label === selectedCategory);
+      if (matcher) list = list.filter((job) => matches(job, matcher.re));
+    }
+    if (newOnly) list = list.filter((job) => job.rank_position <= newCount);
+    if (trackedOnly) list = list.filter((job) => Boolean(tracked[jobKey(job)]));
+    const needle = query.trim().toLowerCase();
+    if (needle) {
+      list = list.filter((job) =>
+        [job.title, job.company, field(job, 'location'), field(job, 'salary')].some((value) =>
+          value.toLowerCase().includes(needle),
+        ),
+      );
+    }
+    return list;
+  }, [jobs, selectedCategory, newOnly, newCount, trackedOnly, tracked, query]);
+
+  const hasFilters = Boolean(query.trim() || selectedCategory || newOnly || trackedOnly);
+  const clearFilters = () => {
+    setQuery('');
+    setSelectedCategory(null);
+    setNewOnly(false);
+    setTrackedOnly(false);
+  };
+
+  const activeRecord = activeJob ? tracked[jobKey(activeJob)] ?? null : null;
+  const activeCategories = activeJob ? categoriesFor(activeJob) : [];
 
   const loadData = async (isMounted?: () => boolean) => {
     setLoading(true);
@@ -88,7 +219,7 @@ export default function InternJobsAlertsPage({ onBack }: InternJobsAlertsPagePro
       setDashboard(dashboardPayload);
     } catch (loadError) {
       if (isMounted && !isMounted()) return;
-      setError(loadError instanceof Error ? loadError.message : 'Failed to load top jobs.');
+      setError(loadError instanceof Error ? loadError.message : 'Failed to load roles.');
     } finally {
       if (!isMounted || isMounted()) setLoading(false);
     }
@@ -108,13 +239,83 @@ export default function InternJobsAlertsPage({ onBack }: InternJobsAlertsPagePro
     };
   }, []);
 
-  const run = dashboard?.latestRun ?? null;
-  const newCount = run?.new_jobs_count ?? 0;
-  const updated = updatedText(run?.finished_at ?? run?.started_at);
+  useEffect(() => {
+    if (!activeJob) return;
+    const sourceId = activeJob.source_record_id;
+    if (!sourceId) {
+      setDetail(null);
+      setDetailError('');
+      setDetailLoading(false);
+      return;
+    }
+    if (detailCache.current.has(sourceId)) {
+      setDetail(detailCache.current.get(sourceId) ?? null);
+      setDetailError('');
+      setDetailLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    setDetail(null);
+    setDetailError('');
+    setDetailLoading(true);
+    fetchJobDetail(sourceId)
+      .then((next) => {
+        if (cancelled) return;
+        detailCache.current.set(sourceId, next);
+        setDetail(next);
+      })
+      .catch(() => {
+        if (!cancelled) setDetailError('detail-unavailable');
+      })
+      .finally(() => {
+        if (!cancelled) setDetailLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeJob]);
+
+  const setStatus = (job: SnapshotJob, status: TrackStatus | null) => {
+    setTracked((current) => {
+      const key = jobKey(job);
+      const next = { ...current };
+      if (status) {
+        next[key] = { status, updatedAt: new Date().toISOString() };
+      } else {
+        delete next[key];
+      }
+      return next;
+    });
+  };
+
+  const toggleSaved = (job: SnapshotJob) => {
+    setTracked((current) => {
+      const key = jobKey(job);
+      const next = { ...current };
+      if (next[key]) {
+        delete next[key];
+      } else {
+        next[key] = { status: 'saved', updatedAt: new Date().toISOString() };
+      }
+      return next;
+    });
+  };
+
+  const openJob = (job: SnapshotJob) => {
+    setActiveJob(job);
+    setDetail(null);
+    setDetailError('');
+  };
+
   const wrap = 'mx-auto w-full max-w-5xl px-5 md:px-10';
 
   return (
-    <section aria-labelledby="ia-heading" className="flex h-full min-h-0 min-w-0 w-full flex-col bg-bg-main text-text-primary transition-colors duration-300">
+    <section
+      aria-labelledby="ia-heading"
+      className="flex h-full min-h-0 min-w-0 w-full flex-col bg-bg-main text-text-primary transition-colors duration-300"
+    >
       <header className="border-b border-border-color">
         <div className={`${wrap} pt-5 pb-5`}>
           <button
@@ -125,17 +326,36 @@ export default function InternJobsAlertsPage({ onBack }: InternJobsAlertsPagePro
             <ArrowLeft size={15} aria-hidden="true" />
             Back to chat
           </button>
+
           <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-            <div>
+            <div className="min-w-0">
               <p className="kicker">San José State · Services</p>
-              <h2 id="ia-heading" className="mt-1 font-display text-[40px] font-semibold leading-none tracking-tight">
+              <h2
+                id="ia-heading"
+                className="mt-1 font-display text-[40px] font-semibold leading-none tracking-tight"
+              >
                 Intern Alerts
               </h2>
+              <p className="mt-2 max-w-xl text-[14px] leading-relaxed text-text-secondary">
+                A shortlist of internships and new-grad roles, ranked from the latest check. Save
+                the ones worth a closer look.
+              </p>
               {run && (
                 <p className="mt-3 text-[15px] text-text-secondary">
                   <span className="font-medium text-text-primary">{jobs.length} roles</span>
-                  {newCount > 0 && <> · <span className="font-medium text-text-primary">{newCount} new</span></>}
+                  {newCount > 0 && (
+                    <>
+                      {' · '}
+                      <span className="font-medium text-text-primary">{newCount} new</span>
+                    </>
+                  )}
                   {updated && <> · updated {updated}</>}
+                </p>
+              )}
+              {isStale && (
+                <p className="mt-1.5 flex items-center gap-1.5 text-[12px] text-text-secondary">
+                  <span className="inline-block h-1.5 w-1.5 rounded-full bg-sjsu-gold" aria-hidden="true" />
+                  Some roles may have closed since this snapshot.
                 </p>
               )}
             </div>
@@ -143,32 +363,110 @@ export default function InternJobsAlertsPage({ onBack }: InternJobsAlertsPagePro
               type="button"
               onClick={() => loadData()}
               disabled={loading}
+              title="Reload the latest snapshot"
               className="inline-flex items-center gap-1.5 rounded-full border border-border-color px-3.5 py-1.5 text-[13px] font-medium text-text-primary transition-colors hover:border-text-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
             >
               <RotateCw size={13} aria-hidden="true" className={loading ? 'animate-spin' : ''} />
-              {loading ? 'Refreshing…' : 'Refresh'}
+              {loading ? 'Reloading…' : 'Reload'}
             </button>
           </div>
 
           {run && (
-            <div className="mt-6 flex items-center gap-3">
-              <label htmlFor="category-select" className="kicker">Category</label>
-              <div className="relative">
-                <select
-                  id="category-select"
-                  value={selectedCategory ?? ''}
-                  onChange={(e) => setSelectedCategory(categories.find((c) => c.label === e.target.value)?.label ?? null)}
-                  className="appearance-none rounded-full border border-border-color bg-bg-main py-1.5 pl-3.5 pr-9 text-[13px] text-text-primary transition-colors hover:border-text-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                >
-                  <option value="">All categories ({jobs.length})</option>
-                  {categories.map((c) => (
-                    <option key={c.label} value={c.label}>
-                      {c.label} ({c.count})
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown size={14} aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-text-secondary" />
+            <div className="mt-5 border-t border-border-color pt-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative w-full min-w-0 sm:w-auto sm:max-w-xs sm:flex-1">
+                  <Search
+                    size={15}
+                    aria-hidden="true"
+                    className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-secondary"
+                  />
+                  <label htmlFor="role-search" className="sr-only">
+                    Search roles
+                  </label>
+                  <input
+                    id="role-search"
+                    type="search"
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                    placeholder="Search role, company or place"
+                    className="h-9 w-full rounded-full border border-border-color bg-bg-main pl-9 pr-8 text-[13px] text-text-primary placeholder:text-text-secondary transition-colors hover:border-text-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary [&::-webkit-search-cancel-button]:appearance-none"
+                  />
+                  {query && (
+                    <button
+                      type="button"
+                      onClick={() => setQuery('')}
+                      aria-label="Clear search"
+                      className="absolute right-2 top-1/2 inline-flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-full text-text-secondary hover:bg-bg-hover hover:text-text-primary"
+                    >
+                      <X size={12} aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="relative w-full sm:w-auto">
+                  <label htmlFor="category-select" className="sr-only">
+                    Filter by category
+                  </label>
+                  <select
+                    id="category-select"
+                    value={selectedCategory ?? ''}
+                    onChange={(event) =>
+                      setSelectedCategory(
+                        categories.find((entry) => entry.label === event.target.value)?.label ?? null,
+                      )
+                    }
+                    className="h-9 w-full appearance-none rounded-full border border-border-color bg-bg-main py-1.5 pl-3.5 pr-9 text-[12px] text-text-primary transition-colors hover:border-text-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:w-auto"
+                  >
+                    <option value="">All categories ({jobs.length})</option>
+                    {categories
+                      .filter((entry) => entry.count > 0 || entry.label === selectedCategory)
+                      .map((entry) => (
+                        <option key={entry.label} value={entry.label}>
+                          {entry.label} ({entry.count})
+                        </option>
+                      ))}
+                  </select>
+                  <ChevronDown
+                    size={13}
+                    aria-hidden="true"
+                    className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-text-secondary"
+                  />
+                </div>
+
+                {newCount > 0 && (
+                  <FilterChip active={newOnly} onClick={() => setNewOnly((value) => !value)}>
+                    New ({newCount})
+                  </FilterChip>
+                )}
+                <FilterChip active={trackedOnly} onClick={() => setTrackedOnly((value) => !value)}>
+                  My roles ({trackedVisible})
+                </FilterChip>
+                {hasFilters && (
+                  <button
+                    type="button"
+                    onClick={clearFilters}
+                    className="text-[12px] font-medium text-text-secondary underline decoration-border-color underline-offset-4 transition-colors hover:text-text-primary"
+                  >
+                    Clear
+                  </button>
+                )}
               </div>
+
+              <p className="mt-3 text-[12px] text-text-secondary" aria-live="polite">
+                {filteredJobs.length === jobs.length
+                  ? `${jobs.length} roles`
+                  : `${filteredJobs.length} of ${jobs.length} roles`}
+                {selectedCategory && (
+                  <>
+                    {' '}in <span className="font-medium text-text-primary">{selectedCategory}</span>
+                  </>
+                )}
+                {query.trim() && (
+                  <>
+                    {' '}matching <span className="font-medium text-text-primary">“{query.trim()}”</span>
+                  </>
+                )}
+              </p>
             </div>
           )}
         </div>
@@ -189,9 +487,9 @@ export default function InternJobsAlertsPage({ onBack }: InternJobsAlertsPagePro
 
           {loading && !dashboard ? (
             <div role="status" aria-label="Loading roles" className="animate-pulse border-t-[1.5px] border-rule">
-              {[1, 2, 3, 4, 5].map((i) => (
-                <div key={i} className="grid grid-cols-[2.5rem_1fr] gap-4 border-b border-border-color py-4">
-                  <div className="h-3 w-5 rounded bg-bg-hover" />
+              {[1, 2, 3, 4, 5].map((index) => (
+                <div key={index} className="flex items-start gap-4 border-b border-border-color py-4">
+                  <div className="mt-0.5 h-10 w-10 shrink-0 rounded-lg bg-bg-hover" />
                   <div className="space-y-2">
                     <div className="h-3 w-24 rounded bg-bg-hover" />
                     <div className="h-4 w-2/3 rounded bg-bg-hover" />
@@ -201,19 +499,63 @@ export default function InternJobsAlertsPage({ onBack }: InternJobsAlertsPagePro
               ))}
             </div>
           ) : dashboard && !run ? (
-            <p className="py-14 text-center font-display text-lg italic text-text-secondary">No roles have been collected yet.</p>
+            <EmptyState
+              title="No roles have been collected yet."
+              body="The next check will fill this page. You can come back to it from the sidebar."
+            />
           ) : dashboard ? (
             <div className={`transition-opacity ${loading ? 'opacity-50' : ''}`} aria-busy={loading}>
-              {selectedCategory && (
-                <p className="mb-3 text-sm text-text-secondary">
-                  {filteredJobs.length} of {jobs.length} roles in <span className="font-medium text-text-primary">{selectedCategory}</span>
-                </p>
+              {filteredJobs.length === 0 ? (
+                <EmptyState
+                  title={
+                    trackedOnly
+                      ? 'No tracked roles in this snapshot.'
+                      : selectedCategory
+                        ? `No roles in ${selectedCategory}.`
+                        : 'No roles match these filters.'
+                  }
+                  body={
+                    trackedOnly
+                      ? 'Bookmark a role, or mark one as applied, to keep it in My roles.'
+                      : 'Try a different search, category or filter. The list changes with each snapshot.'
+                  }
+                  action={{ label: 'Clear filters', onClick: clearFilters }}
+                />
+              ) : (
+                <JobList
+                  jobs={filteredJobs}
+                  newCount={newCount}
+                  tracked={tracked}
+                  onOpen={openJob}
+                  onToggleSaved={toggleSaved}
+                />
               )}
-              <JobList jobs={filteredJobs} newCount={newCount} />
+
+              <p className="mt-8 border-t border-border-color pt-4 text-[12px] leading-relaxed text-text-secondary">
+                Copilot links to each employer&apos;s application. It never submits one for you,
+                and your saved roles stay in this browser.
+              </p>
             </div>
           ) : null}
         </div>
       </div>
+
+      {activeJob && (
+        <JobDetailPanel
+          job={activeJob}
+          detail={detail}
+          loading={detailLoading}
+          error={detailError}
+          tracked={activeRecord}
+          matchedCategories={activeCategories}
+          totalJobs={jobs.length}
+          onClose={() => setActiveJob(null)}
+          onSetStatus={(status) => setStatus(activeJob, status)}
+          onPrep={(mode) => {
+            if (onPrepJob) onPrepJob(buildPrepPrompt(activeJob, detail, mode));
+          }}
+        />
+      )}
     </section>
   );
 }

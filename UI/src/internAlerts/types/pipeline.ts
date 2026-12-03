@@ -24,6 +24,22 @@ export interface SnapshotJob {
   created_at: string;
 }
 
+/** The full listing behind a snapshot row, used by the role detail panel. */
+export interface JobDetail {
+  id: string;
+  title: string;
+  company: string;
+  location: string | null;
+  salary: string | null;
+  description: string | null;
+  remote_status: string | null;
+  tags: string[] | null;
+  experience_level: string | null;
+  job_type: string | null;
+  posted_date: string | null;
+  apply_url: string | null;
+}
+
 export interface PipelineState {
   pipeline_key: string;
   previous_top_url: string | null;

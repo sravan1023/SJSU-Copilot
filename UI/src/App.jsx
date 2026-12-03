@@ -734,6 +734,18 @@ export default function App() {
     setInput(prompt || 'Using my notes, list my open to-dos and deadlines: ');
   };
 
+  // Job board → chat: start a fresh thread with the role brief already in the
+  // composer. The student can edit it before sending; nothing is auto-sent.
+  const handlePrepJob = (prompt) => {
+    setActiveProjectId(null);
+    setCurrentConversationId(null);
+    setMessages([]);
+    setRightPanelLinks([]);
+    setRightPanelContent('empty');
+    setCurrentPage('chat');
+    setInput(typeof prompt === 'string' ? prompt : '');
+  };
+
   // Dev-only sample pack for RAG testing. It merges into the browser-local
   // notes, so existing writing is never replaced.
   const handleLoadSampleNotes = useCallback(async () => {
@@ -1555,7 +1567,7 @@ export default function App() {
           onClearBehavior={handleClearBehavior}
         />
       ) : currentPage === 'intern-alerts' && can.internAlerts ? (
-        <InternJobsAlertsPage onBack={() => setCurrentPage('chat')} />
+        <InternJobsAlertsPage onBack={() => setCurrentPage('chat')} onPrepJob={handlePrepJob} />
       ) : currentPage === 'registration' && can.registrationInfo ? (
         <RegistrationInfoPage
           onBack={() => setCurrentPage('chat')}
