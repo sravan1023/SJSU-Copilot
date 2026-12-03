@@ -98,12 +98,25 @@ class Fake:
         return sum(1 for t, _ in self.calls if t == table)
 
 
+class _FrozenDatetime(datetime):
+    """registration's datetime, with now() pinned to NOW.
+
+    The routes call the service without `now`, so it reads the real clock; the
+    fixture's verified_at would then age past STALE_AFTER and `stale` flip.
+    """
+
+    @classmethod
+    def now(cls, tz=None):
+        return NOW.astimezone(tz) if tz else NOW.replace(tzinfo=None)
+
+
 @pytest.fixture(autouse=True)
 def _env():
     registration.clear_cache()
     ratelimit.clear_rate_limits()
     env = {"SUPABASE_SERVICE_KEY": "service-key-for-tests"}
-    with patch.dict(os.environ, env), patch.object(registration, "pacific_today", lambda now=None: TODAY):
+    with patch.dict(os.environ, env), patch.object(registration, "pacific_today", lambda now=None: TODAY), \
+            patch.object(registration, "datetime", _FrozenDatetime):
         os.environ.pop("REG_API_ENABLED", None)
         yield
     registration.clear_cache()
