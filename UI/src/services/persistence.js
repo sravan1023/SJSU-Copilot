@@ -55,6 +55,7 @@ const ACCOUNT_CAPABILITIES = {
   campusMap: true,
   // Self-reported progress is stored on the account; a guest has none.
   degreeProgress: true,
+  notes: true,
 };
 
 const GUEST_CAPABILITIES = {
@@ -66,6 +67,7 @@ const GUEST_CAPABILITIES = {
   registrationInfo: true,
   campusMap: true,
   degreeProgress: false,
+  notes: true,
 };
 
 // ── Supabase-backed ───────────────────────────────────────────────────────────

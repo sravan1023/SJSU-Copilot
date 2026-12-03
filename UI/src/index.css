@@ -1,5 +1,11 @@
 @import "tailwindcss";
 
+/* BlockNote's shadcn skin keeps its color utilities (bg-accent, muted, …)
+   as class strings inside node_modules, which Tailwind's automatic content
+   detection ignores. Register the package explicitly so those utilities are
+   generated and resolve to the shadcn-compat aliases in @theme below. */
+@source "../node_modules/@blocknote/shadcn";
+
 /* Fonts are imported in main.jsx (Vite resolves their files there; inlined
    here by Tailwind, their relative url()s would break). */
 
@@ -36,6 +42,18 @@
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
   --color-success: var(--success);
+
+  /* shadcn-compat aliases: BlockNote's shadcn theme highlights menu items
+     with bg-accent / text-accent-foreground, which resolve to these. Without
+     them the keyboard/mouse highlight paints transparent. */
+  --color-accent: var(--bg-hover);
+  --color-accent-foreground: var(--text-primary);
+  --color-muted: var(--bg-hover);
+  --color-muted-foreground: var(--text-secondary);
+  --color-popover: var(--bg-surface);
+  --color-popover-foreground: var(--text-primary);
+  --color-destructive: var(--danger);
+  --color-ring: var(--primary);
 
   --font-sans: 'Public Sans Variable', 'Public Sans', ui-sans-serif, system-ui, sans-serif;
   --font-display: 'Public Sans Variable', 'Public Sans', ui-sans-serif, system-ui, sans-serif;
@@ -184,14 +202,6 @@
     -webkit-box-decoration-break: clone;
     box-decoration-break: clone;
   }
-  /* Ruled notebook paper: text sits on hairlines that scroll with it. */
-  .notebook {
-    line-height: 28px;
-    padding-top: 2px;
-    background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 27px, var(--border-color) 27px, var(--border-color) 28px);
-    background-attachment: local;
-    background-position: 0 2px;
-  }
   /* Small caps label above a section: "REGISTRATION", "TODAY". */
   .kicker {
     font-family: var(--font-sans);
@@ -262,6 +272,69 @@
 }
 .scrollbar-hide::-webkit-scrollbar {
   display: none;
+}
+
+/* BlockNote blends into the app theme instead of Mantine defaults.
+   Unlayered + !important so it wins over the library's own rules.
+   Colors reference app vars, which already flip under .dark. */
+:root {
+  --bn-colors-menu-background: var(--bg-surface) !important;
+  --bn-colors-menu-text: var(--text-primary) !important;
+  --bn-colors-tooltip-background: var(--text-primary) !important;
+  --bn-colors-tooltip-text: var(--bg-main) !important;
+  --bn-colors-hovered-background: var(--bg-hover) !important;
+  --bn-colors-hovered-text: var(--text-primary) !important;
+  --bn-colors-selected-background: var(--primary-soft) !important;
+  --bn-colors-selected-text: var(--text-primary) !important;
+  --bn-colors-disabled-background: var(--bg-hover) !important;
+  --bn-colors-disabled-text: var(--text-secondary) !important;
+  --bn-colors-shadow: 0 8px 30px -8px rgb(14 27 44 / 0.25) !important;
+  --bn-colors-border: var(--border-color) !important;
+  --bn-colors-side-menu: var(--text-secondary) !important;
+  --bn-font-family: 'Public Sans Variable', 'Public Sans', ui-sans-serif, system-ui, sans-serif !important;
+}
+.bn-container {
+  --bn-colors-editor-background: transparent !important;
+  --bn-colors-editor-text: var(--text-primary) !important;
+  --bn-colors-menu-background: var(--bg-surface) !important;
+  --bn-colors-menu-text: var(--text-primary) !important;
+  --bn-colors-tooltip-background: var(--text-primary) !important;
+  --bn-colors-tooltip-text: var(--bg-main) !important;
+  --bn-colors-hovered-background: var(--bg-hover) !important;
+  --bn-colors-selected-background: var(--primary-soft) !important;
+  --bn-colors-border: var(--border-color) !important;
+  --bn-colors-shadow: 0 8px 30px -8px rgb(14 27 44 / 0.25) !important;
+  --bn-colors-side-menu: var(--text-secondary) !important;
+  --bn-font-family: 'Public Sans Variable', 'Public Sans', ui-sans-serif, system-ui, sans-serif !important;
+}
+.bn-container .bn-editor {
+  background: transparent !important;
+  padding-inline: 0 !important;
+}
+
+/* Zotion's document surface: BlockNote's editor sits on the page with a 54px
+   inline gutter, inside the 90%-wide wrapper. Scoped so the Project page's
+   card editor keeps its compact padding. */
+.zotion-editor .bn-editor {
+  padding-inline: 54px !important;
+  font-size: var(--editor-font-size, 16px);
+}
+.zotion-editor .bn-editor .bn-block-content {
+  padding: 3px 0;
+}
+
+/* Floating BlockNote menus (slash menu, formatting toolbar, side menu) must
+   paint above page chrome like the Ask button, wherever they portal, and stay
+   solid + scrollable instead of stretching over the action row. */
+.bn-suggestion-menu,
+.bn-container [role="toolbar"],
+div[data-radix-portal] > * {
+  z-index: 9999 !important;
+}
+.bn-suggestion-menu {
+  max-height: min(352px, 60dvh) !important;
+  overflow-y: auto !important;
+  background-color: var(--bg-surface) !important;
 }
 
 /* Thin, quiet scrollbars elsewhere. */

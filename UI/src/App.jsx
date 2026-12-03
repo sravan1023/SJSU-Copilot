@@ -8,6 +8,9 @@ import InternJobsAlertsPage from './internAlerts/InternJobsAlertsPage.tsx';
 import RegistrationInfoPage from './registration/RegistrationInfoPage.tsx';
 // Lazy: only students who open it pay for the page and the tag vocabulary.
 const DegreeProgressPage = lazy(() => import('./degreeProgress/DegreeProgressPage'));
+// Block editor (BlockNote) is heavy — only load it when Notes opens.
+const NotesPage = lazy(() => import('./components/NotesPage'));
+const NotesHomePage = lazy(() => import('./components/NotesHomePage'));
 // Lazy as well: the map library loads only when the map is opened.
 const CampusMapPage = lazy(() => import('./campusMap/CampusMapPage'));
 import Login from './components/Login';
@@ -23,6 +26,18 @@ import { primeAuthToken, clearAuthToken, getAuthToken } from './services/authTok
 // through one store, so where they are kept is decided once (see
 // services/persistence.js) rather than at every call site.
 import { createPersistence, clearEphemeralStore } from './services/persistence';
+import { selectNotebookContext, buildNotebookMemoryBlock, NOTEBOOK_RAG_BUDGET } from './services/projectNotesRag';
+import {
+  GENERAL_KEY,
+  createFolder,
+  createStandaloneNotebook,
+  deleteNotebook,
+  loadFolders,
+  loadNotebooks,
+  saveFolders,
+  saveNotebooks,
+  touchNotebookMeta,
+} from './services/notebookStore';
 import { startGuestSession, endGuestSession } from './services/guestSession';
 import { resolveAudience } from './config/audiences';
 // Account-only surfaces stay direct: a guest never reaches the personalization
@@ -30,7 +45,7 @@ import { resolveAudience } from './config/audiences';
 // worse than not offering them.
 import { fetchBehaviorSettings, updateBehaviorSettings, clearBehaviorFields, upsertScopedBehavior, clearScopedBehaviorFields, deleteScopedBehavior } from './services/behaviorService';
 import ScopedBehaviorPanel from './components/ScopedBehaviorPanel';
-import ProjectPage from './components/ProjectPage';
+const ProjectPage = lazy(() => import('./components/ProjectPage'));
 import {
   fetchProjects,
   createProject,
@@ -286,6 +301,18 @@ export default function App() {
   const [activeProjectId, setActiveProjectId] = useState(null); // project context for new chats
   const [openProjectId, setOpenProjectId] = useState(null);     // project whose page is showing
   const [mapFocus, setMapFocus] = useState({ code: null, nonce: 0 }); // building to show on the map
+  // General scratchpad: User Layer, localStorage only (no server writes, no
+  // cross-user leakage). Project notes stay in projects.description and are
+  // edited on their project page, not in the Notes tab.
+  const [generalNotes, setGeneralNotes] = useState(() => {
+    try { return localStorage.getItem('copilot-general-notes-v1') || ''; } catch { return ''; }
+  });
+  // Standalone notes and their folders are User Layer too: this browser only.
+  // The Notes tab always opens on its home list, then drills into one document.
+  const [notebooks, setNotebooks] = useState(() => loadNotebooks());
+  const [folders, setFolders] = useState(() => loadFolders());
+  const [notesView, setNotesView] = useState('home');
+  const [notesKey, setNotesKey] = useState(GENERAL_KEY);
 
   // Behavior settings
   const [behaviorSettings, setBehaviorSettings] = useState(null);
@@ -580,6 +607,183 @@ export default function App() {
     setCurrentPage('chat');
   };
 
+  // Notebook → chat: Task 1 RAG-lite already injects top slices via
+  // memory_prompt, so this just lands the user in project context with a
+  // starter prompt.
+  const handleAskProjectNotes = (projectId, question) => {
+    setActiveProjectId(projectId);
+    setCurrentConversationId(null);
+    setMessages([]);
+    setRightPanelLinks([]);
+    setRightPanelContent('empty');
+    setCurrentPage('chat');
+    const prompt = typeof question === 'string' ? question.trim() : '';
+    setInput(prompt || 'Using my project notes, list my open to-dos and deadlines: ');
+  };
+
+  const handleSaveGeneralNotes = async (next) => {
+    setGeneralNotes(next || '');
+    try { localStorage.setItem('copilot-general-notes-v1', next || ''); } catch { /* private mode */ }
+    touchNotebookMeta(GENERAL_KEY, 'edited');
+  };
+
+  const handleOpenNotebook = useCallback((key) => {
+    const nextKey = key || GENERAL_KEY;
+    setNotesKey(nextKey);
+    setNotesView('document');
+    touchNotebookMeta(nextKey, 'opened');
+  }, []);
+
+  const handleNotesBack = useCallback(() => setNotesView('home'), []);
+
+  const handleNewNotebook = useCallback((folderId) => {
+    const targetFolder = typeof folderId === 'string' ? folderId : null;
+    const notebook = createStandaloneNotebook('Untitled', targetFolder);
+    setNotebooks((prev) => {
+      const next = [notebook, ...prev];
+      saveNotebooks(next);
+      return next;
+    });
+    setNotesKey(notebook.id);
+    setNotesView('document');
+    touchNotebookMeta(notebook.id, 'opened');
+  }, []);
+
+  const handleCreateFolder = useCallback((name) => {
+    const folder = createFolder(name);
+    setFolders((prev) => {
+      const next = [folder, ...prev];
+      saveFolders(next);
+      return next;
+    });
+  }, []);
+
+  const handleRenameFolder = useCallback((id, name) => {
+    setFolders((prev) => {
+      const next = prev.map((folder) =>
+        folder.id === id ? { ...folder, name } : folder
+      );
+      saveFolders(next);
+      return next;
+    });
+  }, []);
+
+  const handleDeleteFolder = useCallback((id) => {
+    setFolders((prev) => {
+      const next = prev.filter((folder) => folder.id !== id);
+      saveFolders(next);
+      return next;
+    });
+    setNotebooks((prev) => {
+      const next = prev.map((notebook) =>
+        notebook.folderId === id ? { ...notebook, folderId: null } : notebook
+      );
+      saveNotebooks(next);
+      return next;
+    });
+  }, []);
+
+  const handleMoveNotebook = useCallback((id, folderId) => {
+    setNotebooks((prev) => {
+      const next = prev.map((notebook) =>
+        notebook.id === id ? { ...notebook, folderId: folderId || null } : notebook
+      );
+      saveNotebooks(next);
+      return next;
+    });
+  }, []);
+
+  const handleSaveNotebook = useCallback((id, markdown) => {
+    setNotebooks((prev) => {
+      const next = prev.map((notebook) =>
+        notebook.id === id
+          ? { ...notebook, markdown: markdown || '', updatedAt: new Date().toISOString() }
+          : notebook
+      );
+      saveNotebooks(next);
+      return next;
+    });
+    touchNotebookMeta(id, 'edited');
+  }, []);
+
+  const handleRenameNotebook = useCallback((id, title) => {
+    setNotebooks((prev) => {
+      const next = prev.map((notebook) =>
+        notebook.id === id
+          ? { ...notebook, title, updatedAt: new Date().toISOString() }
+          : notebook
+      );
+      saveNotebooks(next);
+      return next;
+    });
+    touchNotebookMeta(id, 'edited');
+  }, []);
+
+  const handleDeleteNotebook = useCallback((id) => {
+    const next = deleteNotebook(id);
+    setNotebooks(next);
+    if (notesKey === id) {
+      setNotesKey(GENERAL_KEY);
+      setNotesView('home');
+    }
+  }, [notesKey]);
+
+  const handleAskGeneralNotes = (question) => {
+    setCurrentPage('chat');
+    const prompt = typeof question === 'string' ? question.trim() : '';
+    setInput(prompt || 'Using my notes, list my open to-dos and deadlines: ');
+  };
+
+  // Dev-only sample pack for RAG testing. It merges into the browser-local
+  // notes, so existing writing is never replaced.
+  const handleLoadSampleNotes = useCallback(async () => {
+    if (!import.meta.env.DEV) return;
+    // Loaded on demand so the sample text never enters the production bundle.
+    const { mergeSampleNotes } = await import('./services/sampleNotes');
+    let currentGeneral = '';
+    try {
+      currentGeneral = localStorage.getItem('copilot-general-notes-v1') || '';
+    } catch {
+      // private mode — fall back to in-memory state
+      currentGeneral = generalNotes || '';
+    }
+
+    const merged = mergeSampleNotes({
+      folders: loadFolders(),
+      notebooks: loadNotebooks(),
+      generalNotes: currentGeneral,
+    });
+
+    setFolders(merged.folders);
+    saveFolders(merged.folders);
+    setNotebooks(merged.notebooks);
+    saveNotebooks(merged.notebooks);
+    setGeneralNotes(merged.generalNotes);
+    try {
+      localStorage.setItem('copilot-general-notes-v1', merged.generalNotes);
+    } catch {
+      // private mode — state still has the samples for this session
+    }
+    touchNotebookMeta(GENERAL_KEY, 'edited');
+    setNotesView('home');
+    setNotesKey(GENERAL_KEY);
+  }, [generalNotes]);
+
+  // Default sample pack: the first time Notes opens in dev, merge the samples
+  // in. The marker keeps deleted samples from reappearing.
+  const sampleAutoRef = useRef(false);
+  useEffect(() => {
+    if (!import.meta.env.DEV || currentPage !== 'notes' || sampleAutoRef.current) return;
+    sampleAutoRef.current = true;
+    try {
+      if (localStorage.getItem('copilot-sample-notes-auto-v1')) return;
+      localStorage.setItem('copilot-sample-notes-auto-v1', '1');
+    } catch {
+      return;
+    }
+    handleLoadSampleNotes().catch(() => {});
+  }, [currentPage, handleLoadSampleNotes]);
+
   const handleAssignToProject = async (conversationId, projectId) => {
     try {
       await assignConversationToProject(conversationId, projectId);
@@ -699,10 +903,75 @@ export default function App() {
       abortRef.current = controller;
 
       // Resolve manual overrides + memory in parallel
-      const [manualBehavior, memoryPrompt] = await Promise.all([
+      const [manualBehavior, edgeMemory] = await Promise.all([
         store.resolveBehavior(activeProjectId, conversationId).catch(() => null),
         store.retrieveMemory(conversationId).catch(() => ''),
       ]);
+      // Task 1/4 Notebook RAG-lite: notes are User Layer (read-only,
+      // client-side only — no embeddings, no server writes).
+      // General first, then the active project, then standalone notes (most
+      // recently edited first), then the remaining projects, sharing
+      // NOTEBOOK_RAG_BUDGET. Selected slices travel via memory_prompt so
+      // token_budget trims them last.
+      let memoryPrompt = edgeMemory || '';
+      try {
+        const lastUser = [...context].reverse().find((m) => m?.role === 'user')?.content || '';
+        const PER_NOTEBOOK_CAP = 1500;
+        const MIN_SLICE = 200;
+        const candidates = [];
+        if ((generalNotes || '').trim()) {
+          candidates.push({ label: 'General', text: generalNotes });
+        }
+        let notebookProjectId = activeProjectId || null;
+        if (!notebookProjectId && conversationId) {
+          for (const [pid, list] of Object.entries(projectConversations || {})) {
+            if ((list || []).some((c) => c.id === conversationId)) { notebookProjectId = pid; break; }
+          }
+        }
+        const orderedProjects = [...(projects || [])].sort((a, b) =>
+          (a.id === notebookProjectId ? -1 : b.id === notebookProjectId ? 1 : 0)
+        );
+        // The project this chat belongs to first, then the student's standalone
+        // notebooks (most recently edited first), then the remaining projects.
+        const activeNotebookProject = orderedProjects.find((p) => p.id === notebookProjectId);
+        if ((activeNotebookProject?.description || '').trim()) {
+          candidates.push({
+            label: activeNotebookProject.name || 'Project',
+            text: activeNotebookProject.description,
+          });
+        }
+        for (const notebook of [...(notebooks || [])].sort((a, b) =>
+          (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0)
+        )) {
+          if ((notebook.markdown || '').trim()) {
+            const folderName = notebook.folderId
+              ? (folders || []).find((folder) => folder.id === notebook.folderId)?.name
+              : '';
+            candidates.push({
+              label: folderName
+                ? `${folderName} / ${notebook.title || 'Note'}`
+                : notebook.title || 'Note',
+              text: notebook.markdown,
+            });
+          }
+        }
+        for (const p of orderedProjects) {
+          if (p.id === notebookProjectId) continue;
+          if ((p.description || '').trim()) candidates.push({ label: p.name || 'Project', text: p.description });
+        }
+        let used = 0;
+        const blocks = [];
+        for (const c of candidates) {
+          const remaining = NOTEBOOK_RAG_BUDGET - used;
+          if (remaining < MIN_SLICE) break;
+          const sel = selectNotebookContext(lastUser, c.text, Math.min(PER_NOTEBOOK_CAP, remaining));
+          if (sel.matched && sel.text) {
+            blocks.push(buildNotebookMemoryBlock(c.label, sel.text));
+            used += sel.text.length;
+          }
+        }
+        if (blocks.length) memoryPrompt = [memoryPrompt, ...blocks].filter(Boolean).join('\n\n');
+      } catch { /* notebook is best-effort; never fail the turn */ }
       turn.mark('context_ready');
       let fullResponse = '';
       const assistantMeta = await sendMessage({
@@ -1155,6 +1424,8 @@ export default function App() {
     setProjectConversations({});
     setOpenProjectId(null);
     setActiveProjectId(null);
+    setNotesView('home');
+    setNotesKey(GENERAL_KEY);
   };
 
   if (authLoading) {
@@ -1231,6 +1502,7 @@ export default function App() {
         setIsDarkMode={chooseDarkMode}
         onProfileClick={closingNav(() => setCurrentPage('profile'))}
         onInternAlertsClick={closingNav(() => setCurrentPage('intern-alerts'))}
+        onNotesClick={closingNav(() => { setNotesView('home'); setCurrentPage('notes'); })}
         onRegistrationClick={closingNav(() => setCurrentPage('registration'))}
         onDegreeProgressClick={closingNav(() => setCurrentPage('degree'))}
         onCampusMapClick={closingNav(() => { setMapFocus({ code: null, nonce: Date.now() }); setCurrentPage('map'); })}
@@ -1293,27 +1565,65 @@ export default function App() {
         <Suspense fallback={<div className="flex-1 bg-bg-main" />}>
           <CampusMapPage key={mapFocus.nonce} focusCode={mapFocus.code} onBack={() => setCurrentPage('chat')} />
         </Suspense>
+      ) : currentPage === 'notes' && can.notes ? (
+        <Suspense fallback={<div className="flex-1 bg-bg-main" />}>
+          {notesView === 'document' ? (
+            <NotesPage
+              key={notesKey}
+              initialKey={notesKey}
+              notebooks={notebooks}
+              folders={folders}
+              onSaveNotebook={handleSaveNotebook}
+              onRenameNotebook={handleRenameNotebook}
+              generalNotes={generalNotes}
+              onSaveGeneral={handleSaveGeneralNotes}
+              onAskGeneral={handleAskGeneralNotes}
+              audience={audience?.id}
+              onBack={handleNotesBack}
+            />
+          ) : (
+            <NotesHomePage
+              generalNotes={generalNotes}
+              notebooks={notebooks}
+              folders={folders}
+              onOpenNotebook={handleOpenNotebook}
+              onNewNotebook={handleNewNotebook}
+              onRenameNotebook={handleRenameNotebook}
+              onDeleteNotebook={handleDeleteNotebook}
+              onMoveNotebook={handleMoveNotebook}
+              onCreateFolder={handleCreateFolder}
+              onRenameFolder={handleRenameFolder}
+              onDeleteFolder={handleDeleteFolder}
+              onAskAll={handleAskGeneralNotes}
+              audience={audience?.id}
+            />
+          )}
+        </Suspense>
       ) : currentPage === 'project' && can.projects && openProjectId ? (
-        <ProjectPage
-          key={openProjectId}
-          project={projects.find(p => p.id === openProjectId)}
-          chats={projectConversations[openProjectId]}
-          onBack={() => setCurrentPage('chat')}
-          onOpenChat={(id) => openConversation(id, openProjectId)}
-          onNewChat={() => handleNewChatInProject(openProjectId)}
-          onRename={handleRenameProject}
-          onSaveNotes={handleSaveProjectNotes}
-          onDelete={handleDeleteProject}
-          onRenameChat={handleRenameConversation}
-          onRemoveChat={handleRemoveFromProject}
-          onDeleteChat={handleDeleteConversation}
-          onEditStyle={() => {
-            const p = projects.find(x => x.id === openProjectId);
-            handleOpenProjectBehavior(openProjectId, p?.name || 'Project');
-          }}
-          loadStyle={loadProjectStyle}
-          styleVersion={scopedPanel.open}
-        />
+        <Suspense fallback={<div className="flex-1 bg-bg-main" />}>
+          <ProjectPage
+            key={openProjectId}
+            project={projects.find(p => p.id === openProjectId)}
+            chats={projectConversations[openProjectId]}
+            onBack={() => setCurrentPage('chat')}
+            onOpenChat={(id) => openConversation(id, openProjectId)}
+            onNewChat={() => handleNewChatInProject(openProjectId)}
+            onRename={handleRenameProject}
+            onSaveNotes={handleSaveProjectNotes}
+            onAskNotes={handleAskProjectNotes}
+            audience={audience?.id}
+            onDelete={handleDeleteProject}
+            onRenameChat={handleRenameConversation}
+            onRemoveChat={handleRemoveFromProject}
+            onDeleteChat={handleDeleteConversation}
+            onEditStyle={() => {
+              const p = projects.find(x => x.id === openProjectId);
+              handleOpenProjectBehavior(openProjectId, p?.name || 'Project');
+            }}
+            loadStyle={loadProjectStyle}
+            styleVersion={scopedPanel.open}
+          />
+        </Suspense>
       ) : currentPage === 'degree' && canDegree ? (
         <Suspense fallback={<div className="flex-1 bg-bg-main" />}>
           <DegreeProgressPage

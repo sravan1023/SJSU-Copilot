@@ -6,6 +6,7 @@ import {
   Calendar,
   Bell,
   MapPin,
+  NotebookPen,
   Sun,
   Moon,
   LogOut,
@@ -26,6 +27,7 @@ export default function Sidebar({
   onRegistrationClick,
   onDegreeProgressClick,
   onCampusMapClick,
+  onNotesClick,
   onLogout,
   user,
   currentPage,
@@ -136,10 +138,18 @@ export default function Sidebar({
         </label>
       </div>
 
-      {(capabilities.degreeProgress || capabilities.registrationInfo || capabilities.internAlerts || capabilities.campusMap) && (
+      {(capabilities.degreeProgress || capabilities.registrationInfo || capabilities.internAlerts || capabilities.campusMap || capabilities.notes) && (
         <nav aria-label="Services" className="px-2 mb-7">
           <h3 className="kicker px-3 mb-2 text-sidebar-text-muted">Services</h3>
           <div className="space-y-0.5">
+            {capabilities.notes && (
+              <SidebarToolItem
+                icon={<NotebookPen size={15} />}
+                label="Notes"
+                active={currentPage === 'notes'}
+                onClick={onNotesClick}
+              />
+            )}
             {capabilities.registrationInfo && (
               <SidebarToolItem
                 icon={<Calendar size={15} />}
