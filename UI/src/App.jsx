@@ -8,6 +8,8 @@ import InternJobsAlertsPage from './internAlerts/InternJobsAlertsPage.tsx';
 import RegistrationInfoPage from './registration/RegistrationInfoPage.tsx';
 // Lazy: only students who open it pay for the page and the tag vocabulary.
 const DegreeProgressPage = lazy(() => import('./degreeProgress/DegreeProgressPage'));
+// Lazy as well: the map library loads only when the map is opened.
+const CampusMapPage = lazy(() => import('./campusMap/CampusMapPage'));
 import Login from './components/Login';
 import Signup from './components/Signup';
 import VerifyEmail from './components/VerifyEmail';
@@ -283,6 +285,7 @@ export default function App() {
   const [projectConversations, setProjectConversations] = useState({});
   const [activeProjectId, setActiveProjectId] = useState(null); // project context for new chats
   const [openProjectId, setOpenProjectId] = useState(null);     // project whose page is showing
+  const [mapFocus, setMapFocus] = useState({ code: null, nonce: 0 }); // building to show on the map
 
   // Behavior settings
   const [behaviorSettings, setBehaviorSettings] = useState(null);
@@ -1230,6 +1233,7 @@ export default function App() {
         onInternAlertsClick={closingNav(() => setCurrentPage('intern-alerts'))}
         onRegistrationClick={closingNav(() => setCurrentPage('registration'))}
         onDegreeProgressClick={closingNav(() => setCurrentPage('degree'))}
+        onCampusMapClick={closingNav(() => { setMapFocus({ code: null, nonce: Date.now() }); setCurrentPage('map'); })}
         onLogout={handleLogout}
         user={user}
         capabilities={sidebarCapabilities}
@@ -1281,7 +1285,14 @@ export default function App() {
       ) : currentPage === 'intern-alerts' && can.internAlerts ? (
         <InternJobsAlertsPage onBack={() => setCurrentPage('chat')} />
       ) : currentPage === 'registration' && can.registrationInfo ? (
-        <RegistrationInfoPage onBack={() => setCurrentPage('chat')} />
+        <RegistrationInfoPage
+          onBack={() => setCurrentPage('chat')}
+          onOpenMap={can.campusMap ? (code) => { setMapFocus({ code, nonce: Date.now() }); setCurrentPage('map'); } : undefined}
+        />
+      ) : currentPage === 'map' && can.campusMap ? (
+        <Suspense fallback={<div className="flex-1 bg-bg-main" />}>
+          <CampusMapPage key={mapFocus.nonce} focusCode={mapFocus.code} onBack={() => setCurrentPage('chat')} />
+        </Suspense>
       ) : currentPage === 'project' && can.projects && openProjectId ? (
         <ProjectPage
           key={openProjectId}

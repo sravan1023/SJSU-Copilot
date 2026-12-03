@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { ArrowUpRight, ChevronDown, Search } from 'lucide-react';
 import AsOfBadge from './AsOfBadge';
+import { buildingForRoom } from '../campusMap/buildings';
 import { TAGS } from '../config/requirementTags';
 import {
   fetchClasses,
@@ -104,7 +105,18 @@ function groupByCourse(classes: ClassSection[]): Group[] {
   return groups;
 }
 
-function CourseGroup({ g, onFindExam }: { g: Group; onFindExam: (n: number) => void }) {
+/** A room, as a link to its building on the campus map when the building is known. */
+function Room({ room, onOpenMap }: { room: string; onOpenMap?: (code: string) => void }) {
+  const b = onOpenMap ? buildingForRoom(room) : null;
+  if (!b || !onOpenMap) return <>{room}</>;
+  return (
+    <button type="button" onClick={() => onOpenMap(b.code)} title={`${b.name} on the campus map`} className={textLink}>
+      {room}
+    </button>
+  );
+}
+
+function CourseGroup({ g, onFindExam, onOpenMap }: { g: Group; onFindExam: (n: number) => void; onOpenMap?: (code: string) => void }) {
   const head = g.sections[0];
   const meta = [unitsText(head), head.satisfies_raw].filter(Boolean).join(' · ');
   const th = 'pb-1.5 pt-3 pr-4 text-left text-[10.5px] font-semibold uppercase tracking-[0.12em] text-text-secondary';
@@ -133,7 +145,8 @@ function CourseGroup({ g, onFindExam }: { g: Group; onFindExam: (n: number) => v
           <tbody>
             {g.sections.map((c) => {
               const meetings = meetingsOf(c);
-              const rooms = [...new Set(meetings.map((m) => m.location).filter(Boolean))].join(', ') || c.location || '—';
+              const roomList = [...new Set(meetings.map((m) => m.location).filter((x): x is string => !!x))];
+              if (roomList.length === 0 && c.location) roomList.push(c.location);
               return (
                 <Fragment key={c.class_number}>
                   <tr className="border-t border-border-color align-top transition-colors hover:bg-bg-hover/50">
@@ -150,7 +163,16 @@ function CourseGroup({ g, onFindExam }: { g: Group; onFindExam: (n: number) => v
                         </div>
                       ))}
                     </td>
-                    <td className="py-2.5 pr-4 font-mono text-[13px]">{rooms}</td>
+                    <td className="py-2.5 pr-4 font-mono text-[13px]">
+                      {roomList.length === 0
+                        ? '—'
+                        : roomList.map((r, i) => (
+                            <Fragment key={r}>
+                              {i > 0 && ', '}
+                              <Room room={r} onOpenMap={onOpenMap} />
+                            </Fragment>
+                          ))}
+                    </td>
                     <td className="py-2.5 pr-4">{c.instructor || <span className="text-text-secondary">Staff</span>}</td>
                     <td className="py-2.5 pr-4 text-[13px] text-text-secondary whitespace-nowrap">{c.mode ?? ''}</td>
                     <td className="py-2.5 pr-4 text-right font-mono text-[13px]"><Seats n={c.open_seats} /></td>
@@ -178,7 +200,7 @@ function CourseGroup({ g, onFindExam }: { g: Group; onFindExam: (n: number) => v
 
 type ClassForm = { q: string; ge: string; mode: string; openOnly: boolean };
 
-export function ClassSearchTab({ term, onFindExam }: { term?: string; onFindExam: (n: number) => void }) {
+export function ClassSearchTab({ term, onFindExam, onOpenMap }: { term?: string; onFindExam: (n: number) => void; onOpenMap?: (code: string) => void }) {
   const [form, setForm] = useState<ClassForm>({ q: '', ge: '', mode: '', openOnly: false });
   // The search that produced the results. A new object each time, so
   // searching the same words again still re-runs.
@@ -337,7 +359,7 @@ export function ClassSearchTab({ term, onFindExam }: { term?: string; onFindExam
           {data.classes.length === 0 ? (
             <p className="py-10 text-center font-display text-lg italic text-text-secondary">No sections match. Try fewer filters.</p>
           ) : (
-            groups.map((g) => <CourseGroup key={`${g.key}-${g.title}`} g={g} onFindExam={onFindExam} />)
+            groups.map((g) => <CourseGroup key={`${g.key}-${g.title}`} g={g} onFindExam={onFindExam} onOpenMap={onOpenMap} />)
           )}
 
           {data.has_more && (

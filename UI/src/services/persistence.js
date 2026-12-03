@@ -52,6 +52,7 @@ const ACCOUNT_CAPABILITIES = {
   memory: true,
   internAlerts: true,
   registrationInfo: true,
+  campusMap: true,
   // Self-reported progress is stored on the account; a guest has none.
   degreeProgress: true,
 };
@@ -63,6 +64,7 @@ const GUEST_CAPABILITIES = {
   memory: false,
   internAlerts: false,
   registrationInfo: true,
+  campusMap: true,
   degreeProgress: false,
 };
 
