@@ -15,6 +15,7 @@ import {
   setStatus,
 } from './selfReport.ts';
 import { fetchProgram, fetchProgramIndex, matchProgram } from './programs.ts';
+import { fetchOfferings } from '../registration/lib/api.ts';
 import {
   completion,
   evaluate,
@@ -537,9 +538,44 @@ function CourseSearch({ program, marks, onPick }) {
   );
 }
 
+/** Whether a course is on the term's Schedule of Classes. Nothing while it's unknown. */
+function OfferedTag({ info, termLabel }) {
+  if (!info) return null;
+  return info.sections > 0 ? (
+    <span className="rounded border border-green-600/40 px-1.5 py-0.5 text-[11px] text-green-700 dark:text-green-400">
+      Offered · {info.sections} {info.sections === 1 ? 'section' : 'sections'}
+    </span>
+  ) : (
+    <span className="rounded border border-border-color px-1.5 py-0.5 text-[11px] text-text-secondary">
+      Not on the {termLabel} schedule
+    </span>
+  );
+}
+
+/** Section counts for the plan's courses in `termKey`, from the loaded schedule; null if not loaded. */
+function useOfferings(plan, termKey) {
+  // The answer is kept with the query it answers, so a changed plan shows nothing
+  // until its own answer arrives (no setState needed to clear it).
+  const [answer, setAnswer] = useState({ query: '', courses: null });
+  const codesKey = [...new Set((plan?.slots ?? []).flatMap((s) => s.options))].sort().join(',');
+  const query = codesKey ? `${termKey}|${codesKey}` : '';
+  useEffect(() => {
+    if (!query) return undefined;
+    const ac = new AbortController();
+    fetchOfferings(codesKey.split(',').slice(0, 60), termKey, ac.signal)
+      .then((r) => {
+        if (!ac.signal.aborted && r.status === 'ok') setAnswer({ query, courses: r.courses });
+      })
+      .catch(() => {}); // offerings are a hint; the plan works without them
+    return () => ac.abort();
+  }, [query, codesKey, termKey]);
+  return query && answer.query === query ? answer.courses : null;
+}
+
 function PlanCard({ program, plan, ev, term, load, onLoad, marks, onMark }) {
   const [copied, setCopied] = useState('');
   const state = completion(ev);
+  const offered = useOfferings(state === 'open' ? plan : null, term.key);
 
   const copy = async () => {
     try {
@@ -633,9 +669,12 @@ function PlanCard({ program, plan, ev, term, load, onLoad, marks, onMark }) {
                     const planned = marks[code] === 'planned';
                     return (
                       <li key={code} className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                        <span>
-                          <span className="font-semibold text-text-primary">{code}</span>
-                          {titleOf(program, code) && <span className="text-text-secondary"> &middot; {titleOf(program, code)}</span>}
+                        <span className="flex flex-wrap items-center gap-2">
+                          <span>
+                            <span className="font-semibold text-text-primary">{code}</span>
+                            {titleOf(program, code) && <span className="text-text-secondary"> &middot; {titleOf(program, code)}</span>}
+                          </span>
+                          <OfferedTag info={offered?.[code]} termLabel={term.label} />
                         </span>
                         <button
                           type="button"
@@ -668,6 +707,11 @@ function PlanCard({ program, plan, ev, term, load, onLoad, marks, onMark }) {
                       >
                         {code}
                         {titleOf(program, code) && <span className="text-text-secondary"> &middot; {titleOf(program, code)}</span>}
+                        {offered?.[code] && (
+                          <span className={offered[code].sections > 0 ? 'text-green-700 dark:text-green-400' : 'text-text-secondary'}>
+                            {offered[code].sections > 0 ? ` · offered (${offered[code].sections})` : ' · not offered'}
+                          </span>
+                        )}
                       </button>
                     );
                   })}
@@ -691,8 +735,10 @@ function PlanCard({ program, plan, ev, term, load, onLoad, marks, onMark }) {
 
       {state === 'open' && (
         <p className="mt-4 text-xs text-text-secondary">
-          Select a course to add it to {term.label}. Assumes your Taking courses are passed this term. The plan doesn&apos;t
-          know what&apos;s offered:{' '}
+          Select a course to add it to {term.label}. Assumes your Taking courses are passed this term.{' '}
+          {offered
+            ? 'Offered means it has at least one section on SJSU’s schedule; seats change, so check'
+            : 'The schedule for that term isn’t loaded yet, so the plan doesn’t know what’s offered:'}{' '}
           <a href={scheduleUrl(term.key)} target="_blank" rel="noopener noreferrer" className={`inline-flex items-center gap-0.5 ${linkButton}`}>
             check the {term.label} class schedule<ExternalLink size={11} aria-hidden="true" />
           </a>

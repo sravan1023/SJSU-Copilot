@@ -88,3 +88,113 @@ export function fetchDeadlines(term?: string, signal?: AbortSignal): Promise<Dea
   const q = term ? `?term=${encodeURIComponent(term)}` : '';
   return getJson<DeadlinesPayload>(`/api/registration/deadlines${q}`, signal);
 }
+
+// -- Class search, final exams, offerings ------------------------------------------
+
+export interface Meeting {
+  days: string;
+  start_time: string | null;
+  end_time: string | null;
+  location: string | null;
+}
+
+export interface ClassSection {
+  class_number: number;
+  course_key: string;
+  section: string | null;
+  mode: string | null;
+  title: string | null;
+  satisfies_raw: string | null;
+  units_min: number | null;
+  units_max: number | null;
+  type: string | null;
+  days: string | null;
+  start_time: string | null;
+  end_time: string | null;
+  meetings: Meeting[];
+  meeting_count: number;
+  instructor: string | null;
+  location: string | null;
+  start_date: string | null;
+  end_date: string | null;
+  open_seats: number | null;
+  notes: string | null;
+}
+
+export interface ClassesPayload {
+  term: string;
+  label: string;
+  status: 'ok' | 'not_loaded';
+  snapshot: Snapshot | null;
+  classes: ClassSection[];
+  has_more: boolean;
+  offset: number;
+  mysjsu_url: string;
+}
+
+export interface ClassQuery {
+  term?: string;
+  q?: string;
+  ge?: string;
+  mode?: string;
+  openOnly?: boolean;
+  offset?: number;
+}
+
+export function fetchClasses(query: ClassQuery, signal?: AbortSignal): Promise<ClassesPayload> {
+  const p = new URLSearchParams();
+  if (query.term) p.set('term', query.term);
+  if (query.q) p.set('q', query.q);
+  if (query.ge) p.set('ge', query.ge);
+  if (query.mode) p.set('mode', query.mode);
+  if (query.openOnly) p.set('open_only', 'true');
+  if (query.offset) p.set('offset', String(query.offset));
+  return getJson<ClassesPayload>(`/api/registration/classes?${p}`, signal);
+}
+
+export interface ExamSlot {
+  date: string | null;
+  start: string | null;
+  end: string | null;
+}
+
+export interface ExamAnswer {
+  status: 'ok' | 'no_set_time' | 'cant_compute';
+  rule: string | null;
+  slot: ExamSlot | null;
+  periods?: ExamSlot[];
+  makeup: ExamSlot | null;
+  why: string;
+}
+
+export interface FinalExamPayload {
+  term: string;
+  label: string;
+  status: 'ok' | 'not_loaded' | 'not_found';
+  class_number: number;
+  section: ClassSection | null;
+  exam: ExamAnswer | null;
+  snapshot: Snapshot | null;
+  exam_snapshot: Snapshot | null;
+}
+
+export function fetchFinalExam(classNumber: number, term?: string, signal?: AbortSignal): Promise<FinalExamPayload> {
+  const p = new URLSearchParams({ class_number: String(classNumber) });
+  if (term) p.set('term', term);
+  return getJson<FinalExamPayload>(`/api/registration/final-exam?${p}`, signal);
+}
+
+export interface OfferingsPayload {
+  term: string;
+  label: string;
+  status: 'ok' | 'not_loaded';
+  snapshot: Snapshot | null;
+  courses: Record<string, { sections: number; open_seats: number }>;
+}
+
+/** Without a term the server answers for next semester. */
+export function fetchOfferings(courses: string[], term?: string, signal?: AbortSignal): Promise<OfferingsPayload> {
+  const p = new URLSearchParams({ courses: courses.join(',') });
+  if (term) p.set('term', term);
+  return getJson<OfferingsPayload>(`/api/registration/offerings?${p}`, signal);
+}

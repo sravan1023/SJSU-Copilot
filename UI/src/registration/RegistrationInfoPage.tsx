@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronRight, ExternalLink } from 'lucide-react';
 import AsOfBadge from './AsOfBadge';
+import { ClassSearchTab, FinalExamTab } from './ClassTabs';
 import {
   fetchDeadlines,
   fetchTerms,
@@ -12,8 +13,12 @@ import {
 
 const REGISTRAR_URL = 'https://www.sjsu.edu/registrar/';
 
-// Add future tabs (class search, final exam, payments) here.
-const TABS = [{ id: 'deadlines', label: 'Deadlines' }] as const;
+// Add future tabs (payments) here.
+const TABS = [
+  { id: 'deadlines', label: 'Deadlines' },
+  { id: 'classes', label: 'Class search' },
+  { id: 'exams', label: 'Final exam' },
+] as const;
 type TabId = (typeof TABS)[number]['id'];
 
 type CategoryFilter = 'all' | 'registrar' | 'academic';
@@ -345,7 +350,6 @@ export default function RegistrationInfoPage({ onBack }: { onBack: () => void })
             Back
           </button>
         </div>
-        {/* Only one tab exists today, so the tab strip stays hidden until a second arrives. */}
         {TABS.length > 1 && (
           <div role="tablist" aria-label="Registration info sections" className="mt-3 flex gap-1">
             {TABS.map((t) => (
@@ -365,11 +369,15 @@ export default function RegistrationInfoPage({ onBack }: { onBack: () => void })
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden p-4 md:p-6">
-        <div className="mx-auto w-full max-w-3xl">{tab === 'deadlines' && <DeadlinesTab />}</div>
+        <div className="mx-auto w-full max-w-3xl">
+          {tab === 'deadlines' && <DeadlinesTab />}
+          {tab === 'classes' && <ClassSearchTab />}
+          {tab === 'exams' && <FinalExamTab />}
+        </div>
       </div>
 
       <footer className="border-t border-border-color px-4 py-3 text-xs text-text-secondary md:px-6">
-        Dates are copied from SJSU&apos;s published calendars. MySJSU is authoritative for your own enrollment.
+        Dates and classes are copied from SJSU&apos;s published pages. MySJSU is authoritative for your own enrollment.
       </footer>
     </section>
   );
