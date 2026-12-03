@@ -26,7 +26,7 @@ import respx
 from campus import store, terms
 from campus.registration import refresh
 from campus.registration.refresh import Unit, run_refresh
-from kb import fetcher
+from kb import fetcher, robots as kb_robots
 
 FIX = Path(__file__).parent / "fixtures" / "campus"
 SB = "https://refresh-test.supabase.co"
@@ -210,6 +210,7 @@ def _run(coro_fn, db: FakeDB | None = None, *, pages=None, robots="User-agent: *
 
         with patch.dict("os.environ", {**ENV, **(env or {})}), \
                 patch.object(fetcher, "_host_is_public", public), \
+                patch.object(kb_robots, "_host_is_public", public), \
                 respx.mock(assert_all_called=False) as router:
             if db is not None:
                 router.route(host="refresh-test.supabase.co").mock(side_effect=db.handle)
