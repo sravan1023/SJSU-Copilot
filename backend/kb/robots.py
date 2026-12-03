@@ -28,6 +28,8 @@ from urllib.robotparser import RobotFileParser
 
 import httpx
 
+from services.web_search import MAX_REDIRECTS, _host_is_public
+
 logger = logging.getLogger(__name__)
 
 # The crawler identifies itself. Three reasons, in order of how much they matter:
@@ -103,14 +105,31 @@ class RobotsCache:
 
     async def _fetch(self, url: str, host: str) -> HostRules:
         parts = urlsplit(url)
-        robots_url = f"{parts.scheme}://{parts.netloc}/robots.txt"
         try:
-            res = await self.client.get(
-                robots_url,
-                timeout=ROBOTS_TIMEOUT,
-                headers={"User-Agent": USER_AGENT},
-                follow_redirects=True,
-            )
+            current = httpx.URL(f"{parts.scheme}://{parts.netloc}/robots.txt")
+            for _ in range(MAX_REDIRECTS + 1):
+                if current.scheme not in ("http", "https") or not current.host:
+                    return HostRules(host, reachable=False, error="invalid_url")
+                if not await _host_is_public(current.raw_host.decode("ascii")):
+                    return HostRules(host, reachable=False, error="blocked_host")
+
+                res = await self.client.get(
+                    current,
+                    timeout=ROBOTS_TIMEOUT,
+                    headers={"User-Agent": USER_AGENT},
+                    follow_redirects=False,
+                )
+                if not res.is_redirect:
+                    break
+                # HTTPX resolves Location (including relative URLs) without sending
+                # the next request. Check that destination at the top of the loop.
+                if res.next_request is None or not res.headers.get("location", "").strip():
+                    return HostRules(
+                        host, reachable=False, status=res.status_code, error="invalid_redirect"
+                    )
+                current = res.next_request.url
+            else:
+                return HostRules(host, reachable=False, error="too_many_redirects")
         except Exception as exc:
             logger.warning(
                 "robots.txt unreachable; skipping host for this run",
