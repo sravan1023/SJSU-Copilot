@@ -295,7 +295,7 @@ def test_the_card_text_is_the_file_without_its_comment_header():
 
 def test_the_cards_carry_the_numbers_copied_from_sjsus_pages():
     crisis = crisis_card.template("crisis")
-    for needle in ("911", "9-8-8", "408-924-5678", "877-565-8860", "408.924.1234"):
+    for needle in ("9-1-1", "408-924-2222", "9-8-8", "408-924-5678", "877-565-8860", "408.924.1234"):
         assert needle in crisis, needle
     assert "408.924.1234" in crisis_card.template("basic_needs")
 
