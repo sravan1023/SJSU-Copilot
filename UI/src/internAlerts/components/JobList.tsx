@@ -21,8 +21,13 @@ interface JobListProps {
 const NEW_BADGE =
   'rounded-sm bg-gold-soft px-1.5 py-px text-[10px] font-semibold uppercase tracking-[0.1em] text-text-primary';
 
-function StatusBadge({ status }: { status: 'applied' | 'interviewing' }) {
-  const tone = status === 'applied' ? 'bg-primary-soft text-primary' : 'bg-gold-soft text-text-primary';
+function StatusBadge({ status }: { status: 'applied' | 'interviewing' | 'offer' }) {
+  const tone =
+    status === 'applied'
+      ? 'bg-primary-soft text-primary'
+      : status === 'offer'
+        ? 'bg-success-soft text-success'
+        : 'bg-gold-soft text-text-primary';
   return (
     <span className={`rounded-sm px-1.5 py-px text-[10px] font-semibold uppercase tracking-[0.1em] ${tone}`}>
       {statusLabel(status)}
@@ -73,6 +78,7 @@ export default function JobList({ jobs, tracked, onOpen, onToggleSaved }: JobLis
                     <span className="text-[13px] font-semibold text-text-primary">{job.company}</span>
                     {status === 'applied' && <StatusBadge status="applied" />}
                     {status === 'interviewing' && <StatusBadge status="interviewing" />}
+                    {status === 'offer' && <StatusBadge status="offer" />}
                     {isNew && <span className={NEW_BADGE}>New</span>}
                   </span>
                   <span className="mt-0.5 block font-display text-[18px] font-semibold leading-snug text-text-primary transition-colors group-hover:text-primary">

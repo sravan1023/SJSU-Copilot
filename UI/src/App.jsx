@@ -1567,7 +1567,18 @@ export default function App() {
           onClearBehavior={handleClearBehavior}
         />
       ) : currentPage === 'intern-alerts' && can.internAlerts ? (
-        <InternJobsAlertsPage onBack={() => setCurrentPage('chat')} onPrepJob={handlePrepJob} />
+        <InternJobsAlertsPage
+          onBack={() => setCurrentPage('chat')}
+          onPrepJob={handlePrepJob}
+          userName={
+            principal?.kind === 'guest'
+              ? ''
+              : (user?.user_metadata?.full_name || user?.user_metadata?.name || '')
+                  .trim()
+                  .split(/\s+/)[0]
+          }
+          major={profile?.major || ''}
+        />
       ) : currentPage === 'registration' && can.registrationInfo ? (
         <RegistrationInfoPage
           onBack={() => setCurrentPage('chat')}

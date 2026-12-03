@@ -3,11 +3,13 @@ import type { BoardJob } from '../types/jobs';
 const DAY_MS = 86_400_000;
 const NEW_DAYS = 14;
 
-export type TrackStatus = 'saved' | 'applied' | 'interviewing';
+export type TrackStatus = 'saved' | 'applied' | 'interviewing' | 'offer';
 
 export interface TrackRecord {
   status: TrackStatus;
   updatedAt: string;
+  /** A copy of the listing so an application survives the feed aging out. */
+  job?: BoardJob;
 }
 
 export type TrackMap = Record<string, TrackRecord>;
@@ -17,6 +19,21 @@ export const TRACK_KEY = 'copilot-intern-track-v1';
 /** The URL survives refreshes; the row id does not. */
 export function jobKey(job: BoardJob): string {
   return job.apply_url || job.id;
+}
+
+/** Accept only the listing shape we wrote; old entries simply have no snapshot. */
+function storedJob(value: unknown): BoardJob | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const job = value as Record<string, unknown>;
+  if (
+    typeof job.id !== 'string' ||
+    typeof job.title !== 'string' ||
+    typeof job.company !== 'string' ||
+    typeof job.apply_url !== 'string'
+  ) {
+    return undefined;
+  }
+  return value as BoardJob;
 }
 
 export function loadTracked(): TrackMap {
@@ -32,13 +49,16 @@ export function loadTracked(): TrackMap {
       if (
         record.status !== 'saved' &&
         record.status !== 'applied' &&
-        record.status !== 'interviewing'
+        record.status !== 'interviewing' &&
+        record.status !== 'offer'
       ) {
         continue;
       }
+      const job = storedJob(record.job);
       out[key] = {
         status: record.status,
         updatedAt: typeof record.updatedAt === 'string' ? record.updatedAt : '',
+        ...(job ? { job } : {}),
       };
     }
     return out;
@@ -117,6 +137,7 @@ export function tintFor(company: string): string {
 export function statusLabel(status: TrackStatus): string {
   if (status === 'applied') return 'Applied';
   if (status === 'interviewing') return 'Interviewing';
+  if (status === 'offer') return 'Offer';
   return 'Saved';
 }
 

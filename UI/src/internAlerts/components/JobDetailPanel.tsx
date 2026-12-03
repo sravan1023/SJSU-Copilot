@@ -13,6 +13,7 @@ import {
 import type { BoardJob, JobDetail } from '../types/jobs';
 import {
   initials,
+  isNewJob,
   plainText,
   postedText,
   remoteLabel,
@@ -144,7 +145,15 @@ export default function JobDetailPanel({
               </p>
             </div>
             {tracked && (
-              <span className="ml-auto shrink-0 rounded-sm bg-primary-soft px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-primary">
+              <span
+                className={`ml-auto shrink-0 rounded-sm px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.1em] ${
+                  tracked.status === 'offer'
+                    ? 'bg-success-soft text-success'
+                    : tracked.status === 'interviewing'
+                      ? 'bg-gold-soft text-text-primary'
+                      : 'bg-primary-soft text-primary'
+                }`}
+              >
                 {statusLabel(tracked.status)}
               </span>
             )}
@@ -181,6 +190,7 @@ export default function JobDetailPanel({
                 <option value="saved">Saved</option>
                 <option value="applied">Applied</option>
                 <option value="interviewing">Interviewing</option>
+                <option value="offer">Offer</option>
               </select>
               <ChevronDown
                 size={13}
@@ -189,6 +199,67 @@ export default function JobDetailPanel({
               />
             </div>
           </div>
+
+          <section className="mt-7" aria-labelledby="job-why">
+            <h3 id="job-why" className="kicker border-b border-border-color pb-2">
+              Why this role
+            </h3>
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {matchedCategories.slice(0, 2).map((category) => (
+                <span
+                  key={category}
+                  className="rounded-full bg-primary-soft px-2 py-0.5 text-[10.5px] font-medium text-primary"
+                >
+                  {category}
+                </span>
+              ))}
+              {showWorkplace && (
+                <span className="rounded-full bg-bg-hover px-2 py-0.5 text-[10.5px] text-text-secondary">
+                  {workplace}
+                </span>
+              )}
+              {isNewJob(job) && (
+                <span className="rounded-full bg-gold-soft px-2 py-0.5 text-[10.5px] font-medium text-text-primary">
+                  New this week
+                </span>
+              )}
+            </div>
+            <p className="mt-3 text-[13px] leading-relaxed text-text-secondary">
+              One of {totalJobs} roles in the live feed. This list is built from the
+              employer&apos;s own posting, not a paid placement.
+            </p>
+          </section>
+
+          <section
+            className="mt-5 rounded-2xl border border-primary/20 bg-primary-soft/40 p-4"
+            aria-labelledby="job-prep"
+          >
+            <p
+              id="job-prep"
+              className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-text-secondary"
+            >
+              <Sparkles size={12} aria-hidden="true" />
+              Prep with Copilot
+            </p>
+            <p className="mt-1 text-[12px] leading-relaxed text-text-secondary">
+              Tailor your application to this posting. Copilot uses the role description and
+              your notes; nothing is sent automatically.
+            </p>
+            <div className="mt-3 grid grid-cols-3 gap-2">
+              <button type="button" onClick={() => onPrep('cover')} className={PREP_BUTTON}>
+                <FileText size={14} aria-hidden="true" className="text-primary" />
+                Cover letter
+              </button>
+              <button type="button" onClick={() => onPrep('resume')} className={PREP_BUTTON}>
+                <ListChecks size={14} aria-hidden="true" className="text-primary" />
+                Resume bullets
+              </button>
+              <button type="button" onClick={() => onPrep('interview')} className={PREP_BUTTON}>
+                <MessagesSquare size={14} aria-hidden="true" className="text-primary" />
+                Interview prep
+              </button>
+            </div>
+          </section>
 
           <section className="mt-7" aria-labelledby="job-about">
             <h3 id="job-about" className="kicker border-b border-border-color pb-2">
@@ -236,19 +307,6 @@ export default function JobDetailPanel({
               ))}
             </div>
           )}
-
-          <section className="mt-7" aria-labelledby="job-why">
-            <h3 id="job-why" className="kicker border-b border-border-color pb-2">
-              Why it&apos;s here
-            </h3>
-            <p className="mt-3 text-[13px] leading-relaxed text-text-secondary">
-              One of {totalJobs} roles in the current feed.
-              {matchedCategories.length > 0 && (
-                <> Filed under {matchedCategories.slice(0, 2).join(' and ')}.</>
-              )}{' '}
-              This list is built from the employer&apos;s own posting, not a paid placement.
-            </p>
-          </section>
         </div>
 
         <div className="border-t border-border-color bg-bg-main p-4">
@@ -282,28 +340,7 @@ export default function JobDetailPanel({
             </button>
           </div>
 
-          <div className="mt-4">
-            <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-text-secondary">
-              <Sparkles size={12} aria-hidden="true" />
-              Prep with Copilot
-            </p>
-            <div className="mt-2 grid grid-cols-3 gap-2">
-              <button type="button" onClick={() => onPrep('cover')} className={PREP_BUTTON}>
-                <FileText size={14} aria-hidden="true" className="text-primary" />
-                Cover letter
-              </button>
-              <button type="button" onClick={() => onPrep('resume')} className={PREP_BUTTON}>
-                <ListChecks size={14} aria-hidden="true" className="text-primary" />
-                Resume bullets
-              </button>
-              <button type="button" onClick={() => onPrep('interview')} className={PREP_BUTTON}>
-                <MessagesSquare size={14} aria-hidden="true" className="text-primary" />
-                Interview prep
-              </button>
-            </div>
-          </div>
-
-          <p className="mt-3 text-[10px] leading-relaxed text-text-secondary">
+          <p className="mt-4 text-[10px] leading-relaxed text-text-secondary">
             Copilot links to the employer&apos;s application and never submits one for you. Your
             status stays in this browser.
           </p>

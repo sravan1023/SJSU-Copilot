@@ -42,6 +42,7 @@
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
   --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
 
   /* shadcn-compat aliases: BlockNote's shadcn theme highlights menu items
      with bg-accent / text-accent-foreground, which resolve to these. Without
@@ -98,6 +99,7 @@
   --danger: #A3261A;
   --danger-soft: #F7E2DC;
   --success: #2F6B3A;
+  --success-soft: #E6F3E9;
 
   color-scheme: light;
 }
@@ -136,6 +138,7 @@
   --danger: #F0907F;
   --danger-soft: rgba(240, 144, 127, 0.14);
   --success: #8CC79A;
+  --success-soft: rgba(140, 199, 154, 0.16);
 
   color-scheme: dark;
 }
