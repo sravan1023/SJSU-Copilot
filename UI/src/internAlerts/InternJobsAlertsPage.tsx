@@ -755,7 +755,7 @@ export default function InternJobsAlertsPage({
                 id="ia-heading"
                 className="mt-1 font-display text-[34px] font-semibold leading-none tracking-tight"
               >
-                Intern Alerts
+                Job Board
               </h2>
               <p className="mt-2 max-w-xl text-[14px] leading-relaxed text-text-secondary">
                 <span className="sm:hidden">Early-career roles from employer job boards.</span>
@@ -799,7 +799,7 @@ export default function InternJobsAlertsPage({
 
           <div
             role="tablist"
-            aria-label="Intern Alerts views"
+            aria-label="Job Board views"
             className="mt-5 flex gap-6 overflow-x-auto"
           >
             {tabs.map((item) => {

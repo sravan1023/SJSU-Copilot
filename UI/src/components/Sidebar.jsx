@@ -4,7 +4,7 @@ import {
   Search,
   GraduationCap,
   Calendar,
-  Bell,
+  Briefcase,
   MapPin,
   NotebookPen,
   Sun,
@@ -176,8 +176,8 @@ export default function Sidebar({
             )}
             {capabilities.internAlerts && (
               <SidebarToolItem
-                icon={<Bell size={15} />}
-                label="Intern Alerts"
+                icon={<Briefcase size={15} />}
+                label="Job Board"
                 active={currentPage === 'intern-alerts'}
                 onClick={onInternAlertsClick}
               />
