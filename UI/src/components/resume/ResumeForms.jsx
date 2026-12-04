@@ -95,7 +95,10 @@ function SectionShell({ kicker, title, description, children }) {
       <p className="kicker">{kicker}</p>
       <h3 className="mt-1 font-display text-[19px] font-semibold tracking-tight">{title}</h3>
       {description && <p className="mt-1 text-[12px] leading-relaxed text-text-secondary">{description}</p>}
-      <div className="mt-4">{children}</div>
+      <p className="mt-1.5 text-[10px] text-text-secondary">
+        Marks: **bold** · *italic* · __underline__
+      </p>
+      <div className="mt-3">{children}</div>
     </section>
   );
 }
@@ -422,18 +425,29 @@ export function EducationEditor({ blocks, sectionId, actions }) {
 
 // ── Experience ───────────────────────────────────────────────────────────────
 
-export function ExperienceEditor({ blocks, sectionId, actions }) {
-  const pattern = /^(experience|work experience|professional experience|employment)$/i;
+export function ExperienceEditor({
+  blocks,
+  sectionId,
+  actions,
+  pattern = /^(experience|work experience|professional experience|employment)$/i,
+  kicker = 'Experience',
+  title = 'Roles and impact',
+  description = 'Company, role, dates, then 2–4 bullets. Start every bullet with a verb and put the number where you can.',
+  addLabel = 'Add role',
+  companyLabel = 'Company',
+  companyPlaceholder = 'Google',
+  rolePlaceholder = 'Software Engineering Intern',
+}) {
   return (
     <SectionShell
-      kicker="Experience"
-      title="Roles and impact"
-      description="Company, role, dates, then 2–4 bullets. Start every bullet with a verb and put the number where you can."
+      kicker={kicker}
+      title={title}
+      description={description}
     >
       <div className="space-y-3">
         {blocks.length === 0 && (
-          <button type="button" onClick={() => actions.addEntryBlock(pattern, 'Experience')} className={ADD_BUTTON}>
-            <Plus size={12} aria-hidden="true" /> Add role
+          <button type="button" onClick={() => actions.addEntryBlock(pattern, kicker)} className={ADD_BUTTON}>
+            <Plus size={12} aria-hidden="true" /> {addLabel}
           </button>
         )}
         {blocks.map((block, index) => {
@@ -454,11 +468,11 @@ export function ExperienceEditor({ blocks, sectionId, actions }) {
                 />
               </EntryHeader>
               <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
-                <Field label="Company">
+                <Field label={companyLabel}>
                   <input
                     value={parsed.company}
                     onChange={(event) => actions.updateEntryField(pattern, index, 'company', event.target.value, 'experience')}
-                    placeholder="Google"
+                    placeholder={companyPlaceholder}
                     className={INPUT}
                   />
                 </Field>
@@ -474,7 +488,7 @@ export function ExperienceEditor({ blocks, sectionId, actions }) {
                   <input
                     value={parsed.role}
                     onChange={(event) => actions.updateEntryField(pattern, index, 'role', event.target.value, 'experience')}
-                    placeholder="Software Engineering Intern"
+                    placeholder={rolePlaceholder}
                     className={INPUT}
                   />
                 </Field>
@@ -494,7 +508,7 @@ export function ExperienceEditor({ blocks, sectionId, actions }) {
                     <LineInput
                       value={line.text}
                       onChange={(event) => actions.updateLine(sectionId, line.id, { text: event.target.value, kind: 'bullet' })}
-                      onEnter={() => actions.addDetailLine(pattern, 'Experience', index)}
+                      onEnter={() => actions.addDetailLine(pattern, kicker, index)}
                       placeholder="What did you build, measure, or improve?"
                       ariaLabel="Role bullet"
                     />
@@ -509,7 +523,7 @@ export function ExperienceEditor({ blocks, sectionId, actions }) {
                   </li>
                 ))}
               </ul>
-              <button type="button" onClick={() => actions.addDetailLine(pattern, 'Experience', index)} className={`${ADD_BUTTON} mt-2`}>
+              <button type="button" onClick={() => actions.addDetailLine(pattern, kicker, index)} className={`${ADD_BUTTON} mt-2`}>
                 <Plus size={11} aria-hidden="true" /> Add bullet
               </button>
             </article>
@@ -742,6 +756,73 @@ export function AwardsEditor({ blocks, actions }) {
           <Plus size={11} aria-hidden="true" /> Add award
         </button>
       </div>
+    </SectionShell>
+  );
+}
+
+// ── Publications ─────────────────────────────────────────────────────────────
+
+export function PublicationsEditor({ lines, actions }) {
+  return (
+    <SectionShell
+      kicker="Publications"
+      title="Papers and write-ups"
+      description="One citation per entry. Add a DOI or URL link when there is one."
+    >
+      <div className="space-y-2">
+        {lines.map((line) => (
+          <div key={line.id} className="rounded-lg border border-border-color bg-bg-main p-2">
+            <div className="flex items-start gap-2">
+              <textarea
+                value={line.text || ''}
+                onChange={(event) => actions.updatePublicationText(line.id, event.target.value)}
+                rows={2}
+                placeholder="R. Conde, J. Smith, “Purging caches at the edge,” Proc. NSDI, 2025."
+                aria-label="Publication citation"
+                className={TEXTAREA}
+              />
+              <button
+                type="button"
+                onClick={() => actions.removePublication(line.id)}
+                aria-label="Remove publication"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-text-secondary hover:bg-danger-soft hover:text-danger"
+              >
+                <Trash2 size={13} aria-hidden="true" />
+              </button>
+            </div>
+            <input
+              value={line.links?.[0]?.url || ''}
+              onChange={(event) => actions.updatePublicationUrl(line.id, event.target.value)}
+              placeholder="DOI or URL (optional)"
+              aria-label="Publication link"
+              className={`${INPUT} mt-2`}
+            />
+          </div>
+        ))}
+        <button type="button" onClick={actions.addPublication} className={ADD_BUTTON}>
+          <Plus size={11} aria-hidden="true" /> Add publication
+        </button>
+      </div>
+    </SectionShell>
+  );
+}
+
+// ── Interests ────────────────────────────────────────────────────────────────
+
+export function InterestsEditor({ value, onChange }) {
+  return (
+    <SectionShell
+      kicker="Interests"
+      title="Outside work"
+      description="A line or two of real interests. Optional."
+    >
+      <textarea
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        rows={3}
+        placeholder="Climbing, film photography and bread."
+        className={TEXTAREA}
+      />
     </SectionShell>
   );
 }

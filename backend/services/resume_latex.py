@@ -45,16 +45,20 @@ def escape_latex(value) -> str:
     return "".join(LATEX_SPECIALS.get(char, char) for char in str(value or ""))
 
 
-_BOLD_RE = re.compile(r"\*\*(.+?)\*\*")
+_MARK_RE = re.compile(r"(\*\*.+?\*\*|__.+?__|\*[^*\n]+?\*)")
 
 
 def _rich(value) -> str:
-    """Escape text but honor **bold** markers as \\textbf{...}."""
-    parts = _BOLD_RE.split(str(value or ""))
+    """Escape text, honoring resumezip-style marks: **bold**, *italic*,
+    __underline__. No nesting; markers are literal when unmatched."""
     out = []
-    for index, part in enumerate(parts):
-        if index % 2 == 1:
-            out.append(r"\textbf{" + escape_latex(part) + "}")
+    for part in _MARK_RE.split(str(value or "")):
+        if part.startswith("**") and part.endswith("**") and len(part) > 4:
+            out.append(r"\textbf{" + escape_latex(part[2:-2]) + "}")
+        elif part.startswith("__") and part.endswith("__") and len(part) > 4:
+            out.append(r"\underline{" + escape_latex(part[2:-2]) + "}")
+        elif part.startswith("*") and part.endswith("*") and len(part) > 2:
+            out.append(r"\textit{" + escape_latex(part[1:-1]) + "}")
         else:
             out.append(escape_latex(part))
     return "".join(out).strip()
@@ -192,7 +196,7 @@ def _education(entries) -> str:
     )
 
 
-def _experience(entries) -> str:
+def _experience(entries, heading: str = "Experience", organization_first: bool = False) -> str:
     blocks = []
     for entry in entries or []:
         if not isinstance(entry, dict):
@@ -201,12 +205,13 @@ def _experience(entries) -> str:
         company = _rich(entry.get("company"))
         if not role and not company:
             continue
-        # Jake's: role bold on the left line, company italic on the next.
+        top_left = company if organization_first else (role or company)
+        bottom_left = role if organization_first else (company if role else "")
         blocks.append(
             _subheading(
-                role or company,
+                top_left,
                 _text(entry.get("dates")),
-                company if role else "",
+                bottom_left,
                 _text(entry.get("location")),
                 entry.get("bullets"),
             )
@@ -214,7 +219,7 @@ def _experience(entries) -> str:
     if not blocks:
         return ""
     return (
-        "\\section{Experience}\n"
+        f"\\section{{{heading}}}\n"
         "  \\resumeSubHeadingListStart\n"
         + "\n\n".join(blocks)
         + "\n  \\resumeSubHeadingListEnd"
@@ -285,6 +290,41 @@ def _skills(entries) -> str:
         + " \\\\\n".join(rows)
         + "\n  \\resumeTextEnd"
     )
+
+
+def _publications(entries) -> str:
+    items = []
+    for entry in entries or []:
+        if not isinstance(entry, dict):
+            continue
+        text = _rich(entry.get("text"))
+        if not text:
+            continue
+        links = []
+        for link in entry.get("links") or []:
+            if not isinstance(link, dict):
+                continue
+            url = str(link.get("url") or "").strip()
+            if url:
+                links.append(_underlined_link(url, _rich(link.get("label")) or _display_url(url)))
+        if links:
+            text += " " + " ".join(links)
+        items.append("    \\item " + text)
+    if not items:
+        return ""
+    return (
+        "\\section{Publications}\n"
+        "  \\begin{enumerate}[label={[\\arabic*]}, widest=2, align=left, leftmargin=*, labelindent=0.15in, itemsep=2pt, before=\\small]\n"
+        + "\n".join(items)
+        + "\n  \\end{enumerate}"
+    )
+
+
+def _interests(text: str) -> str:
+    value = _rich(text)
+    if not value:
+        return ""
+    return "\\section{Interests}\n" + _text_block(value)
 
 
 def _awards(entries) -> str:
@@ -469,10 +509,18 @@ def build_jake_tex(data: dict) -> str:
         body.append(_experience(data.get("experience")))
     if data.get("projects"):
         body.append(_projects(data.get("projects")))
+    if data.get("publications"):
+        body.append(_publications(data.get("publications")))
     if data.get("skills"):
         body.append(_skills(data.get("skills")))
+    if data.get("leadership"):
+        body.append(_experience(data.get("leadership"), heading="Leadership", organization_first=True))
+    if data.get("volunteer"):
+        body.append(_experience(data.get("volunteer"), heading="Volunteer", organization_first=True))
     if data.get("awards"):
         body.append(_awards(data.get("awards")))
+    if data.get("interests"):
+        body.append(_interests(data.get("interests")))
     if data.get("extra_sections"):
         body.append(_extra_sections(data.get("extra_sections")))
     return _preamble(data) + "\n" + "\n\n".join(part for part in body if part) + "\n\n\\end{document}\n"

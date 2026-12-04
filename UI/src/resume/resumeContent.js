@@ -857,8 +857,9 @@ export function isResumeEmpty(content) {
 
 const MONTH =
   '(?:Jan(?:uary)?\\.?|Feb(?:ruary)?\\.?|Mar(?:ch)?\\.?|Apr(?:il)?\\.?|May\\.?|Jun(?:e)?\\.?|Jul(?:y)?\\.?|Aug(?:ust)?\\.?|Sep(?:tember)?\\.?|Oct(?:ober)?\\.?|Nov(?:ember)?\\.?|Dec(?:ember)?\\.?|Summer|Fall|Spring|Winter)';
+const YEAR = '\\b(?:19|20)\\d{2}\\b';
 const DATE_RE = new RegExp(
-  `(Expected\\s+(?:19|20)\\d{2}|(?:(?:${MONTH}\\s*)?(?:19|20)\\d{2}(?:\\s*(?:-{1,2}|–|—|to)\\s*(?:(?:${MONTH}\\s*)?(?:(?:19|20)\\d{2}|Present\\.?|Current)))?))`,
+  `(Expected\\s+${YEAR}|(?:(?:${MONTH}\\s*)?${YEAR}(?:\\s*(?:-{1,2}|–|—|to)\\s*(?:(?:${MONTH}\\s*)?(?:${YEAR}|Present\\.?|Current)))?))`,
   'i',
 );
 
@@ -1115,6 +1116,48 @@ export function resumeToLatexPayload(content) {
     }
   }
 
+  const leadership = [];
+  const leadershipSection = section(/^leadership$/i);
+  if (leadershipSection) {
+    let current = null;
+    for (const line of leadershipSection.lines) {
+      if (!line.text) continue;
+      if (line.kind === 'entry' || !current) {
+        current = parseExperienceLine(line.text);
+        leadership.push(current);
+      } else {
+        current.bullets.push(line.text);
+      }
+    }
+  }
+
+  const volunteer = [];
+  const volunteerSection = section(/^(volunteer|volunteership|community service)$/i);
+  if (volunteerSection) {
+    let current = null;
+    for (const line of volunteerSection.lines) {
+      if (!line.text) continue;
+      if (line.kind === 'entry' || !current) {
+        current = parseExperienceLine(line.text);
+        volunteer.push(current);
+      } else {
+        current.bullets.push(line.text);
+      }
+    }
+  }
+
+  const publications = [];
+  const publicationsSection = section(/^(publications?|papers?)$/i);
+  if (publicationsSection) {
+    for (const line of publicationsSection.lines) {
+      if (!line.text && !(line.links || []).length) continue;
+      publications.push({ text: line.text || '', links: normalizeLinks(line.links) });
+    }
+  }
+
+  const interestsSection = section(/^interests?$/i);
+  const interests = textLines(interestsSection).join(' ');
+
   const awards = [];
   const awardsSection = section(/^(awards?|honors?)$/i);
   if (awardsSection) {
@@ -1140,7 +1183,7 @@ export function resumeToLatexPayload(content) {
     if (loose.length) skills.push({ category: 'Skills', items: loose.join(', ') });
   }
 
-  const known = /^(summary|profile|objective|education|experience|work experience|professional experience|employment|projects?|project experience|skills|technical skills|technologies|awards?|honors?)$/i;
+  const known = /^(summary|profile|objective|education|experience|work experience|professional experience|employment|projects?|project experience|publications?|papers?|skills|technical skills|technologies|leadership|volunteer|volunteership|community service|awards?|honors?|interests?)$/i;
   const extra_sections = sections
     .filter((item) => !known.test(item.heading) && textLines(item).length > 0)
     .map((item) => ({ heading: item.heading, items: textLines(item) }));
@@ -1159,8 +1202,12 @@ export function resumeToLatexPayload(content) {
     education: education.filter((entry) => entry.institution || entry.degree),
     experience: experience.filter((entry) => entry.company || entry.role),
     projects: projects.filter((entry) => entry.name),
-    awards: awards.filter((entry) => entry.title),
+    publications: publications.filter((entry) => entry.text),
     skills,
+    leadership: leadership.filter((entry) => entry.company || entry.role),
+    volunteer: volunteer.filter((entry) => entry.company || entry.role),
+    awards: awards.filter((entry) => entry.title),
+    interests,
     extra_sections,
   };
 }
@@ -1197,7 +1244,10 @@ export function escapeHtml(value) {
 
 /** Mirror of the backend's **bold**: escape first, then restore markers. */
 export function richHtml(value) {
-  return escapeHtml(value).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+  return escapeHtml(value)
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/__(.+?)__/g, '<u>$1</u>')
+    .replace(/\*([^*\n]+?)\*/g, '<em>$1</em>');
 }
 
 function _linesToHtml(lines) {
@@ -1283,6 +1333,30 @@ export function resumeToHtml(content) {
       return `<div class="entry"><div class="row"><span class="left project">${parts.join(' | ')}</span><strong class="right">${escapeHtml(item.dates)}</strong></div>${bullets(item.bullets)}</div>`;
     })
     .join('');
+  const publications = (data.publications || [])
+    .map((item) => {
+      const links = (item.links || [])
+        .filter((link) => link.url)
+        .map(
+          (link) =>
+            ` <a href="${escapeHtml(link.url)}">${escapeHtml(link.label || stripScheme(link.url))}</a>`,
+        )
+        .join('');
+      return `<li>${richHtml(item.text)}${links}</li>`;
+    })
+    .join('');
+  const leadership = (data.leadership || [])
+    .map(
+      (item) =>
+        `${entry(richHtml(item.company), escapeHtml(item.dates), richHtml(item.role), escapeHtml(item.location))}${bullets(item.bullets)}`,
+    )
+    .join('');
+  const volunteer = (data.volunteer || [])
+    .map(
+      (item) =>
+        `${entry(richHtml(item.company), escapeHtml(item.dates), richHtml(item.role), escapeHtml(item.location))}${bullets(item.bullets)}`,
+    )
+    .join('');
   const awards = (data.awards || [])
     .map(
       (item) =>
@@ -1327,6 +1401,8 @@ export function resumeToHtml(content) {
   li { line-height: 1.35; margin: 0 0 1pt; }
   p { margin: 0; }
   p.block { font-size: 10pt; line-height: 1.45; margin: 0 0 1pt; padding-left: 0.15in; }
+  ol.pubs { margin: 1pt 0 0; padding-left: 0.15in; font-size: 10pt; }
+  ol.pubs li { margin: 0 0 1pt; line-height: 1.35; }
   section > p.block:first-of-type { margin-top: 2pt; }
   @media print { @page { margin: 0.5in 0.4in; } .page { padding: 0; max-width: none; } }
 </style>
@@ -1339,8 +1415,12 @@ export function resumeToHtml(content) {
     ${section('Education', education)}
     ${section('Experience', experience)}
     ${section('Projects', projects)}
+    ${section('Publications', publications ? `<ol class="pubs">${publications}</ol>` : '')}
     ${section('Skills', skills)}
+    ${section('Leadership', leadership)}
+    ${section('Volunteer', volunteer)}
     ${section('Awards &amp; Certifications', awards)}
+    ${section('Interests', data.interests ? `<p class="block">${richHtml(data.interests)}</p>` : '')}
     ${extra || (data.name ? '' : '<p class="block">Add your experience to build this resume.</p>')}
   </main>
 </body>

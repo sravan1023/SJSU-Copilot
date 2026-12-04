@@ -57,6 +57,11 @@ class ProjectEntry(BaseModel):
     bullets: list[str] = Field(default_factory=list)
 
 
+class PublicationEntry(BaseModel):
+    text: str = ""
+    links: list[ProjectLink] = Field(default_factory=list)
+
+
 class AwardEntry(BaseModel):
     title: str = ""
     org: str = ""
@@ -88,7 +93,11 @@ class ResumeExportRequest(BaseModel):
     education: list[EducationEntry] = Field(default_factory=list)
     experience: list[ExperienceEntry] = Field(default_factory=list)
     projects: list[ProjectEntry] = Field(default_factory=list)
+    publications: list[PublicationEntry] = Field(default_factory=list)
+    leadership: list[ExperienceEntry] = Field(default_factory=list)
+    volunteer: list[ExperienceEntry] = Field(default_factory=list)
     awards: list[AwardEntry] = Field(default_factory=list)
+    interests: str = ""
     skills: list[SkillEntry] = Field(default_factory=list)
     extra_sections: list[ExtraSection] = Field(default_factory=list)
 

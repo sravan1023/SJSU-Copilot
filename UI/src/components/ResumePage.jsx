@@ -40,9 +40,11 @@ import {
   EducationEditor,
   ExperienceEditor,
   ExtraEditor,
+  InterestsEditor,
   MobileSectionBar,
   ProfileEditor,
   ProjectsEditor,
+  PublicationsEditor,
   SectionRail,
   SkillsEditor,
   SummaryEditor,
@@ -78,7 +80,7 @@ function findSection(sections, pattern) {
 }
 
 const KNOWN_HEADINGS =
-  /^(summary|profile|objective|education|experience|work experience|professional experience|employment|projects?|project experience|skills|technical skills|technologies|awards?|honors?)$/i;
+  /^(summary|profile|objective|education|experience|work experience|professional experience|employment|projects?|project experience|publications?|papers?|skills|technical skills|technologies|leadership|volunteer|volunteership|community service|awards?|honors?|interests?)$/i;
 
 /** Render compiled PDF bytes as page images. This is the resume itself —
  *  byte-identical to the downloaded PDF, not an approximation of it. */
@@ -534,6 +536,94 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
     markDirty();
   };
 
+  const updateInterests = (value) => {
+    setContent((current) => {
+      let sections = current.sections || [];
+      let section = sections.find((item) => /^interests?$/i.test(item.heading));
+      if (!section) {
+        section = createSection('Interests', []);
+        sections = [...sections, section];
+      }
+      const firstId = section.lines[0]?.id;
+      const line = firstId
+        ? { ...section.lines[0], text: value, kind: 'plain' }
+        : createLine(value, 'plain');
+      const lines = firstId ? section.lines.map((l, i) => (i === 0 ? line : l)).slice(0, 1) : [line];
+      return {
+        ...current,
+        sections: sections.map((item) =>
+          item.id === section.id ? { ...item, lines } : item,
+        ),
+      };
+    });
+    markDirty();
+  };
+
+  const addPublication = () => {
+    mutateSectionLines(/^(publications?|papers?)$/i, 'Publications', (lines) => [
+      ...lines,
+      createLine('', 'plain'),
+    ]);
+  };
+
+  const updatePublicationText = (lineId, text) => {
+    setContent((current) => {
+      const section = (current.sections || []).find((item) => /^(publications?|papers?)$/i.test(item.heading));
+      if (!section) return current;
+      return {
+        ...current,
+        sections: current.sections.map((item) =>
+          item.id === section.id
+            ? {
+                ...item,
+                lines: item.lines.map((line) => (line.id === lineId ? { ...line, text } : line)),
+              }
+            : item,
+        ),
+      };
+    });
+    markDirty();
+  };
+
+  const updatePublicationUrl = (lineId, value) => {
+    const clean = String(value || '').trim();
+    setContent((current) => {
+      const section = (current.sections || []).find((item) => /^(publications?|papers?)$/i.test(item.heading));
+      if (!section) return current;
+      const links = clean
+        ? [{ label: '', url: /^(?:https?:\/\/|mailto:)/i.test(clean) ? clean : `https://${clean}` }]
+        : [];
+      return {
+        ...current,
+        sections: current.sections.map((item) =>
+          item.id === section.id
+            ? {
+                ...item,
+                lines: item.lines.map((line) => (line.id === lineId ? { ...line, links } : line)),
+              }
+            : item,
+        ),
+      };
+    });
+    markDirty();
+  };
+
+  const removePublication = (lineId) => {
+    setContent((current) => {
+      const section = (current.sections || []).find((item) => /^(publications?|papers?)$/i.test(item.heading));
+      if (!section) return current;
+      return {
+        ...current,
+        sections: current.sections.map((item) =>
+          item.id === section.id
+            ? { ...item, lines: item.lines.filter((line) => line.id !== lineId) }
+            : item,
+        ),
+      };
+    });
+    markDirty();
+  };
+
   const addSkillRow = () => {
     mutateSectionLines(/^(skills|technical skills|technologies)$/i, 'Skills', (lines) => [
       ...lines,
@@ -972,9 +1062,17 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
   const experienceBlocks = splitBlocks(experienceSection);
   const projectsSection = findSection(sections, /^(projects?|project experience)$/i);
   const projectsBlocks = splitBlocks(projectsSection);
+  const publicationsSection = findSection(sections, /^(publications?|papers?)$/i);
+  const publicationsLines = publicationsSection?.lines || [];
   const awardsSection = findSection(sections, /^(awards?|honors?)$/i);
   const awardsBlocks = splitBlocks(awardsSection);
   const skillsSection = findSection(sections, /^(skills|technical skills|technologies)$/i);
+  const leadershipSection = findSection(sections, /^leadership$/i);
+  const leadershipBlocks = splitBlocks(leadershipSection);
+  const volunteerSection = findSection(sections, /^(volunteer|volunteership|community service)$/i);
+  const volunteerBlocks = splitBlocks(volunteerSection);
+  const interestsSection = findSection(sections, /^interests?$/i);
+  const interestsText = (interestsSection?.lines || []).map((line) => line.text).join(' ');
   const extraSections = sections.filter(
     (section) => section.heading && !KNOWN_HEADINGS.test(section.heading),
   );
@@ -1014,8 +1112,12 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
       if (item.key === 'education') count = educationBlocks.length;
       if (item.key === 'experience') count = experienceBlocks.length;
       if (item.key === 'projects') count = projectsBlocks.length;
+      if (item.key === 'publications') count = publicationsLines.length;
       if (item.key === 'skills') count = (skillsSection?.lines || []).filter((line) => line.text).length;
+      if (item.key === 'leadership') count = leadershipBlocks.length;
+      if (item.key === 'volunteer') count = volunteerBlocks.length;
       if (item.key === 'awards') count = awardsBlocks.length;
+      if (item.key === 'interests') count = interestsText ? 1 : 0;
       return { ...item, count };
     }),
     ...extraSections.map((section) => ({
@@ -1059,6 +1161,11 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
     updateProjectLink,
     addProjectLink,
     removeProjectLink,
+    addPublication,
+    updatePublicationText,
+    updatePublicationUrl,
+    removePublication,
+    updateInterests,
   };
 
   const tailorLabel = trackedRoles.length
@@ -1108,11 +1215,51 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
         />
       );
     }
+    if (activeKey === 'publications') {
+      return <PublicationsEditor lines={publicationsLines} actions={actions} />;
+    }
     if (activeKey === 'skills') {
       return <SkillsEditor lines={skillsSection?.lines || []} actions={actions} />;
     }
+    if (activeKey === 'leadership') {
+      return (
+        <ExperienceEditor
+          blocks={leadershipBlocks}
+          sectionId={leadershipSection?.id}
+          actions={actions}
+          pattern={/^leadership$/i}
+          kicker="Leadership"
+          title="Leadership and activities"
+          description="Organizations you led or joined, with the role and what you actually did."
+          addLabel="Add leadership role"
+          companyLabel="Organization"
+          companyPlaceholder="Longhorn Developers"
+          rolePlaceholder="President"
+        />
+      );
+    }
+    if (activeKey === 'volunteer') {
+      return (
+        <ExperienceEditor
+          blocks={volunteerBlocks}
+          sectionId={volunteerSection?.id}
+          actions={actions}
+          pattern={/^(volunteer|volunteership|community service)$/i}
+          kicker="Volunteer"
+          title="Volunteer work"
+          description="Community work, mentoring, service. Organization first, then the role."
+          addLabel="Add volunteer role"
+          companyLabel="Organization"
+          companyPlaceholder="Code2040"
+          rolePlaceholder="Mentor"
+        />
+      );
+    }
     if (activeKey === 'awards') {
       return <AwardsEditor blocks={awardsBlocks} actions={actions} />;
+    }
+    if (activeKey === 'interests') {
+      return <InterestsEditor value={interestsText} onChange={updateInterests} />;
     }
     if (activeExtra) {
       return <ExtraEditor section={activeExtra} actions={actions} />;
