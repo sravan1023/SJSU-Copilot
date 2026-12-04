@@ -111,8 +111,8 @@ function SectionShell({ title, children }) {
 
 export function SectionRail({ items, active, onSelect, onAdd, onUpload, onImportLatex, onPaste, onBlank, onTailor, tailorLabel, uploading, tailorBusy }) {
   return (
-    <aside className="hidden xl:flex xl:flex-col xl:gap-4">
-      <nav aria-label="Resume sections" className="sticky top-4">
+    <aside className="hidden xl:sticky xl:top-4 xl:flex xl:max-h-[calc(100vh-2rem)] xl:flex-col xl:gap-4 xl:self-start xl:overflow-y-auto xl:pr-1">
+      <nav aria-label="Resume sections">
         <ul className="space-y-0.5">
           {items.map((item) => {
             const Icon = item.icon;
