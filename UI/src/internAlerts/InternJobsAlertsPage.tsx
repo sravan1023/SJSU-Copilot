@@ -773,6 +773,8 @@ export default function InternJobsAlertsPage({
                   </>
                 )}
                 {updated && <> · checked {updated}</>}
+                {' · '}
+                <span>Rishith&apos;s Job Board</span>
               </p>
               {isStale && (
                 <p className="mt-1.5 flex items-center gap-1.5 text-[12px] text-text-secondary">
