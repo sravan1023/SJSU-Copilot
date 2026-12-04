@@ -38,6 +38,8 @@ import {
   resumeToLatexPayload,
   resumeToText,
 } from '../resume/resumeContent';
+import { checkResume } from '../resume/resumeCheck';
+import ResumeCheckPanel from './ResumeCheckPanel';
 import { supabase } from '../supabaseClient';
 
 const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8000';
@@ -304,6 +306,8 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
     trackedRoles.find((job) => job.apply_url === tailorKey) || trackedRoles[0] || null;
 
   const contact = content.contact || {};
+
+  const check = useMemo(() => checkResume(content), [content]);
 
   useEffect(() => {
     let active = true;
@@ -1115,6 +1119,27 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
                 >
                   Edit
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setView('check')}
+                  aria-pressed={view === 'check'}
+                  className={`inline-flex h-7 items-center gap-1 rounded px-3 text-[12px] font-medium transition-colors ${
+                    view === 'check'
+                      ? 'bg-brand text-on-brand'
+                      : 'text-text-secondary hover:text-text-primary'
+                  }`}
+                >
+                  Check
+                  {check.score !== null && (
+                    <span
+                      className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[10px] font-bold ${
+                        view === 'check' ? 'bg-white/25 text-on-brand' : 'bg-bg-hover text-text-secondary'
+                      }`}
+                    >
+                      {check.score}
+                    </span>
+                  )}
+                </button>
               </div>
               <button
                 type="button"
@@ -1156,7 +1181,21 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
             <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
               <div className="min-w-0">
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                  {view === 'preview' ? (
+                  {view === 'check' ? (
+                    <>
+                      <p className="text-[12px] font-medium text-text-secondary">
+                        ATS check
+                        <span className="font-normal">
+                          {check.score === null
+                            ? ' · add content to get scored'
+                            : ` · ${check.mustFix} must-fix, ${check.tips} tips`}
+                        </span>
+                      </p>
+                      <p className="text-[11px] text-text-secondary">
+                        Updates as you edit · nothing leaves your browser
+                      </p>
+                    </>
+                  ) : view === 'preview' ? (
                     <>
                       <p className="text-[12px] font-medium text-text-secondary">
                         Compiled PDF
@@ -1224,7 +1263,9 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
                   </div>
                 )}
 
-                {view === 'preview' ? (
+                {view === 'check' ? (
+                  <ResumeCheckPanel report={check} onFix={() => setView('edit')} />
+                ) : view === 'preview' ? (
                   <div className="pb-2">
                     {isResumeEmpty(content) ? (
                       <div className="mx-auto w-full max-w-[8.5in] rounded-sm border border-dashed border-border-color bg-white px-10 py-16 text-center shadow-[0_1px_3px_rgba(16,24,40,0.08),0_18px_40px_-24px_rgba(16,24,40,0.28)]">
