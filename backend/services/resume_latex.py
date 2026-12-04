@@ -371,7 +371,7 @@ PREAMBLE = r"""\documentclass[letterpaper,11pt]{article}
 \newenvironment{resumeBullets}{%
   \begin{itemize}[
     leftmargin=0.19in,
-    topsep=2pt,
+    topsep=0pt,
     itemsep=1pt,
     parsep=0pt,
     partopsep=0pt
