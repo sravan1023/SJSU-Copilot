@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import ApplicationsBoard from './components/ApplicationsBoard';
+import ApplicationsTable from './components/ApplicationsTable';
 import JobDetailPanel, { type PrepMode } from './components/JobDetailPanel';
 import JobList from './components/JobList';
 import JobMatchCard from './components/JobMatchCard';
@@ -33,6 +34,8 @@ import {
   type TrackStatus,
 } from './lib/jobDisplay';
 import type { BoardJob, JobDetail } from './types/jobs';
+import { internAlertsSupabase } from './lib/supabase';
+import { buildResumeProfile, scoreJob, type ResumeProfile } from './lib/resumeMatch';
 
 interface InternJobsAlertsPageProps {
   onBack: () => void;
@@ -278,6 +281,9 @@ export default function InternJobsAlertsPage({
   const [totalRoles, setTotalRoles] = useState(0);
   const [visibleCount, setVisibleCount] = useState(200);
   const [tab, setTab] = useState<DashboardTab>('for-you');
+  const [resumeProfile, setResumeProfile] = useState<ResumeProfile | null>(null);
+  const [resumeReady, setResumeReady] = useState(false);
+  const [passed, setPassed] = useState<Set<string>>(() => new Set());
   const [interests, setInterests] = useState<string[]>(() => {
     const stored = loadInterests();
     return stored ?? interestsForMajor(major);
@@ -458,11 +464,17 @@ export default function InternJobsAlertsPage({
     const preferred = new Set(preferredCategories.slice(0, 3));
     const pool = jobs.filter((job) => {
       const status = tracked[jobKey(job)]?.status;
-      return status !== 'applied' && status !== 'interviewing' && status !== 'offer';
+      return (
+        !passed.has(job.id) &&
+        status !== 'applied' &&
+        status !== 'interviewing' &&
+        status !== 'offer'
+      );
     });
     const score = (job: BoardJob) => {
       const areas = categoriesFor(job);
       return (
+        (scoreJob(job, resumeProfile) ?? 0) +
         (areas.some((area) => interestCategories.has(area)) ? 4 : 0) +
         (areas.some((area) => preferred.has(area)) ? 2 : 0) +
         (isNewJob(job) ? 1 : 0)
@@ -486,9 +498,9 @@ export default function InternJobsAlertsPage({
       picked.push(job);
       seenCategories.add(primary);
       seenCompanies.add(job.company);
-      if (picked.length === 3) break;
+      if (picked.length === 5) break;
     }
-    if (picked.length < 3) {
+    if (picked.length < 5) {
       const usedCategories = new Set(
         picked.map((job) => categoriesFor(job)[0] || 'Other'),
       );
@@ -498,18 +510,18 @@ export default function InternJobsAlertsPage({
         if (usedCategories.has(primary)) continue;
         picked.push(job);
         usedCategories.add(primary);
-        if (picked.length === 3) break;
+        if (picked.length === 5) break;
       }
     }
-    if (picked.length < 3) {
+    if (picked.length < 5) {
       for (const job of sorted) {
         if (picked.some((entry) => entry.id === job.id)) continue;
         picked.push(job);
-        if (picked.length === 3) break;
+        if (picked.length === 5) break;
       }
     }
     return picked;
-  }, [jobs, tracked, preferredCategories, interestCategories]);
+  }, [jobs, tracked, preferredCategories, interestCategories, passed, resumeProfile]);
 
   const topMatchIds = useMemo(() => new Set(topMatches.map((job) => job.id)), [topMatches]);
 
@@ -583,6 +595,32 @@ export default function InternJobsAlertsPage({
     loadFeed(() => mounted);
     return () => {
       mounted = false;
+    };
+  }, []);
+
+  // The match percentages come from the saved master resume. RLS returns only
+  // this user's row; no resume text leaves the browser for scoring.
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const { data: auth } = await internAlertsSupabase.auth.getUser();
+        if (!auth?.user) return;
+        const { data } = await internAlertsSupabase
+          .from('resumes')
+          .select('content')
+          .eq('user_id', auth.user.id)
+          .eq('is_master', true)
+          .maybeSingle();
+        if (!alive || !data?.content) return;
+        setResumeProfile(buildResumeProfile(data.content));
+        setResumeReady(true);
+      } catch {
+        // A missing resume just leaves the match rings empty.
+      }
+    })();
+    return () => {
+      alive = false;
     };
   }, []);
 
@@ -962,7 +1000,7 @@ export default function InternJobsAlertsPage({
                       id="top-matches"
                       className="mt-1 font-display text-[24px] font-semibold leading-tight tracking-tight text-text-primary"
                     >
-                      Roles worth a look
+                      Top job matches
                     </h3>
                   </div>
                   <button
@@ -975,15 +1013,22 @@ export default function InternJobsAlertsPage({
                 </div>
 
                 {topMatches.length > 0 ? (
-                  <div className="mt-4 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+                  <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
                     {topMatches.map((job) => (
                       <JobMatchCard
                         key={job.id}
                         job={job}
                         tracked={tracked[jobKey(job)] ?? null}
-                        why={whyThisRole(job)}
+                        match={scoreJob(job, resumeProfile)}
                         onOpen={() => openJob(job)}
-                        onToggleSaved={() => toggleSaved(job)}
+                        onPass={() =>
+                          setPassed((current) => {
+                            const next = new Set(current);
+                            next.add(job.id);
+                            return next;
+                          })
+                        }
+                        onApply={() => window.open(job.apply_url, '_blank', 'noopener,noreferrer')}
                       />
                     ))}
                   </div>
@@ -1005,6 +1050,13 @@ export default function InternJobsAlertsPage({
                   </div>
                 )}
               </section>
+
+              <ApplicationsTable
+                entries={trackedEntries}
+                resumeReady={resumeReady}
+                onOpen={openJob}
+                onOpenTracker={() => setTab('applications')}
+              />
 
               <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
                 <div className="space-y-8">
