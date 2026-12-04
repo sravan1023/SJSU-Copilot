@@ -5,6 +5,7 @@ import {
   ChevronUp,
   Download,
   Eye,
+  FileCode,
   FileText,
   Loader2,
   Pencil,
@@ -15,6 +16,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { authedJsonHeaders } from '../services/authToken';
 import { extractLines } from '../degreeProgress/parse/extractText';
 import { fetchJobDetail } from '../internAlerts/lib/api';
 import { loadTracked, plainText } from '../internAlerts/lib/jobDisplay';
@@ -25,10 +27,13 @@ import {
   isResumeEmpty,
   normalizeResumeContent,
   parseResumeText,
+  resumeToLatexPayload,
   resumeToHtml,
   resumeToText,
 } from '../resume/resumeContent';
 import { supabase } from '../supabaseClient';
+
+const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8000';
 
 const TEMPLATES = [
   { id: 'classic', label: 'Classic' },
@@ -162,6 +167,7 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
   const [pasteText, setPasteText] = useState('');
   const [tailorKey, setTailorKey] = useState('');
   const [tailorBusy, setTailorBusy] = useState(false);
+  const [exporting, setExporting] = useState(null);
   const fileRef = useRef(null);
 
   const trackedRoles = useMemo(() => {
@@ -471,6 +477,54 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
     setStatus('Blank resume ready.');
   };
 
+  const exportResume = async (format) => {
+    if (!user?.id || exporting) return;
+    if (isResumeEmpty(content)) {
+      setError('Add something to your resume before exporting it.');
+      return;
+    }
+    setExporting(format);
+    setError('');
+    setStatus(format === 'pdf' ? 'Compiling Jake’s Resume PDF…' : 'Preparing LaTeX…');
+    try {
+      const payload = resumeToLatexPayload(content);
+      const response = await fetch(`${API_BASE}/api/resume/export`, {
+        method: 'POST',
+        headers: await authedJsonHeaders(),
+        body: JSON.stringify({ ...payload, format }),
+      });
+      if (!response.ok) {
+        let detail = '';
+        try {
+          const body = await response.json();
+          detail = body?.detail || '';
+        } catch {
+          // Keep the status-based fallback.
+        }
+        throw new Error(detail || `Export failed (${response.status})`);
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = format === 'pdf' ? 'jakes-resume.pdf' : 'jakes-resume.tex';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      setStatus(format === 'pdf' ? 'Jake’s Resume PDF downloaded' : 'LaTeX file downloaded');
+    } catch (exportError) {
+      setStatus('');
+      setError(
+        format === 'pdf'
+          ? `PDF compile failed: ${exportError.message}. Download the .tex instead and open it in Overleaf.`
+          : `Could not export the LaTeX file: ${exportError.message}`,
+      );
+    } finally {
+      setExporting(null);
+    }
+  };
+
   const downloadPdf = () => {
     if (isResumeEmpty(content)) {
       setError('Add something to your resume before downloading it.');
@@ -562,11 +616,16 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
               </button>
               <button
                 type="button"
-                onClick={downloadPdf}
-                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border-color bg-bg-surface px-3 text-[12px] font-medium text-text-primary transition-colors hover:border-text-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                onClick={() => exportResume('pdf')}
+                disabled={Boolean(exporting) || isResumeEmpty(content)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border-color bg-bg-surface px-3 text-[12px] font-medium text-text-primary transition-colors hover:border-text-secondary disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
-                <Download size={14} aria-hidden="true" />
-                Download PDF
+                {exporting === 'pdf' ? (
+                  <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+                ) : (
+                  <Download size={14} aria-hidden="true" />
+                )}
+                {exporting === 'pdf' ? 'Compiling…' : 'Download PDF'}
               </button>
               <button
                 type="button"
@@ -979,6 +1038,56 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
                 </section>
 
                 <section className="rounded-2xl border border-border-color bg-bg-surface p-5">
+                  <p className="kicker">Export</p>
+                  <h3 className="mt-1 font-display text-[19px] font-semibold tracking-tight">
+                    Jake&apos;s Resume (LaTeX)
+                  </h3>
+                  <p className="mt-1 text-[12px] leading-relaxed text-text-secondary">
+                    The PDF is compiled from Jake&apos;s Resume, an ATS-friendly LaTeX template.
+                    The .tex file opens directly in Overleaf.
+                  </p>
+                  <div className="mt-3 grid gap-2">
+                    <button
+                      type="button"
+                      onClick={() => exportResume('pdf')}
+                      disabled={Boolean(exporting) || isResumeEmpty(content)}
+                      className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md bg-brand px-3 text-[12px] font-medium text-on-brand transition-colors hover:bg-brand-hover disabled:opacity-45"
+                    >
+                      {exporting === 'pdf' ? (
+                        <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Download size={14} aria-hidden="true" />
+                      )}
+                      {exporting === 'pdf' ? 'Compiling PDF…' : 'Download PDF'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => exportResume('tex')}
+                      disabled={Boolean(exporting) || isResumeEmpty(content)}
+                      className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md border border-border-color px-3 text-[12px] font-medium text-text-primary transition-colors hover:border-text-secondary disabled:opacity-45"
+                    >
+                      {exporting === 'tex' ? (
+                        <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+                      ) : (
+                        <FileCode size={14} aria-hidden="true" />
+                      )}
+                      {exporting === 'tex' ? 'Preparing…' : 'Download .tex'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={downloadPdf}
+                      className="text-[11px] font-medium text-text-secondary hover:text-text-primary"
+                    >
+                      Print the on-screen preview instead
+                    </button>
+                  </div>
+                  <p className="mt-3 text-[10px] leading-relaxed text-text-secondary">
+                    Based on Jake&apos;s Resume (MIT). The template card above styles the
+                    on-screen editor; the export always uses Jake&apos;s LaTeX layout.
+                  </p>
+                </section>
+
+                <section className="rounded-2xl border border-border-color bg-bg-surface p-5">
                   <p className="kicker">Design</p>
                   <h3 className="mt-1 font-display text-[19px] font-semibold tracking-tight">
                     Template
@@ -1008,7 +1117,8 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
                   </div>
                   <p className="mt-3 text-[10px] leading-relaxed text-text-secondary">
                     Classic is serif and conservative. Modern uses SJSU blue. Compact tightens
-                    spacing for one page.
+                    spacing for one page. These style the editor preview; PDF and .tex exports use
+                    Jake&apos;s Resume.
                   </p>
                 </section>
 

@@ -389,6 +389,268 @@ export function isResumeEmpty(content) {
   );
 }
 
+
+// ── Jake's Resume export ─────────────────────────────────────────────────────
+// Jake's template needs entries, dates and skills as separate fields. The
+// document editor deliberately stays line-based, so this mapping is heuristic:
+// it understands "Role, Company — Summer 2026" and "School — Degree, 2027".
+// The student can still edit the generated .tex in Overleaf.
+
+const MONTH =
+  '(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)';
+const DATE_RE = new RegExp(
+  `(Expected\\s+(?:19|20)\\d{2}|(?:(?:${MONTH}|Summer|Fall|Spring|Winter)\\s*)?(?:19|20)\\d{2}(?:\\s*(?:-|–|—|to)\\s*(?:(?:${MONTH}|Summer|Fall|Spring|Winter)\\s*)?(?:(?:19|20)\\d{2}|Present|Current))?)`,
+  'i',
+);
+
+function splitEntry(text) {
+  const match = String(text || '').match(/^(.*?)\s+(?:—|–|\||-)\s+(.+)$/);
+  if (!match) return { left: String(text || '').trim(), right: '' };
+  return { left: match[1].trim(), right: match[2].trim() };
+}
+
+function cleanEdge(text) {
+  return String(text || '')
+    .replace(/^[\s,|·—–-]+/, '')
+    .replace(/[\s,|·—–-]+$/, '')
+    .trim();
+}
+
+function formatDates(value) {
+  return cleanEdge(value)
+    .replace(/\bexpected\b/gi, 'Expected')
+    .replace(/\bpresent\b/gi, 'Present')
+    .replace(/\bcurrent\b/gi, 'Current');
+}
+
+function extractDates(text) {
+  const value = String(text || '');
+  const match = value.match(DATE_RE);
+  if (!match) return { dates: '', rest: cleanEdge(value) };
+  return {
+    dates: match[0].trim(),
+    rest: cleanEdge(value.replace(match[0], '')),
+  };
+}
+
+function parseEducationLine(text) {
+  const { left, right } = splitEntry(text);
+  let institution = left;
+  let rest = right;
+  let dates = '';
+  if (rest) {
+    const found = extractDates(rest);
+    dates = found.dates;
+    rest = found.rest;
+  }
+  if (!dates) {
+    const found = extractDates(institution);
+    dates = found.dates;
+    institution = found.rest;
+  }
+  let degree = rest;
+  if (!degree) {
+    const comma = institution.indexOf(',');
+    if (comma > 0) {
+      degree = institution.slice(comma + 1).trim();
+      institution = institution.slice(0, comma).trim();
+    }
+  }
+  return {
+    institution: cleanEdge(institution),
+    degree: cleanEdge(degree),
+    dates: formatDates(dates),
+    location: '',
+    details: [],
+  };
+}
+
+function parseExperienceLine(text) {
+  const { left, right } = splitEntry(text);
+  let role = left;
+  let rest = right;
+  let dates = '';
+  if (rest) {
+    const found = extractDates(rest);
+    dates = found.dates;
+    rest = found.rest;
+  }
+  if (!dates) {
+    const found = extractDates(role);
+    dates = found.dates;
+    role = found.rest;
+  }
+  let company = '';
+  const comma = role.indexOf(',');
+  if (comma > 0) {
+    company = role.slice(comma + 1).trim();
+    role = role.slice(0, comma).trim();
+  } else {
+    const at = role.match(/^(.*?)\s+at\s+(.*)$/i);
+    if (at) {
+      role = at[1].trim();
+      company = at[2].trim();
+    }
+  }
+  return {
+    company: cleanEdge(company),
+    role: cleanEdge(role),
+    location: dates ? '' : cleanEdge(rest),
+    dates: formatDates(dates),
+    bullets: [],
+  };
+}
+
+function parseProjectLine(text) {
+  const { left, right } = splitEntry(text);
+  let name = left;
+  let rest = right;
+  let dates = '';
+  if (rest) {
+    const found = extractDates(rest);
+    dates = found.dates;
+    rest = found.rest;
+  }
+  if (!dates && !rest) {
+    const found = extractDates(name);
+    dates = found.dates;
+    name = found.rest;
+  }
+  return {
+    name: cleanEdge(name),
+    context: dates ? '' : cleanEdge(rest),
+    dates: formatDates(dates),
+    bullets: [],
+  };
+}
+
+function parseAwardLine(text) {
+  const { left, right } = splitEntry(text);
+  let title = left;
+  let rest = right;
+  let dates = '';
+  if (rest) {
+    const found = extractDates(rest);
+    dates = found.dates;
+    rest = found.rest;
+  }
+  if (!dates) {
+    const found = extractDates(title);
+    dates = found.dates;
+    title = found.rest;
+  }
+  return {
+    title: cleanEdge(title),
+    org: dates ? cleanEdge(rest) : '',
+    year: formatDates(dates),
+  };
+}
+
+export function resumeToLatexPayload(content) {
+  const normalized = normalizeResumeContent(content);
+  const contact = normalized.contact || {};
+  const sections = normalized.sections || [];
+  const section = (pattern) => sections.find((item) => pattern.test(item.heading));
+  const textLines = (item) => (item?.lines || []).map((line) => line.text).filter(Boolean);
+
+  const links = contact.links || [];
+  const linkedin = links.find((link) => /linkedin\.com/i.test(link)) || '';
+  const github = links.find((link) => /github\.com/i.test(link)) || '';
+
+  const summarySection = section(/^(summary|profile|objective)$/i);
+  const summary = textLines(summarySection).join(' ');
+
+  const education = [];
+  const educationSection = section(/^education$/i);
+  if (educationSection) {
+    let current = null;
+    for (const line of educationSection.lines) {
+      if (!line.text) continue;
+      if (line.kind === 'entry' || !current) {
+        current = parseEducationLine(line.text);
+        education.push(current);
+      } else {
+        current.details.push(line.text);
+      }
+    }
+  }
+
+  const experience = [];
+  const experienceSection = section(/^(experience|work experience|professional experience|employment)$/i);
+  if (experienceSection) {
+    let current = null;
+    for (const line of experienceSection.lines) {
+      if (!line.text) continue;
+      if (line.kind === 'entry' || !current) {
+        current = parseExperienceLine(line.text);
+        experience.push(current);
+      } else {
+        current.bullets.push(line.text);
+      }
+    }
+  }
+
+  const projects = [];
+  const projectsSection = section(/^(projects?|project experience)$/i);
+  if (projectsSection) {
+    let current = null;
+    for (const line of projectsSection.lines) {
+      if (!line.text) continue;
+      if (line.kind === 'entry' || !current) {
+        current = parseProjectLine(line.text);
+        projects.push(current);
+      } else {
+        current.bullets.push(line.text);
+      }
+    }
+  }
+
+  const awards = [];
+  const awardsSection = section(/^(awards?|honors?)$/i);
+  if (awardsSection) {
+    for (const line of awardsSection.lines) {
+      if (line.text) awards.push(parseAwardLine(line.text));
+    }
+  }
+
+  const skills = [];
+  const skillsSection = section(/^(skills|technical skills|technologies)$/i);
+  if (skillsSection) {
+    const loose = [];
+    for (const line of skillsSection.lines) {
+      const text = line.text?.trim();
+      if (!text) continue;
+      const colon = text.indexOf(':');
+      if (colon > 0) {
+        skills.push({ category: text.slice(0, colon).trim(), items: text.slice(colon + 1).trim() });
+      } else {
+        loose.push(text);
+      }
+    }
+    if (loose.length) skills.push({ category: 'Skills', items: loose.join(', ') });
+  }
+
+  const known = /^(summary|profile|objective|education|experience|work experience|professional experience|employment|projects?|project experience|skills|technical skills|technologies|awards?|honors?)$/i;
+  const extra_sections = sections
+    .filter((item) => !known.test(item.heading) && textLines(item).length > 0)
+    .map((item) => ({ heading: item.heading, items: textLines(item) }));
+
+  return {
+    name: contact.name || '',
+    contact_line: [contact.phone, contact.location].filter(Boolean).join(' | '),
+    email: contact.email || '',
+    linkedin,
+    github,
+    summary,
+    education: education.filter((entry) => entry.institution || entry.degree),
+    experience: experience.filter((entry) => entry.company || entry.role),
+    projects: projects.filter((entry) => entry.name),
+    awards: awards.filter((entry) => entry.title),
+    skills,
+    extra_sections,
+  };
+}
+
 export function resumeToText(content) {
   if (!content) return '';
   const normalized = normalizeResumeContent(content);
