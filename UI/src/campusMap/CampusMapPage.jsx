@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { ArrowLeft, ArrowUpRight, Search, X } from 'lucide-react';
+import { ArrowUpRight, Search, X } from 'lucide-react';
+import ServiceHeader from '../components/ServiceHeader';
 import { BUILDINGS, KIND_LABELS, buildingByCode, directionsUrl, searchBuildings } from './buildings';
 
 // Campus map: every building is a pin labelled with the code students see in
@@ -108,17 +109,16 @@ export default function CampusMapPage({ onBack, focusCode = null }) {
 
   return (
     <section aria-labelledby="map-heading" className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-bg-main text-text-primary">
-      <header className="border-b border-border-color px-5 pt-5 pb-4 md:px-8">
-        <button
-          type="button"
-          onClick={onBack}
-          className="mb-3 inline-flex items-center gap-1.5 rounded-sm text-sm text-text-secondary transition-colors hover:text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-        >
-          <ArrowLeft size={15} aria-hidden="true" />
-          Back to chat
-        </button>
-        <p className="kicker">San José State · Services</p>
-        <h2 id="map-heading" className="mt-1 font-display text-[34px] font-semibold leading-none tracking-tight">Campus Map</h2>
+      <header className="border-b border-border-color">
+        <div className="mx-auto w-full max-w-5xl px-5 pt-5 pb-5 md:px-10">
+          <ServiceHeader
+            onBack={onBack}
+            kicker="San José State · Services"
+            title="Campus Map"
+            titleId="map-heading"
+            description="Find any building by the code on your schedule, or search by name."
+          />
+        </div>
       </header>
 
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">

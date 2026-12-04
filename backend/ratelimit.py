@@ -230,7 +230,11 @@ def rate_limited(
 # scope -> (user per-min, user burst, guest per-min, guest burst). Registration
 # browsing is cheap DB reads, not provider tokens, so it can afford more than
 # chat; it is still bounded because the endpoints sit behind a shared pool.
-_SCOPE_DEFAULTS = {"reg": (60.0, 20.0, 30.0, 10.0)}
+_SCOPE_DEFAULTS = {
+    "reg": (60.0, 20.0, 30.0, 10.0),
+    "faculty": (60.0, 20.0, 30.0, 10.0),
+    "dining": (60.0, 20.0, 30.0, 10.0),
+}
 
 
 def scope_limit_for(scope: str, kind: str) -> Limit:

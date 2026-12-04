@@ -17,6 +17,8 @@ the limiter is wired to /api/chat at all, and that the mint endpoint guards
 itself -- go through it.
 """
 import asyncio
+import gc
+import json
 import os
 from unittest.mock import patch
 
@@ -165,6 +167,149 @@ def test_an_over_release_cannot_go_negative():
         ratelimit.release_slot(USER)
         assert ratelimit._inflight.get(USER.rate_key, 0) == 0
         assert ratelimit.acquire_slot(USER) is True
+
+
+def _chat_asgi_scope(spec_version: str = "2.4") -> dict:
+    return {
+        "type": "http",
+        "asgi": {"version": "3.0", "spec_version": spec_version},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": "/api/chat",
+        "raw_path": b"/api/chat",
+        "query_string": b"",
+        "headers": [
+            (b"host", b"test"),
+            (b"content-type", b"application/json"),
+            (b"authorization", AUTH_HEADERS["Authorization"].encode("ascii")),
+        ],
+        "client": ("127.0.0.1", 12345),
+        "server": ("test", 80),
+    }
+
+
+def _chat_receive(body_bytes: bytes, *, disconnect_immediately: bool = False):
+    sent_body = False
+
+    async def receive():
+        nonlocal sent_body
+        if not sent_body:
+            sent_body = True
+            return {"type": "http.request", "body": body_bytes, "more_body": False}
+        if disconnect_immediately:
+            return {"type": "http.disconnect"}
+        await asyncio.Future()
+
+    return receive
+
+
+def test_slot_released_when_header_send_fails_with_oserror():
+    """Header OSError before body iteration starts must not leak a concurrency slot."""
+    from starlette.requests import ClientDisconnect
+
+    body = json.dumps({"messages": [{"role": "user", "content": "hi"}]}).encode()
+    env = {**ON, "MAX_CONCURRENT_PER_PRINCIPAL": "1"}
+
+    async def send(message):
+        if message["type"] == "http.response.start":
+            raise OSError("broken pipe on headers")
+
+    async def run_once():
+        with pytest.raises(ClientDisconnect):
+            await main.app(_chat_asgi_scope("2.4"), _chat_receive(body), send)
+
+    with patch.dict(os.environ, env):
+        # Two consecutive header failures with cap=1; a leak on the first would
+        # turn the second into a 429 instead of reaching StreamingResponse.
+        asyncio.run(run_once())
+        assert ratelimit._inflight == {}
+        asyncio.run(run_once())
+        assert ratelimit._inflight == {}
+
+
+def test_slot_released_when_client_disconnects_before_body_starts():
+    """Pre-body disconnect under ASGI <2.4 cancels stream_response before first __anext__."""
+    body = json.dumps({"messages": [{"role": "user", "content": "hi"}]}).encode()
+    env = {**ON, "MAX_CONCURRENT_PER_PRINCIPAL": "1"}
+    started_body = False
+
+    async def send(message):
+        nonlocal started_body
+        if message["type"] == "http.response.start":
+            # Yield once so listen_for_disconnect receives http.disconnect and
+            # cancels the task group before body_iterator starts.
+            await asyncio.sleep(0.01)
+        elif message["type"] == "http.response.body":
+            started_body = True
+
+    async def go():
+        await main.app(
+            _chat_asgi_scope("2.0"),
+            _chat_receive(body, disconnect_immediately=True),
+            send,
+        )
+
+    with patch.dict(os.environ, env):
+        asyncio.run(go())
+
+    assert started_body is False
+    assert ratelimit._inflight == {}
+
+
+def test_slot_released_once_when_body_send_fails_midstream():
+    """A mid-stream failure releases only its own slot, not a sibling request's."""
+    from starlette.requests import ClientDisconnect
+    from .conftest import USER_ID
+
+    body = json.dumps({"messages": [{"role": "user", "content": "hi"}]}).encode()
+    env = {**ON, "MAX_CONCURRENT_PER_PRINCIPAL": "2"}
+    active_user = Principal(kind="user", user_id=USER_ID)
+    chunks_seen = 0
+
+    async def fast_rag(*_a, **_kw):
+        return None, []
+
+    async def fake_stream(**_kw):
+        yield 'data: {"token": "hi"}\n\n'
+        yield 'data: {"done": true, "full_response": "hi"}\n\n'
+
+    async def send(message):
+        nonlocal chunks_seen
+        if message["type"] == "http.response.body":
+            chunks_seen += 1
+            if chunks_seen >= 2:
+                raise OSError("client dropped mid-stream")
+
+    async def go():
+        with pytest.raises(ClientDisconnect):
+            await main.app(_chat_asgi_scope("2.4"), _chat_receive(body), send)
+
+    with patch.dict(os.environ, env), \
+         patch("routers.chat.build_rag_prompt", fast_rag), \
+         patch("routers.chat.stream_chat", fake_stream):
+        assert ratelimit.acquire_slot(active_user) is True
+        asyncio.run(go())
+        assert ratelimit._inflight == {active_user.rate_key: 1}
+
+
+def test_slot_released_when_streaming_response_never_called():
+    """Dropping the StreamingResponse before ASGI calls it still returns the slot."""
+    from starlette.requests import Request
+    from routers import chat as chat_router
+
+    req = chat_router.ChatRequest(messages=[{"role": "user", "content": "hi"}])
+    request = Request(_chat_asgi_scope("2.4"))
+
+    async def make_and_drop():
+        res = await chat_router.chat(req, request, USER)
+        assert ratelimit._inflight == {USER.rate_key: 1}
+        del res
+        gc.collect()
+
+    with patch.dict(os.environ, ON):
+        asyncio.run(make_and_drop())
+        assert ratelimit._inflight == {}
 
 
 # ── Wiring ────────────────────────────────────────────────────────────────────

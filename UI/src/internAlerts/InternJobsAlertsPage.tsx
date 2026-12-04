@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  ArrowLeft,
   Bookmark,
   CalendarCheck,
   ChevronDown,
@@ -10,7 +9,9 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
+import ServiceHeader from '../components/ServiceHeader';
 import ApplicationsBoard from './components/ApplicationsBoard';
+import ApplicationsTable from './components/ApplicationsTable';
 import JobDetailPanel, { type PrepMode } from './components/JobDetailPanel';
 import JobList from './components/JobList';
 import JobMatchCard from './components/JobMatchCard';
@@ -33,6 +34,8 @@ import {
   type TrackStatus,
 } from './lib/jobDisplay';
 import type { BoardJob, JobDetail } from './types/jobs';
+import { internAlertsSupabase } from './lib/supabase';
+import { buildResumeProfile, scoreJob, type ResumeProfile } from './lib/resumeMatch';
 
 interface InternJobsAlertsPageProps {
   onBack: () => void;
@@ -278,6 +281,9 @@ export default function InternJobsAlertsPage({
   const [totalRoles, setTotalRoles] = useState(0);
   const [visibleCount, setVisibleCount] = useState(200);
   const [tab, setTab] = useState<DashboardTab>('for-you');
+  const [resumeProfile, setResumeProfile] = useState<ResumeProfile | null>(null);
+  const [resumeReady, setResumeReady] = useState(false);
+  const [passed, setPassed] = useState<Set<string>>(() => new Set());
   const [interests, setInterests] = useState<string[]>(() => {
     const stored = loadInterests();
     return stored ?? interestsForMajor(major);
@@ -458,11 +464,17 @@ export default function InternJobsAlertsPage({
     const preferred = new Set(preferredCategories.slice(0, 3));
     const pool = jobs.filter((job) => {
       const status = tracked[jobKey(job)]?.status;
-      return status !== 'applied' && status !== 'interviewing' && status !== 'offer';
+      return (
+        !passed.has(job.id) &&
+        status !== 'applied' &&
+        status !== 'interviewing' &&
+        status !== 'offer'
+      );
     });
     const score = (job: BoardJob) => {
       const areas = categoriesFor(job);
       return (
+        (scoreJob(job, resumeProfile) ?? 0) +
         (areas.some((area) => interestCategories.has(area)) ? 4 : 0) +
         (areas.some((area) => preferred.has(area)) ? 2 : 0) +
         (isNewJob(job) ? 1 : 0)
@@ -486,9 +498,9 @@ export default function InternJobsAlertsPage({
       picked.push(job);
       seenCategories.add(primary);
       seenCompanies.add(job.company);
-      if (picked.length === 3) break;
+      if (picked.length === 4) break;
     }
-    if (picked.length < 3) {
+    if (picked.length < 4) {
       const usedCategories = new Set(
         picked.map((job) => categoriesFor(job)[0] || 'Other'),
       );
@@ -498,18 +510,18 @@ export default function InternJobsAlertsPage({
         if (usedCategories.has(primary)) continue;
         picked.push(job);
         usedCategories.add(primary);
-        if (picked.length === 3) break;
+        if (picked.length === 4) break;
       }
     }
-    if (picked.length < 3) {
+    if (picked.length < 4) {
       for (const job of sorted) {
         if (picked.some((entry) => entry.id === job.id)) continue;
         picked.push(job);
-        if (picked.length === 3) break;
+        if (picked.length === 4) break;
       }
     }
     return picked;
-  }, [jobs, tracked, preferredCategories, interestCategories]);
+  }, [jobs, tracked, preferredCategories, interestCategories, passed, resumeProfile]);
 
   const topMatchIds = useMemo(() => new Set(topMatches.map((job) => job.id)), [topMatches]);
 
@@ -583,6 +595,32 @@ export default function InternJobsAlertsPage({
     loadFeed(() => mounted);
     return () => {
       mounted = false;
+    };
+  }, []);
+
+  // The match percentages come from the saved master resume. RLS returns only
+  // this user's row; no resume text leaves the browser for scoring.
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const { data: auth } = await internAlertsSupabase.auth.getUser();
+        if (!auth?.user) return;
+        const { data } = await internAlertsSupabase
+          .from('resumes')
+          .select('content')
+          .eq('user_id', auth.user.id)
+          .eq('is_master', true)
+          .maybeSingle();
+        if (!alive || !data?.content) return;
+        setResumeProfile(buildResumeProfile(data.content));
+        setResumeReady(true);
+      } catch {
+        // A missing resume just leaves the match rings empty.
+      }
+    })();
+    return () => {
+      alive = false;
     };
   }, []);
 
@@ -738,33 +776,23 @@ export default function InternJobsAlertsPage({
       className="flex h-full min-h-0 min-w-0 w-full flex-col bg-bg-main text-text-primary transition-colors duration-300"
     >
       <header className="border-b border-border-color">
-        <div className={`${wrap} pt-5 pb-0`}>
-          <button
-            type="button"
-            onClick={onBack}
-            className="mb-4 inline-flex items-center gap-1.5 rounded-sm text-sm text-text-secondary transition-colors hover:text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-          >
-            <ArrowLeft size={15} aria-hidden="true" />
-            Back to chat
-          </button>
-
-          <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
-            <div className="min-w-0">
-              <p className="kicker">San José State · Services</p>
-              <h2
-                id="ia-heading"
-                className="mt-1 font-display text-[34px] font-semibold leading-none tracking-tight"
-              >
-                Job Board
-              </h2>
-              <p className="mt-2 max-w-xl text-[14px] leading-relaxed text-text-secondary">
+        <div className={`${wrap} pt-5`}>
+          <ServiceHeader
+            onBack={onBack}
+            kicker="San José State · Services"
+            title="Job Board"
+            titleId="ia-heading"
+            description={
+              <>
                 <span className="sm:hidden">Early-career roles from employer job boards.</span>
                 <span className="hidden sm:inline">
                   Internships, co-ops and new-grad roles from employer job boards. Find the ones
                   worth your time, then save or track them here.
                 </span>
-              </p>
-              <p className="mt-3 text-[14px] text-text-secondary">
+              </>
+            }
+            meta={
+              <>
                 <span className="font-medium text-text-primary">{roleCountLabel} roles</span>
                 {newCount > 0 && (
                   <>
@@ -773,66 +801,42 @@ export default function InternJobsAlertsPage({
                   </>
                 )}
                 {updated && <> · checked {updated}</>}
-              </p>
-              {isStale && (
-                <p className="mt-1.5 flex items-center gap-1.5 text-[12px] text-text-secondary">
-                  <span className="inline-block h-1.5 w-1.5 rounded-full bg-sjsu-gold" aria-hidden="true" />
-                  This feed hasn&apos;t been checked in a few days. Run a check to refresh it.
-                </p>
-              )}
-              {checkNote && (
-                <p className="mt-1.5 text-[12px] text-text-secondary" aria-live="polite">
-                  {checkNote}
-                </p>
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={checkForNewRoles}
-              disabled={checking}
-              className="inline-flex items-center gap-1.5 rounded-full border border-border-color bg-bg-surface px-3.5 py-1.5 text-[13px] font-medium text-text-primary transition-colors hover:border-text-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
-            >
-              <RefreshCw size={13} aria-hidden="true" className={checking ? 'animate-spin' : ''} />
-              {checking ? 'Checking…' : 'Check for new roles'}
-            </button>
-          </div>
-
-          <div
-            role="tablist"
-            aria-label="Job Board views"
-            className="mt-5 flex gap-6 overflow-x-auto"
-          >
-            {tabs.map((item) => {
-              const active = tab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => setTab(item.id)}
-                  className={`-mb-px shrink-0 border-b-2 pb-3 text-[13px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-                    active
-                      ? 'border-primary text-text-primary'
-                      : 'border-transparent text-text-secondary hover:text-text-primary'
-                  }`}
-                >
-                  {item.label}
-                  {item.count !== undefined && (
-                    <span className="ml-1.5 text-[11px] font-normal text-text-secondary">
-                      {item.count}
-                    </span>
-                  )}
-                  {item.id === 'for-you' && newCount > 0 && (
-                    <span
-                      className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-sjsu-gold align-middle"
-                      aria-label={`${newCount} new roles`}
-                    />
-                  )}
-                </button>
-              );
-            })}
-          </div>
+                {' · '}
+                <span>Rishith&apos;s Job Board</span>
+                {isStale && (
+                  <span className="mt-1 flex items-center gap-1.5 text-[12px]">
+                    <span className="inline-block h-1.5 w-1.5 rounded-full bg-sjsu-gold" aria-hidden="true" />
+                    This feed hasn&apos;t been checked in a few days. Run a check to refresh it.
+                  </span>
+                )}
+                {checkNote && (
+                  <span className="mt-1 block text-[12px]" aria-live="polite">
+                    {checkNote}
+                  </span>
+                )}
+              </>
+            }
+            actions={
+              <button
+                type="button"
+                onClick={checkForNewRoles}
+                disabled={checking}
+                className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border-color bg-bg-surface px-3 text-[12px] font-medium text-text-primary transition-colors hover:border-text-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
+              >
+                <RefreshCw size={13} aria-hidden="true" className={checking ? 'animate-spin' : ''} />
+                {checking ? 'Checking…' : 'Check for new roles'}
+              </button>
+            }
+            tabs={tabs.map((item) => ({
+              id: item.id,
+              label: item.label,
+              count: item.count,
+              dot: item.id === 'for-you' && newCount > 0,
+              active: tab === item.id,
+              onClick: () => setTab(item.id),
+            }))}
+            tabLabel="Job Board views"
+          />
         </div>
       </header>
 
@@ -960,7 +964,7 @@ export default function InternJobsAlertsPage({
                       id="top-matches"
                       className="mt-1 font-display text-[24px] font-semibold leading-tight tracking-tight text-text-primary"
                     >
-                      Roles worth a look
+                      Top job matches
                     </h3>
                   </div>
                   <button
@@ -973,15 +977,22 @@ export default function InternJobsAlertsPage({
                 </div>
 
                 {topMatches.length > 0 ? (
-                  <div className="mt-4 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+                  <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                     {topMatches.map((job) => (
                       <JobMatchCard
                         key={job.id}
                         job={job}
                         tracked={tracked[jobKey(job)] ?? null}
-                        why={whyThisRole(job)}
+                        match={scoreJob(job, resumeProfile)}
                         onOpen={() => openJob(job)}
-                        onToggleSaved={() => toggleSaved(job)}
+                        onPass={() =>
+                          setPassed((current) => {
+                            const next = new Set(current);
+                            next.add(job.id);
+                            return next;
+                          })
+                        }
+                        onApply={() => window.open(job.apply_url, '_blank', 'noopener,noreferrer')}
                       />
                     ))}
                   </div>
@@ -1003,6 +1014,13 @@ export default function InternJobsAlertsPage({
                   </div>
                 )}
               </section>
+
+              <ApplicationsTable
+                entries={trackedEntries}
+                resumeReady={resumeReady}
+                onOpen={openJob}
+                onOpenTracker={() => setTab('applications')}
+              />
 
               <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
                 <div className="space-y-8">

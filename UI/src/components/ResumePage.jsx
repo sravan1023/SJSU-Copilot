@@ -1,123 +1,175 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
-  ChevronDown,
-  ChevronUp,
   Download,
+  FileCode,
   FileText,
   Loader2,
-  Plus,
+  RefreshCw,
   Save,
-  Sparkles,
-  Trash2,
   Upload,
   X,
 } from 'lucide-react';
+import { authedJsonHeaders } from '../services/authToken';
 import { extractLines } from '../degreeProgress/parse/extractText';
 import { fetchJobDetail } from '../internAlerts/lib/api';
 import { loadTracked, plainText } from '../internAlerts/lib/jobDisplay';
 import {
+  createLine,
   createSection,
   emptyResume,
+  formatAwardEntry,
+  formatEducationEntry,
+  formatExperienceEntry,
+  formatProjectEntry,
   isResumeEmpty,
-  newSectionId,
+  normalizeResumeContent,
+  parseAwardLine,
+  parseEducationLine,
+  parseExperienceLine,
+  parseProjectLine,
   parseResumeText,
   resumeToHtml,
+  resumeToLatexPayload,
   resumeToText,
 } from '../resume/resumeContent';
+import { checkResume } from '../resume/resumeCheck';
+import { parseLatexResume } from '../resume/parseLatexResume';
+import { compileTypstPdf } from '../typst/compilePdf';
+import { toTypstData } from '../typst/resumeData';
+import ResumeCheckPanel from './ResumeCheckPanel';
+import {
+  AwardsEditor,
+  EducationEditor,
+  ExperienceEditor,
+  ExtraEditor,
+  InterestsEditor,
+  MobileSectionBar,
+  ProfileEditor,
+  ProjectsEditor,
+  PublicationsEditor,
+  SectionRail,
+  SkillsEditor,
+  SummaryEditor,
+} from './resume/ResumeForms';
+import { STANDARD_SECTIONS } from './resume/sections';
 import { supabase } from '../supabaseClient';
 
-const INPUT =
-  'h-9 w-full rounded-md border border-border-color bg-bg-main px-3 text-[13px] text-text-primary placeholder:text-text-secondary transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary';
+const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8000';
+
 const TEXTAREA =
   'w-full resize-y rounded-md border border-border-color bg-bg-main px-3 py-2 text-[13px] leading-relaxed text-text-primary placeholder:text-text-secondary transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary';
 
-function normalizeContent(value) {
-  const base = emptyResume();
-  if (!value || typeof value !== 'object') return base;
-  const contact = value.contact && typeof value.contact === 'object' ? value.contact : {};
-  const sections = Array.isArray(value.sections)
-    ? value.sections
-        .filter((section) => section && typeof section === 'object')
-        .map((section) => ({
-          id: typeof section.id === 'string' ? section.id : newSectionId(),
-          heading: typeof section.heading === 'string' ? section.heading : 'Section',
-          lines: Array.isArray(section.lines)
-            ? section.lines.map((line) => String(line || '')).filter(Boolean)
-            : [],
-        }))
-    : base.sections;
-  return {
-    version: 1,
-    contact: {
-      name: typeof contact.name === 'string' ? contact.name : '',
-      email: typeof contact.email === 'string' ? contact.email : '',
-      phone: typeof contact.phone === 'string' ? contact.phone : '',
-      location: typeof contact.location === 'string' ? contact.location : '',
-      links: Array.isArray(contact.links)
-        ? contact.links.map((link) => String(link || '')).filter(Boolean)
-        : [],
-    },
-    sections,
-  };
+// ── Block helpers ────────────────────────────────────────────────────────────
+// The stored document stays line-based (entry + bullets), so uploads, tailoring
+// and the LaTeX export keep working. These helpers split a section into Jake
+// blocks: one entry line plus its following detail lines.
+
+function splitBlocks(section) {
+  const blocks = [];
+  if (!section) return blocks;
+  for (const line of section.lines || []) {
+    if (line.kind === 'entry' || blocks.length === 0) {
+      blocks.push({ entryLine: line, details: [] });
+    } else {
+      blocks[blocks.length - 1].details.push(line);
+    }
+  }
+  return blocks;
 }
 
-function Field({ label, children, className = '' }) {
+function findSection(sections, pattern) {
+  return (sections || []).find((section) => pattern.test(section.heading));
+}
+
+const KNOWN_HEADINGS =
+  /^(summary|profile|objective|education|experience|work experience|professional experience|employment|projects?|project experience|publications?|papers?|skills|technical skills|technologies|leadership|volunteer|volunteership|community service|awards?|honors?|interests?)$/i;
+
+/** Render compiled PDF bytes as page images. This is the resume itself —
+ *  byte-identical to the downloaded PDF, not an approximation of it. */
+function PdfPreview({ bytes }) {
+  const containerRef = useRef(null);
+  const [failed, setFailed] = useState('');
+  const [pageCount, setPageCount] = useState(0);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    let cancelled = false;
+    setFailed('');
+    setPageCount(0);
+    if (container) container.innerHTML = '';
+    (async () => {
+      try {
+        const pdfjs = await import('pdfjs-dist');
+        const workerUrl = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
+        pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
+        const doc = await pdfjs.getDocument({ data: bytes.slice(0) }).promise;
+        if (cancelled) {
+          return;
+        }
+        setPageCount(doc.numPages);
+        for (let p = 1; p <= doc.numPages; p += 1) {
+          if (cancelled) break;
+          const page = await doc.getPage(p);
+          const viewport = page.getViewport({ scale: 1.75 });
+          const wrapper = document.createElement('div');
+          wrapper.className =
+            'mx-auto w-full max-w-[8.5in] overflow-hidden bg-white shadow-[0_1px_3px_rgba(16,24,40,0.08),0_18px_40px_-24px_rgba(16,24,40,0.28)]';
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.floor(viewport.width);
+          canvas.height = Math.floor(viewport.height);
+          canvas.style.width = '100%';
+          canvas.style.height = 'auto';
+          canvas.style.display = 'block';
+          canvas.setAttribute('aria-label', `Resume page ${p} of ${doc.numPages}`);
+          wrapper.appendChild(canvas);
+          container?.appendChild(wrapper);
+          await page.render({
+            canvasContext: canvas.getContext('2d'),
+            viewport,
+          }).promise;
+        }
+      } catch (renderError) {
+        if (!cancelled) setFailed(renderError?.message || 'Could not render the PDF preview.');
+      }
+    })();
+    return () => {
+      cancelled = true;
+      if (container) container.innerHTML = '';
+    };
+  }, [bytes]);
+
+  if (failed) {
+    return (
+      <div className="rounded-xl border border-border-color bg-bg-surface px-4 py-6 text-center">
+        <p className="text-[13px] font-medium text-text-primary">The preview could not be rendered.</p>
+        <p className="mx-auto mt-1 max-w-md text-[12px] text-text-secondary">{failed}</p>
+      </div>
+    );
+  }
   return (
-    <label className={`block ${className}`}>
-      <span className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.12em] text-text-secondary">
-        {label}
-      </span>
-      {children}
-    </label>
+    <div className="space-y-4" aria-label={pageCount ? `Compiled resume, ${pageCount} page(s)` : 'Compiled resume'}>
+      <div ref={containerRef} className="space-y-4" />
+      {pageCount === 0 && (
+        <div className="mx-auto w-full max-w-[8.5in] animate-pulse rounded-sm bg-bg-hover" style={{ height: '11in', maxHeight: '70vh' }} />
+      )}
+    </div>
   );
 }
 
-function ResumePreview({ content }) {
-  const contact = content.contact || {};
-  const contactBits = [contact.email, contact.phone, contact.location].filter(Boolean);
-  const sections = (content.sections || []).filter((section) =>
-    (section.lines || []).some(Boolean),
+/** Wide layout (xl): the form and the PDF sit side by side. */
+function useWideScreen() {
+  const [wide, setWide] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 1280px)').matches : false,
   );
-
-  return (
-    <article
-      className="mx-auto min-h-[11in] w-full max-w-[8.5in] rounded-sm bg-white p-8 text-[#111] shadow-lg sm:p-10"
-      style={{ fontFamily: 'Arial, Helvetica, sans-serif' }}
-      aria-label="Resume preview"
-    >
-      <h1 className="text-[26px] font-bold leading-tight tracking-tight">
-        {contact.name || 'Your name'}
-      </h1>
-      <p className="mt-1 text-[11px] leading-relaxed text-[#444]">
-        {contactBits.join('  ·  ') || 'Email · phone · location'}
-      </p>
-      {(contact.links || []).length > 0 && (
-        <p className="mt-0.5 break-all text-[11px] text-[#245b94]">
-          {contact.links.join('  ·  ')}
-        </p>
-      )}
-
-      {sections.length === 0 ? (
-        <p className="mt-8 text-[13px] text-[#777]">
-          Your resume preview will appear here as you add sections.
-        </p>
-      ) : (
-        sections.map((section) => (
-          <section key={section.id} className="mt-5">
-            <h2 className="border-b border-[#b8b8b8] pb-1 text-[11px] font-bold uppercase tracking-[0.12em]">
-              {section.heading}
-            </h2>
-            <ul className="mt-1.5 list-disc space-y-0.5 pl-4 text-[12px] leading-relaxed">
-              {(section.lines || []).filter(Boolean).map((line, index) => (
-                <li key={`${section.id}-${index}`}>{line}</li>
-              ))}
-            </ul>
-          </section>
-        ))
-      )}
-    </article>
-  );
+  useEffect(() => {
+    const query = window.matchMedia('(min-width: 1280px)');
+    const update = () => setWide(query.matches);
+    update();
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+  return wide;
 }
 
 export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
@@ -127,13 +179,29 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [dirty, setDirty] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pasteText, setPasteText] = useState('');
-  const [tailorKey, setTailorKey] = useState('');
   const [tailorBusy, setTailorBusy] = useState(false);
+  const [exporting, setExporting] = useState(null);
+  // Workspace mode: Write and Check on wide screens (the PDF always sits
+  // beside them), plus Preview on narrow screens. activeSection is a rail key
+  // ('profile', 'education', …) or a custom section id.
+  const [mode, setMode] = useState('write');
+  const [activeSection, setActiveSection] = useState('profile');
+  const [pdfBytes, setPdfBytes] = useState(null);
+  const [pdfLoading, setPdfLoading] = useState(false);
+  const [pdfError, setPdfError] = useState('');
+  const [pdfFresh, setPdfFresh] = useState(false);
+  const compileSeq = useRef(0);
+  const compiledHash = useRef('');
   const fileRef = useRef(null);
+  const latexFileRef = useRef(null);
+  // Latest content, for save results that arrive after newer edits.
+  const contentRef = useRef(content);
+  contentRef.current = content;
 
   const trackedRoles = useMemo(() => {
     const tracked = loadTracked();
@@ -148,8 +216,13 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
     return roles;
   }, []);
 
-  const selectedRole =
-    trackedRoles.find((job) => job.apply_url === tailorKey) || trackedRoles[0] || null;
+  const selectedRole = trackedRoles[0] || null;
+
+  const contact = content.contact || {};
+  const wide = useWideScreen();
+  const effectiveMode = wide && mode === 'preview' ? 'write' : mode;
+
+  const check = useMemo(() => checkResume(content), [content]);
 
   useEffect(() => {
     let active = true;
@@ -170,7 +243,11 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
         setContent(emptyResume());
       } else if (data) {
         setResumeRow(data);
-        setContent(normalizeContent(data.content));
+        const normalized = normalizeResumeContent(data.content);
+        setContent(normalized);
+        setMode('write');
+        setActiveSection('profile');
+        void compilePreview(normalized, { force: true });
       } else {
         setContent(emptyResume());
       }
@@ -179,6 +256,8 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
     return () => {
       active = false;
     };
+    // Compiles the just-loaded content; intentionally runs once per login.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
 
   useEffect(() => {
@@ -193,11 +272,43 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
 
   const markDirty = () => {
     setDirty(true);
+    setSaveFailed(false);
+    setPdfFresh(false);
     setStatus('');
     setError('');
   };
 
-  const setContact = (field, value) => {
+  // Compile the given content to PDF bytes for the preview. A newer compile
+  // supersedes an older one, identical payloads are skipped, and the last good
+  // PDF stays on screen while a new one builds.
+  const compilePreview = async (source, { force = false } = {}) => {
+    const snapshot = source || content;
+    if (!user?.id || isResumeEmpty(snapshot)) return;
+    const payload = resumeToLatexPayload(snapshot);
+    const hash = JSON.stringify(payload);
+    if (!force && hash === compiledHash.current && pdfBytes) return pdfBytes;
+    const seq = compileSeq.current + 1;
+    compileSeq.current = seq;
+    setPdfLoading(true);
+    setPdfError('');
+    try {
+      const buffer = await compileTypstPdf(toTypstData(payload));
+      if (seq !== compileSeq.current) return null;
+      compiledHash.current = hash;
+      setPdfBytes(buffer);
+      setPdfFresh(true);
+      return buffer;
+    } catch (compileError) {
+      if (seq !== compileSeq.current) return null;
+      setPdfError(compileError?.message || 'Could not compile the preview.');
+      setPdfFresh(false);
+      return null;
+    } finally {
+      if (seq === compileSeq.current) setPdfLoading(false);
+    }
+  };
+
+  const setContactField = (field, value) => {
     setContent((current) => ({
       ...current,
       contact: { ...current.contact, [field]: value },
@@ -205,51 +316,538 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
     markDirty();
   };
 
-  const setLinks = (value) => {
-    setContact(
-      'links',
-      value
-        .split(/[\n,]+/)
-        .map((link) => link.trim())
-        .filter(Boolean),
-    );
+  const setLinkFor = (pattern, value) => {
+    const clean = String(value || '').trim();
+    setContent((current) => {
+      const links = [...(current.contact?.links || [])];
+      const index = links.findIndex((link) => pattern.test(link));
+      const normalized =
+        clean && !/^(?:https?:\/\/|mailto:)/i.test(clean) ? `https://${clean}` : clean;
+      if (!normalized) {
+        if (index >= 0) links.splice(index, 1);
+      } else if (index >= 0) {
+        links[index] = normalized;
+      } else {
+        links.push(normalized);
+      }
+      return { ...current, contact: { ...current.contact, links } };
+    });
+    markDirty();
   };
 
-  const updateSection = (id, patch) => {
+  const updateLine = (sectionId, lineId, patch) => {
     setContent((current) => ({
       ...current,
       sections: current.sections.map((section) =>
-        section.id === id ? { ...section, ...patch } : section,
+        section.id === sectionId
+          ? {
+              ...section,
+              lines: section.lines.map((line) =>
+                line.id === lineId ? { ...line, ...patch } : line,
+              ),
+            }
+          : section,
       ),
     }));
     markDirty();
   };
 
-  const addSection = () => {
+  const mutateSectionLines = (pattern, heading, mutate) => {
+    setContent((current) => {
+      let sections = current.sections || [];
+      let section = sections.find((item) => pattern.test(item.heading));
+      if (!section) {
+        section = createSection(heading, []);
+        sections = [...sections, section];
+      }
+      const nextLines = mutate(section.lines || [], section);
+      sections = sections.map((item) =>
+        item.id === section.id ? { ...item, lines: nextLines } : item,
+      );
+      return { ...current, sections };
+    });
+    markDirty();
+  };
+
+  // Update one Jake field by rebuilding that block's entry line. `kind`
+  // selects the parser/serializer pair: education, experience, project, award.
+  const FIELD_PARTS = {
+    education: [parseEducationLine, formatEducationEntry],
+    experience: [parseExperienceLine, formatExperienceEntry],
+    project: [parseProjectLine, formatProjectEntry],
+    award: [parseAwardLine, formatAwardEntry],
+  };
+  const updateEntryField = (pattern, blockIndex, field, value, kind) => {
+    const [parse, format] = FIELD_PARTS[kind] || FIELD_PARTS.experience;
+    setContent((current) => {
+      const section = (current.sections || []).find((item) => pattern.test(item.heading));
+      if (!section) return current;
+      const blocks = splitBlocks(section);
+      const block = blocks[blockIndex];
+      if (!block) return current;
+      const parsed = parse(block.entryLine.text || '');
+      const text = format({ ...parsed, [field]: value });
+      return {
+        ...current,
+        sections: current.sections.map((item) =>
+          item.id === section.id
+            ? {
+                ...item,
+                lines: item.lines.map((line) =>
+                  line.id === block.entryLine.id ? { ...line, text, kind: 'entry' } : line,
+                ),
+              }
+            : item,
+        ),
+      };
+    });
+    markDirty();
+  };
+
+  const setEducationGpa = (pattern, blockIndex, gpa, baseDegree) => {
+    const suffix = gpa.trim() ? ` (GPA: ${gpa.trim()})` : '';
+    updateEntryField(pattern, blockIndex, 'degree', `${baseDegree}${suffix}`.trim(), 'education');
+  };
+
+  const setEntryRange = (pattern, blockIndex, start, end, kind = 'experience') => {
+    const dates = [start.trim(), end.trim()].filter(Boolean).join(' -- ');
+    updateEntryField(pattern, blockIndex, 'dates', dates, kind);
+  };
+
+  const setEducationRange = (pattern, blockIndex, start, end) => {
+    setEntryRange(pattern, blockIndex, start, end, 'education');
+  };
+
+  const setEducationDetail = (pattern, blockIndex, kind, value) => {
+    const label = kind === 'coursework' ? 'Relevant Coursework' : 'Involvement';
+    const clean = String(value || '').trim();
+    setContent((current) => {
+      const section = (current.sections || []).find((item) => pattern.test(item.heading));
+      if (!section) return current;
+      const block = splitBlocks(section)[blockIndex];
+      if (!block) return current;
+      const prefix = new RegExp(`^${label}:?\\s*`, 'i');
+      const existing = (block.details || []).find((line) => prefix.test(line.text));
+      if (existing) {
+        return {
+          ...current,
+          sections: current.sections.map((item) =>
+            item.id === section.id
+              ? {
+                  ...item,
+                  lines: item.lines
+                    .map((line) =>
+                      line.id === existing.id
+                        ? { ...line, text: clean ? `${label}: ${clean}` : '' }
+                        : line,
+                    )
+                    .filter((line) => line.text !== ''),
+                }
+              : item,
+          ),
+        };
+      }
+      if (!clean) return current;
+      const lastDetail = block.details[block.details.length - 1];
+      const at = lastDetail
+        ? section.lines.findIndex((line) => line.id === lastDetail.id)
+        : section.lines.findIndex((line) => line.id === block.entryLine.id);
+      const lines = [...section.lines];
+      lines.splice(at + 1, 0, createLine(`${label}: ${clean}`, 'bullet'));
+      return {
+        ...current,
+        sections: current.sections.map((item) =>
+          item.id === section.id ? { ...item, lines } : item,
+        ),
+      };
+    });
+    markDirty();
+  };
+
+  const addEntryBlock = (pattern, heading) => {
+    mutateSectionLines(pattern, heading, (lines) => [...lines, createLine('', 'entry')]);
+  };
+
+  const removeEntryBlock = (pattern, blockIndex) => {
+    if (!window.confirm('Remove this entry? Its bullets go with it.')) return;
+    setContent((current) => {
+      const section = (current.sections || []).find((item) => pattern.test(item.heading));
+      if (!section) return current;
+      const blocks = splitBlocks(section);
+      const block = blocks[blockIndex];
+      if (!block) return current;
+      const removeIds = new Set([block.entryLine.id, ...block.details.map((line) => line.id)]);
+      return {
+        ...current,
+        sections: current.sections.map((item) =>
+          item.id === section.id
+            ? { ...item, lines: item.lines.filter((line) => !removeIds.has(line.id)) }
+            : item,
+        ),
+      };
+    });
+    markDirty();
+  };
+
+  const moveEntryBlock = (pattern, blockIndex, direction) => {
+    setContent((current) => {
+      const section = (current.sections || []).find((item) => pattern.test(item.heading));
+      if (!section) return current;
+      const blocks = splitBlocks(section);
+      const target = blockIndex + direction;
+      if (target < 0 || target >= blocks.length) return current;
+      const reordered = [...blocks];
+      [reordered[blockIndex], reordered[target]] = [reordered[target], reordered[blockIndex]];
+      return {
+        ...current,
+        sections: current.sections.map((item) =>
+          item.id === section.id
+            ? { ...item, lines: reordered.flatMap((block) => [block.entryLine, ...block.details]) }
+            : item,
+        ),
+      };
+    });
+    markDirty();
+  };
+
+  const addDetailLine = (pattern, heading, blockIndex) => {
+    setContent((current) => {
+      let sections = current.sections || [];
+      let section = sections.find((item) => pattern.test(item.heading));
+      if (!section) {
+        section = createSection(heading, [createLine('', 'entry')]);
+        sections = [...sections, section];
+      }
+      const blocks = splitBlocks(section);
+      const block = blocks[blockIndex] || blocks[blocks.length - 1];
+      const fresh = createLine('', 'bullet');
+      let lines;
+      if (!block) {
+        lines = [...(section.lines || []), fresh];
+      } else {
+        lines = [];
+        for (const line of section.lines) {
+          lines.push(line);
+          const isLastOfBlock =
+            line.id === block.entryLine.id ||
+            line.id === block.details[block.details.length - 1]?.id;
+          const isEndOfBlock =
+            block.details.length === 0
+              ? line.id === block.entryLine.id
+              : line.id === block.details[block.details.length - 1]?.id;
+          if (isLastOfBlock && isEndOfBlock) lines.push(fresh);
+        }
+      }
+      return {
+        ...current,
+        sections: sections.map((item) =>
+          item.id === section.id ? { ...item, lines } : item,
+        ),
+      };
+    });
+    markDirty();
+  };
+
+  const removeDetailLine = (pattern, lineId) => {
+    setContent((current) => {
+      const section = (current.sections || []).find((item) => pattern.test(item.heading));
+      if (!section) return current;
+      return {
+        ...current,
+        sections: current.sections.map((item) =>
+          item.id === section.id
+            ? { ...item, lines: item.lines.filter((line) => line.id !== lineId) }
+            : item,
+        ),
+      };
+    });
+    markDirty();
+  };
+
+  const updateSummary = (value) => {
+    setContent((current) => {
+      let sections = current.sections || [];
+      let section = sections.find((item) => /^(summary|profile|objective)$/i.test(item.heading));
+      if (!section) {
+        section = createSection('Summary', []);
+        sections = [...sections, section];
+      }
+      const firstId = section.lines[0]?.id;
+      const line = firstId
+        ? { ...section.lines[0], text: value, kind: 'plain' }
+        : createLine(value, 'plain');
+      const lines = firstId ? section.lines.map((l, i) => (i === 0 ? line : l)).slice(0, 1) : [line];
+      return {
+        ...current,
+        sections: sections.map((item) =>
+          item.id === section.id ? { ...item, lines } : item,
+        ),
+      };
+    });
+    markDirty();
+  };
+
+  const updateInterests = (value) => {
+    setContent((current) => {
+      let sections = current.sections || [];
+      let section = sections.find((item) => /^interests?$/i.test(item.heading));
+      if (!section) {
+        section = createSection('Interests', []);
+        sections = [...sections, section];
+      }
+      const firstId = section.lines[0]?.id;
+      const line = firstId
+        ? { ...section.lines[0], text: value, kind: 'plain' }
+        : createLine(value, 'plain');
+      const lines = firstId ? section.lines.map((l, i) => (i === 0 ? line : l)).slice(0, 1) : [line];
+      return {
+        ...current,
+        sections: sections.map((item) =>
+          item.id === section.id ? { ...item, lines } : item,
+        ),
+      };
+    });
+    markDirty();
+  };
+
+  const addPublication = () => {
+    mutateSectionLines(/^(publications?|papers?)$/i, 'Publications', (lines) => [
+      ...lines,
+      createLine('', 'plain'),
+    ]);
+  };
+
+  const updatePublicationText = (lineId, text) => {
+    setContent((current) => {
+      const section = (current.sections || []).find((item) => /^(publications?|papers?)$/i.test(item.heading));
+      if (!section) return current;
+      return {
+        ...current,
+        sections: current.sections.map((item) =>
+          item.id === section.id
+            ? {
+                ...item,
+                lines: item.lines.map((line) => (line.id === lineId ? { ...line, text } : line)),
+              }
+            : item,
+        ),
+      };
+    });
+    markDirty();
+  };
+
+  const updatePublicationUrl = (lineId, value) => {
+    const clean = String(value || '').trim();
+    setContent((current) => {
+      const section = (current.sections || []).find((item) => /^(publications?|papers?)$/i.test(item.heading));
+      if (!section) return current;
+      const links = clean
+        ? [{ label: '', url: /^(?:https?:\/\/|mailto:)/i.test(clean) ? clean : `https://${clean}` }]
+        : [];
+      return {
+        ...current,
+        sections: current.sections.map((item) =>
+          item.id === section.id
+            ? {
+                ...item,
+                lines: item.lines.map((line) => (line.id === lineId ? { ...line, links } : line)),
+              }
+            : item,
+        ),
+      };
+    });
+    markDirty();
+  };
+
+  const removePublication = (lineId) => {
+    setContent((current) => {
+      const section = (current.sections || []).find((item) => /^(publications?|papers?)$/i.test(item.heading));
+      if (!section) return current;
+      return {
+        ...current,
+        sections: current.sections.map((item) =>
+          item.id === section.id
+            ? { ...item, lines: item.lines.filter((line) => line.id !== lineId) }
+            : item,
+        ),
+      };
+    });
+    markDirty();
+  };
+
+  const addSkillRow = () => {
+    mutateSectionLines(/^(skills|technical skills|technologies)$/i, 'Skills', (lines) => [
+      ...lines,
+      createLine('', 'plain'),
+    ]);
+  };
+
+  const updateSkillRow = (lineId, field, value) => {
+    setContent((current) => {
+      const section = (current.sections || []).find((item) =>
+        /^(skills|technical skills|technologies)$/i.test(item.heading),
+      );
+      if (!section) return current;
+      return {
+        ...current,
+        sections: current.sections.map((item) =>
+          item.id === section.id
+            ? {
+                ...item,
+                lines: item.lines.map((line) => {
+                  if (line.id !== lineId) return line;
+                  const colon = line.text.indexOf(':');
+                  const category = colon > 0 ? line.text.slice(0, colon).trim() : '';
+                  const items = colon > 0 ? line.text.slice(colon + 1).trim() : line.text;
+                  const nextCategory = field === 'category' ? value : category;
+                  const nextItems = field === 'items' ? value : items;
+                  const text =
+                    nextCategory && nextItems
+                      ? `${nextCategory}: ${nextItems}`
+                      : nextCategory || nextItems;
+                  return { ...line, text, kind: 'plain' };
+                }),
+              }
+            : item,
+        ),
+      };
+    });
+    markDirty();
+  };
+
+  const removeSkillRow = (lineId) => {
+    setContent((current) => {
+      const section = (current.sections || []).find((item) =>
+        /^(skills|technical skills|technologies)$/i.test(item.heading),
+      );
+      if (!section) return current;
+      return {
+        ...current,
+        sections: current.sections.map((item) =>
+          item.id === section.id
+            ? { ...item, lines: item.lines.filter((line) => line.id !== lineId) }
+            : item,
+        ),
+      };
+    });
+    markDirty();
+  };
+
+  const updateAwardField = (blockIndex, field, value) => {
+    updateEntryField(/^(awards?|honors?)$/i, blockIndex, field, value, parseAwardLine, formatAwardEntry);
+  };
+
+  const addAward = () => {
+    mutateSectionLines(/^(awards?|honors?)$/i, 'Awards', (lines) => [
+      ...lines,
+      createLine('', 'entry'),
+    ]);
+  };
+
+  const removeAward = (blockIndex) => {
+    removeEntryBlock(/^(awards?|honors?)$/i, blockIndex);
+  };
+
+  const setProjectLinks = (blockIndex, links) => {
+    setContent((current) => {
+      const section = (current.sections || []).find((item) =>
+        /^(projects?|project experience)$/i.test(item.heading),
+      );
+      if (!section) return current;
+      const blocks = splitBlocks(section);
+      const block = blocks[blockIndex];
+      if (!block) return current;
+      return {
+        ...current,
+        sections: current.sections.map((item) =>
+          item.id === section.id
+            ? {
+                ...item,
+                lines: item.lines.map((line) =>
+                  line.id === block.entryLine.id ? { ...line, links } : line,
+                ),
+              }
+            : item,
+        ),
+      };
+    });
+    markDirty();
+  };
+
+  const updateProjectLink = (blockIndex, linkIndex, field, value) => {
+    const section = sections.find((item) => /^(projects?|project experience)$/i.test(item.heading));
+    const block = splitBlocks(section)[blockIndex];
+    const links = [...(block?.entryLine.links || [])];
+    links[linkIndex] = { ...(links[linkIndex] || { label: '', url: '' }), [field]: value };
+    setProjectLinks(blockIndex, links.filter((link) => link.label || link.url));
+  };
+
+  const addProjectLink = (blockIndex) => {
+    const section = sections.find((item) => /^(projects?|project experience)$/i.test(item.heading));
+    const block = splitBlocks(section)[blockIndex];
+    setProjectLinks(blockIndex, [...(block?.entryLine.links || []), { label: '', url: '' }]);
+  };
+
+  const removeProjectLink = (blockIndex, linkIndex) => {
+    const section = sections.find((item) => /^(projects?|project experience)$/i.test(item.heading));
+    const block = splitBlocks(section)[blockIndex];
+    setProjectLinks(
+      blockIndex,
+      (block?.entryLine.links || []).filter((_, i) => i !== linkIndex),
+    );
+  };
+
+  const updateExtraHeading = (sectionId, heading) => {
     setContent((current) => ({
       ...current,
-      sections: [...current.sections, createSection('New section')],
+      sections: current.sections.map((section) =>
+        section.id === sectionId ? { ...section, heading } : section,
+      ),
     }));
     markDirty();
   };
 
-  const removeSection = (id) => {
+  const addExtraSection = () => {
+    const section = createSection('New section', [createLine('', 'bullet')]);
+    setContent((current) => ({
+      ...current,
+      sections: [...current.sections, section],
+    }));
+    setActiveSection(section.id);
+    markDirty();
+  };
+
+  const addExtraLine = (sectionId) => {
+    setContent((current) => ({
+      ...current,
+      sections: current.sections.map((section) =>
+        section.id === sectionId
+          ? { ...section, lines: [...section.lines, createLine('', 'bullet')] }
+          : section,
+      ),
+    }));
+    markDirty();
+  };
+
+  const removeExtraLine = (sectionId, lineId) => {
+    setContent((current) => ({
+      ...current,
+      sections: current.sections.map((section) =>
+        section.id === sectionId
+          ? { ...section, lines: section.lines.filter((line) => line.id !== lineId) }
+          : section,
+      ),
+    }));
+    markDirty();
+  };
+
+  const removeExtraSection = (sectionId) => {
     if (!window.confirm('Remove this section? You can add it back later.')) return;
     setContent((current) => ({
       ...current,
-      sections: current.sections.filter((section) => section.id !== id),
+      sections: current.sections.filter((section) => section.id !== sectionId),
     }));
-    markDirty();
-  };
-
-  const moveSection = (index, direction) => {
-    setContent((current) => {
-      const next = [...current.sections];
-      const target = index + direction;
-      if (target < 0 || target >= next.length) return current;
-      [next[index], next[target]] = [next[target], next[index]];
-      return { ...current, sections: next };
-    });
+    if (activeSection === sectionId) setActiveSection('profile');
     markDirty();
   };
 
@@ -259,10 +857,25 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
       setError('Add your name or some experience before saving.');
       return;
     }
+    const snapshot = content;
     setSaving(true);
+    setSaveFailed(false);
     setError('');
     const name = (content.contact?.name || 'My resume').slice(0, 120);
     const payload = { user_id: user.id, name, content, is_master: true };
+    // A save that finishes after newer edits must not mark those edits saved.
+    const settle = (row) => {
+      setResumeRow(row);
+      if (contentRef.current === snapshot) {
+        setDirty(false);
+        setSaveFailed(false);
+        setPdfFresh(false);
+        setStatus('Saved just now');
+        void compilePreview(snapshot);
+      } else {
+        setStatus('Unsaved changes');
+      }
+    };
     try {
       let result;
       if (resumeRow?.id) {
@@ -294,23 +907,66 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
               .select()
               .single();
             if (retry.error) throw retry.error;
-            setResumeRow(retry.data);
-            setDirty(false);
-            setStatus('Saved just now');
+            settle(retry.data);
             return;
           }
         }
         throw result.error;
       }
 
-      setResumeRow(result.data);
-      setDirty(false);
-      setStatus('Saved just now');
+      settle(result.data);
     } catch (saveError) {
+      setSaveFailed(true);
       setError(saveError?.message || 'Could not save your resume.');
       setStatus('Not saved');
     } finally {
       setSaving(false);
+    }
+  };
+
+  // Autosave: 900ms after typing stops. Manual Save stays as a fallback.
+  useEffect(() => {
+    if (!dirty || saving || saveFailed || loading || !user?.id || isResumeEmpty(content)) return undefined;
+    const timer = window.setTimeout(() => {
+      void save({ auto: true });
+    }, 900);
+    return () => window.clearTimeout(timer);
+    // save is recreated each render; the timer must restart only on edits.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [content, dirty, saving, saveFailed, loading, user?.id]);
+
+  // Debounced preview compile: 1.2s after edits settle. Save also compiles;
+  // identical payloads are skipped by compilePreview's hash check.
+  useEffect(() => {
+    if (!dirty || isResumeEmpty(content) || !user?.id) return undefined;
+    const timer = window.setTimeout(() => {
+      void compilePreview(content);
+    }, 1200);
+    return () => window.clearTimeout(timer);
+    // compilePreview is recreated each render; restart only on edits.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [content, dirty, user?.id]);
+
+  const chooseMode = (next) => {
+    setMode(next);
+    if (next !== 'write' && !pdfFresh && !isResumeEmpty(content)) {
+      void compilePreview(content);
+    }
+  };
+
+  const handleLatexFile = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    try {
+      const parsed = parseLatexResume(await file.text());
+      setContent(parsed);
+      setActiveSection('profile');
+      setDirty(true);
+      setPdfFresh(false);
+      setStatus('LaTeX imported. Review the fields, then save.');
+    } catch (importError) {
+      setError(`Could not read that LaTeX file: ${importError.message}`);
     }
   };
 
@@ -330,7 +986,8 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
       if (!text) throw new Error('No text found. The PDF may be a scan; paste the text instead.');
       setContent(parseResumeText(text));
       setDirty(true);
-      setStatus('Parsed. Review the sections, then save.');
+      setPdfFresh(false);
+      setStatus('Parsed. Review the fields, then save.');
     } catch (uploadError) {
       setError(uploadError?.message || 'Could not read that PDF. Paste the text instead.');
     } finally {
@@ -341,17 +998,96 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
   const applyPastedText = () => {
     const text = pasteText.trim();
     if (!text) return;
-    setContent(parseResumeText(text));
-    setPasteText('');
-    setPasteOpen(false);
-    setDirty(true);
-    setStatus('Parsed. Review the sections, then save.');
+    const isLatex = /\\(documentclass|begin\{document\}|resumeEntry|resumeSubheading|section\{)/.test(text);
+    try {
+      const parsed = isLatex ? parseLatexResume(text) : parseResumeText(text);
+      setContent(parsed);
+      setPasteText('');
+      setPasteOpen(false);
+      setActiveSection('profile');
+      setDirty(true);
+      setPdfFresh(false);
+      setStatus(isLatex ? 'LaTeX imported. Review the fields, then save.' : 'Parsed. Review the fields, then save.');
+    } catch (importError) {
+      setError(
+        `Could not read that ${isLatex ? 'LaTeX' : 'text'}: ${importError.message}. You can still paste plain text.`,
+      );
+    }
   };
 
   const startBlank = () => {
     setContent(emptyResume());
     setDirty(true);
+    setPdfFresh(false);
     setStatus('Blank resume ready.');
+  };
+
+  const downloadBlob = (blob, filename) => {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const exportResume = async (format) => {
+    if (!user?.id || exporting) return;
+    if (isResumeEmpty(content)) {
+      setError('Add something to your resume before exporting it.');
+      return;
+    }
+    if (format === 'pdf') {
+      const bytes = pdfFresh && pdfBytes ? pdfBytes : await compilePreview(content, { force: true });
+      if (bytes) {
+        downloadBlob(new Blob([bytes], { type: 'application/pdf' }), 'jakes-resume.pdf');
+        setStatus('Jake’s Resume PDF downloaded');
+      }
+      return;
+    }
+    setExporting(format);
+    setError('');
+    setStatus(format === 'pdf' ? 'Compiling Jake’s Resume PDF…' : 'Preparing LaTeX…');
+    try {
+      const payload = resumeToLatexPayload(content);
+      const response = await fetch(`${API_BASE}/api/resume/export`, {
+        method: 'POST',
+        headers: await authedJsonHeaders(),
+        body: JSON.stringify({ ...payload, format }),
+      });
+      if (!response.ok) {
+        let detail = '';
+        try {
+          const body = await response.json();
+          detail = body?.detail || '';
+        } catch {
+          // Keep the status-based fallback.
+        }
+        throw new Error(detail || `Export failed (${response.status})`);
+      }
+      const blob = await response.blob();
+      downloadBlob(blob, format === 'pdf' ? 'jakes-resume.pdf' : 'jakes-resume.tex');
+      if (format === 'pdf') {
+        try {
+          setPdfBytes(new Uint8Array(await blob.arrayBuffer()));
+          setPdfFresh(true);
+        } catch {
+          // Download succeeded; the preview cache is a nice-to-have.
+        }
+      }
+      setStatus(format === 'pdf' ? 'Jake’s Resume PDF downloaded' : 'LaTeX file downloaded');
+    } catch (exportError) {
+      setStatus('');
+      setError(
+        format === 'pdf'
+          ? `PDF compile failed: ${exportError.message}. Download the .tex instead and open it in Overleaf.`
+          : `Could not export the LaTeX file: ${exportError.message}`,
+      );
+    } finally {
+      setExporting(null);
+    }
   };
 
   const downloadPdf = () => {
@@ -387,10 +1123,238 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
     }
   };
 
-  const wrap = 'mx-auto w-full max-w-6xl px-5 md:px-10';
-  const statusLabel = saving
-    ? 'Saving…'
-    : status || (dirty ? 'Unsaved changes' : resumeRow ? 'Saved' : '');
+  const wrap = 'mx-auto w-full max-w-[96rem] px-5 md:px-10';
+
+  const sections = content.sections || [];
+  const summarySection = findSection(sections, /^(summary|profile|objective)$/i);
+  const summaryText = (summarySection?.lines || []).map((line) => line.text).join(' ');
+  const educationSection = findSection(sections, /^education$/i);
+  const educationBlocks = splitBlocks(educationSection);
+  const experienceSection = findSection(sections, /^(experience|work experience|professional experience|employment)$/i);
+  const experienceBlocks = splitBlocks(experienceSection);
+  const projectsSection = findSection(sections, /^(projects?|project experience)$/i);
+  const projectsBlocks = splitBlocks(projectsSection);
+  const publicationsSection = findSection(sections, /^(publications?|papers?)$/i);
+  const publicationsLines = publicationsSection?.lines || [];
+  const awardsSection = findSection(sections, /^(awards?|honors?)$/i);
+  const awardsBlocks = splitBlocks(awardsSection);
+  const skillsSection = findSection(sections, /^(skills|technical skills|technologies)$/i);
+  const leadershipSection = findSection(sections, /^leadership$/i);
+  const leadershipBlocks = splitBlocks(leadershipSection);
+  const volunteerSection = findSection(sections, /^(volunteer|volunteership|community service)$/i);
+  const volunteerBlocks = splitBlocks(volunteerSection);
+  const interestsSection = findSection(sections, /^interests?$/i);
+  const interestsText = (interestsSection?.lines || []).map((line) => line.text).join(' ');
+  const extraSections = sections.filter(
+    (section) => section.heading && !KNOWN_HEADINGS.test(section.heading),
+  );
+
+  const needsRepair =
+    /@|linkedin\.com|github\.com/i.test(summaryText) ||
+    educationBlocks.some((block) => {
+      const parsed = parseEducationLine(block.entryLine.text || '');
+      return parsed.institution && !parsed.degree;
+    }) ||
+    experienceBlocks.some((block) => {
+      const parsed = parseExperienceLine(block.entryLine.text || '');
+      return Boolean(parsed.company) && !parsed.role;
+    });
+
+  const linkedin = (contact.links || []).find((link) => /linkedin\.com/i.test(link)) || '';
+  const github = (contact.links || []).find((link) => /github\.com/i.test(link)) || '';
+  const portfolio =
+    (contact.links || []).find(
+      (link) => !/linkedin\.com/i.test(link) && !/github\.com/i.test(link),
+    ) || '';
+
+  // First non-LinkedIn/GitHub link slot is the portfolio/website link.
+  const setPortfolio = (value) => {
+    const clean = String(value || '').trim();
+    setContent((current) => {
+      const links = [...(current.contact?.links || [])];
+      const isPortfolio = (link) => !/linkedin\.com/i.test(link) && !/github\.com/i.test(link);
+      const index = links.findIndex(isPortfolio);
+      const normalized =
+        clean && !/^(?:https?:\/\/|mailto:)/i.test(clean) ? `https://${clean}` : clean;
+      if (!normalized) {
+        if (index >= 0) links.splice(index, 1);
+      } else if (index >= 0) {
+        links[index] = normalized;
+      } else {
+        links.push(normalized);
+      }
+      return { ...current, contact: { ...current.contact, links } };
+    });
+    markDirty();
+  };
+
+  const railItems = [
+    ...STANDARD_SECTIONS.map((item) => {
+      let count = 0;
+      if (item.key === 'summary') count = (summarySection?.lines || []).filter((line) => line.text).length;
+      if (item.key === 'education') count = educationBlocks.length;
+      if (item.key === 'experience') count = experienceBlocks.length;
+      if (item.key === 'projects') count = projectsBlocks.length;
+      if (item.key === 'publications') count = publicationsLines.length;
+      if (item.key === 'skills') count = (skillsSection?.lines || []).filter((line) => line.text).length;
+      if (item.key === 'leadership') count = leadershipBlocks.length;
+      if (item.key === 'volunteer') count = volunteerBlocks.length;
+      if (item.key === 'awards') count = awardsBlocks.length;
+      if (item.key === 'interests') count = interestsText ? 1 : 0;
+      return { ...item, count };
+    }),
+    ...extraSections.map((section) => ({
+      key: section.id,
+      label: section.heading || 'Section',
+      icon: FileText,
+      count: (section.lines || []).filter((line) => line.text).length,
+    })),
+  ];
+  const activeKey = railItems.some((item) => item.key === activeSection)
+    ? activeSection
+    : 'profile';
+  const activeExtra = extraSections.find((section) => section.id === activeKey) || null;
+
+  const actions = {
+    setContactField,
+    setLinkFor,
+    setPortfolio,
+    parseEducationLine,
+    parseExperienceLine,
+    parseProjectLine,
+    parseAwardLine,
+    updateEntryField,
+    addEntryBlock,
+    removeEntryBlock,
+    setEducationGpa,
+    setEducationRange,
+    setEducationDetail,
+    setEntryRange,
+    moveEntryBlock,
+    updateLine,
+    addDetailLine,
+    removeDetailLine,
+    updateSummary,
+    addSkillRow,
+    updateSkillRow,
+    removeSkillRow,
+    updateAwardField,
+    addAward,
+    removeAward,
+    updateExtraHeading,
+    removeExtraSection,
+    addExtraLine,
+    removeExtraLine,
+    updateProjectLink,
+    addProjectLink,
+    removeProjectLink,
+    addPublication,
+    updatePublicationText,
+    updatePublicationUrl,
+    removePublication,
+    updateInterests,
+  };
+
+  const tailorLabel = trackedRoles.length
+    ? `Tailor for ${trackedRoles[0].company}`
+    : 'Tailor with Copilot';
+  const onTailorClick = trackedRoles.length ? tailor : onOpenJobBoard;
+
+  const renderEditor = () => {
+    if (activeKey === 'profile') {
+      return (
+        <ProfileEditor
+          contact={content.contact || {}}
+          linkedin={linkedin}
+          github={github}
+          portfolio={portfolio}
+          summary={summaryText}
+          onSummaryChange={updateSummary}
+          actions={actions}
+        />
+      );
+    }
+    if (activeKey === 'summary') {
+      return <SummaryEditor value={summaryText} onChange={updateSummary} />;
+    }
+    if (activeKey === 'education') {
+      return (
+        <EducationEditor
+          blocks={educationBlocks}
+          sectionId={educationSection?.id}
+          actions={actions}
+        />
+      );
+    }
+    if (activeKey === 'experience') {
+      return (
+        <ExperienceEditor
+          blocks={experienceBlocks}
+          sectionId={experienceSection?.id}
+          actions={actions}
+        />
+      );
+    }
+    if (activeKey === 'projects') {
+      return (
+        <ProjectsEditor
+          blocks={projectsBlocks}
+          sectionId={projectsSection?.id}
+          actions={actions}
+        />
+      );
+    }
+    if (activeKey === 'publications') {
+      return <PublicationsEditor lines={publicationsLines} actions={actions} />;
+    }
+    if (activeKey === 'skills') {
+      return <SkillsEditor lines={skillsSection?.lines || []} actions={actions} />;
+    }
+    if (activeKey === 'leadership') {
+      return (
+        <ExperienceEditor
+          blocks={leadershipBlocks}
+          sectionId={leadershipSection?.id}
+          actions={actions}
+          pattern={/^leadership$/i}
+          kicker="Leadership"
+          title="Leadership and activities"
+          description="Organizations you led or joined, with the role and what you actually did."
+          addLabel="Add leadership role"
+          companyLabel="Organization"
+          companyPlaceholder="Longhorn Developers"
+          rolePlaceholder="President"
+        />
+      );
+    }
+    if (activeKey === 'volunteer') {
+      return (
+        <ExperienceEditor
+          blocks={volunteerBlocks}
+          sectionId={volunteerSection?.id}
+          actions={actions}
+          pattern={/^(volunteer|volunteership|community service)$/i}
+          kicker="Volunteer"
+          title="Volunteer work"
+          description="Community work, mentoring, service. Organization first, then the role."
+          addLabel="Add volunteer role"
+          companyLabel="Organization"
+          companyPlaceholder="Code2040"
+          rolePlaceholder="Mentor"
+        />
+      );
+    }
+    if (activeKey === 'awards') {
+      return <AwardsEditor blocks={awardsBlocks} actions={actions} />;
+    }
+    if (activeKey === 'interests') {
+      return <InterestsEditor value={interestsText} onChange={updateInterests} />;
+    }
+    if (activeExtra) {
+      return <ExtraEditor section={activeExtra} actions={actions} />;
+    }
+    return null;
+  };
 
   return (
     <section
@@ -398,355 +1362,351 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
       className="flex h-full min-h-0 min-w-0 w-full flex-col bg-bg-main text-text-primary transition-colors duration-300"
     >
       <header className="border-b border-border-color">
-        <div className={`${wrap} pt-5 pb-5`}>
+        <div className={`${wrap} flex flex-wrap items-center gap-x-4 gap-y-3 py-3`}>
           <button
             type="button"
             onClick={onBack}
-            className="mb-4 inline-flex items-center gap-1.5 rounded-sm text-sm text-text-secondary transition-colors hover:text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            aria-label="Back to chat"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
-            <ArrowLeft size={15} aria-hidden="true" />
-            Back to chat
+            <ArrowLeft size={16} aria-hidden="true" />
           </button>
-
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div className="min-w-0">
-              <p className="kicker">Career</p>
+          <span aria-hidden="true" className="hidden h-8 w-px shrink-0 bg-border-color sm:block" />
+          <div className="mr-auto min-w-0">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
               <h2
                 id="resume-heading"
-                className="mt-1 font-display text-[34px] font-semibold leading-none tracking-tight"
+                className="truncate font-display text-[17px] font-semibold leading-tight tracking-tight"
               >
-                Resume
+                {content.contact?.name?.trim() || 'Untitled resume'}
               </h2>
-              <p className="mt-2 max-w-2xl text-[14px] leading-relaxed text-text-secondary">
-                One master resume, built to be read by people and applicant tracking systems.
-                Tailor it to a role when you are ready.
-              </p>
-              {statusLabel && (
-                <p
-                  className={`mt-2 text-[12px] ${dirty ? 'text-sjsu-gold' : 'text-text-secondary'}`}
-                  aria-live="polite"
-                >
-                  {statusLabel}
-                </p>
-              )}
+              <span
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+                  saving || pdfLoading
+                    ? 'border-border-color text-text-secondary'
+                    : dirty
+                      ? 'border-sjsu-gold/50 text-sjsu-gold'
+                      : resumeRow
+                        ? 'border-success/40 text-success'
+                        : 'border-border-color text-text-secondary'
+                }`}
+                aria-live="polite"
+              >
+                <span
+                  aria-hidden="true"
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    saving || pdfLoading
+                      ? 'animate-pulse bg-text-secondary'
+                      : dirty
+                        ? 'bg-sjsu-gold'
+                        : resumeRow
+                          ? 'bg-success'
+                          : 'bg-text-secondary'
+                  }`}
+                />
+                {saving ? 'Saving…' : pdfLoading ? 'Compiling…' : status || (dirty ? 'Unsaved changes' : resumeRow ? 'Saved' : 'New')}
+              </span>
             </div>
+            <p className="mt-0.5 truncate text-[12px] text-text-secondary">
+              Jake&apos;s Resume · Typst · ATS-safe
+            </p>
+          </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <div
+              role="group"
+              aria-label="Resume view"
+              className="inline-flex h-9 items-center rounded-md border border-border-color bg-bg-surface p-1"
+            >
               <button
                 type="button"
-                onClick={downloadPdf}
-                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border-color bg-bg-surface px-3 text-[12px] font-medium text-text-primary transition-colors hover:border-text-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                onClick={() => chooseMode('write')}
+                aria-pressed={effectiveMode === 'write'}
+                className={`inline-flex h-7 items-center rounded px-3 text-[12px] font-medium transition-colors ${
+                  effectiveMode === 'write'
+                    ? 'bg-brand text-on-brand'
+                    : 'text-text-secondary hover:text-text-primary'
+                }`}
               >
-                <Download size={14} aria-hidden="true" />
-                Download PDF
+                Write
               </button>
               <button
                 type="button"
-                onClick={save}
-                disabled={saving || !dirty || isResumeEmpty(content)}
-                className="inline-flex h-9 items-center gap-1.5 rounded-md bg-brand px-3.5 text-[12px] font-medium text-on-brand transition-colors hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                onClick={() => chooseMode('preview')}
+                aria-pressed={mode === 'preview'}
+                className={`inline-flex h-7 items-center rounded px-3 text-[12px] font-medium transition-colors xl:hidden ${
+                  mode === 'preview'
+                    ? 'bg-brand text-on-brand'
+                    : 'text-text-secondary hover:text-text-primary'
+                }`}
               >
-                {saving ? (
-                  <Loader2 size={14} className="animate-spin" aria-hidden="true" />
-                ) : (
-                  <Save size={14} aria-hidden="true" />
+                Preview
+              </button>
+              <button
+                type="button"
+                onClick={() => chooseMode('check')}
+                aria-pressed={effectiveMode === 'check'}
+                className={`inline-flex h-7 items-center gap-1 rounded px-3 text-[12px] font-medium transition-colors ${
+                  effectiveMode === 'check'
+                    ? 'bg-brand text-on-brand'
+                    : 'text-text-secondary hover:text-text-primary'
+                }`}
+              >
+                Check
+                {check.score !== null && (
+                  <span
+                    className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[10px] font-bold ${
+                      effectiveMode === 'check'
+                        ? 'bg-white/25 text-on-brand'
+                        : 'bg-bg-hover text-text-secondary'
+                    }`}
+                  >
+                    {check.score}
+                  </span>
                 )}
-                {saving ? 'Saving…' : 'Save resume'}
               </button>
             </div>
+            <button
+              type="button"
+              onClick={() => exportResume('pdf')}
+              disabled={Boolean(exporting) || isResumeEmpty(content)}
+              className="inline-flex h-9 items-center gap-1.5 rounded-md bg-brand px-3.5 text-[12px] font-medium text-on-brand transition-colors hover:bg-brand-hover disabled:opacity-50"
+            >
+              {exporting === 'pdf' ? (
+                <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+              ) : (
+                <Download size={14} aria-hidden="true" />
+              )}
+              Download PDF
+            </button>
+            <button
+              type="button"
+              onClick={() => exportResume('tex')}
+              disabled={Boolean(exporting) || isResumeEmpty(content)}
+              aria-label="Download LaTeX source"
+              title="Download .tex"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-border-color bg-bg-surface text-text-primary transition-colors hover:border-text-secondary disabled:opacity-50"
+            >
+              {exporting === 'tex' ? (
+                <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+              ) : (
+                <FileCode size={14} aria-hidden="true" />
+              )}
+            </button>
           </div>
         </div>
       </header>
 
       <div className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
-        <div className={`${wrap} py-8`}>
+        <div className={`${wrap} py-5`}>
           {error && (
             <div
               role="alert"
-              className="mb-6 border-l-2 border-danger bg-danger-soft px-4 py-3 text-sm text-danger"
+              className="mb-4 border-l-2 border-danger bg-danger-soft px-4 py-3 text-sm text-danger"
             >
               {error}
             </div>
           )}
 
           {loading ? (
-            <div className="animate-pulse space-y-4" aria-label="Loading resume">
-              <div className="h-32 rounded-2xl bg-bg-hover" />
-              <div className="grid gap-6 lg:grid-cols-2">
-                <div className="h-96 rounded-2xl bg-bg-hover" />
-                <div className="h-96 rounded-2xl bg-bg-hover" />
-              </div>
+            <div className="grid animate-pulse gap-4 xl:grid-cols-[12rem_minmax(0,34rem)_minmax(30rem,1fr)]">
+              <div className="hidden h-96 rounded-2xl bg-bg-hover xl:block" />
+              <div className="h-[70vh] rounded-2xl bg-bg-hover" />
+              <div className="hidden h-[70vh] rounded-2xl bg-bg-hover xl:block" />
             </div>
           ) : (
-            <>
-              {!resumeRow && isResumeEmpty(content) && (
-                <section className="mb-6 rounded-2xl border border-border-color bg-bg-surface p-5 sm:p-6">
-                  <p className="kicker">Start here</p>
-                  <h3 className="mt-1 font-display text-[22px] font-semibold tracking-tight">
-                    Bring your current resume
-                  </h3>
-                  <p className="mt-1 max-w-2xl text-[13px] leading-relaxed text-text-secondary">
-                    Upload a PDF or paste the text. The browser extracts it locally, then you
-                    review the sections before anything is saved.
-                  </p>
-                  <div className="mt-4 flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={() => fileRef.current?.click()}
-                      disabled={uploading}
-                      className="inline-flex h-9 items-center gap-1.5 rounded-md bg-brand px-3.5 text-[12px] font-medium text-on-brand transition-colors hover:bg-brand-hover disabled:opacity-50"
-                    >
-                      {uploading ? (
-                        <Loader2 size={14} className="animate-spin" aria-hidden="true" />
-                      ) : (
-                        <Upload size={14} aria-hidden="true" />
-                      )}
-                      {uploading ? 'Reading PDF…' : 'Upload PDF'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPasteOpen(true)}
-                      className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border-color bg-bg-surface px-3.5 text-[12px] font-medium text-text-primary transition-colors hover:border-text-secondary"
-                    >
-                      <FileText size={14} aria-hidden="true" />
-                      Paste text
-                    </button>
-                    <button
-                      type="button"
-                      onClick={startBlank}
-                      className="inline-flex h-9 items-center gap-1.5 rounded-md px-3 text-[12px] font-medium text-text-secondary transition-colors hover:text-text-primary"
-                    >
-                      Start blank
-                    </button>
-                  </div>
-                </section>
-              )}
+            <div className="grid gap-4 xl:grid-cols-[12rem_minmax(0,34rem)_minmax(30rem,1fr)]">
+              <SectionRail
+                items={railItems}
+                active={activeKey}
+                onSelect={setActiveSection}
+                onAdd={addExtraSection}
+                onUpload={() => fileRef.current?.click()}
+                onImportLatex={() => latexFileRef.current?.click()}
+                onPaste={() => setPasteOpen(true)}
+                onBlank={startBlank}
+                onTailor={onTailorClick}
+                tailorLabel={tailorLabel}
+                uploading={uploading}
+                tailorBusy={tailorBusy}
+              />
 
-              <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,0.95fr)]">
-                <div className="min-w-0 space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-[12px] text-text-secondary">
-                      PDF text never leaves this browser. Only the edited sections are saved.
+              <main className={`@container min-w-0 ${effectiveMode === 'preview' ? 'hidden xl:block' : ''}`}>
+                <MobileSectionBar
+                  items={railItems}
+                  active={activeKey}
+                  onSelect={setActiveSection}
+                  onAdd={addExtraSection}
+                />
+                {needsRepair && effectiveMode !== 'check' && (
+                  <div className="mb-3 rounded-xl border border-sjsu-gold/50 bg-sjsu-gold/10 px-3 py-2.5">
+                    <p className="text-[12px] font-medium text-text-primary">
+                      This resume was imported before the parser fix.
                     </p>
-                    <div className="flex flex-wrap gap-2">
+                    <p className="mt-0.5 text-[11px] leading-relaxed text-text-secondary">
+                      Contact details sit inside Summary, and some degrees or roles are missing.
+                      Re-import your LaTeX source to rebuild every field.
+                    </p>
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => fileRef.current?.click()}
-                        disabled={uploading}
-                        className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border-color bg-bg-surface px-2.5 text-[11px] font-medium text-text-primary hover:border-text-secondary disabled:opacity-50"
+                        onClick={() => latexFileRef.current?.click()}
+                        className="inline-flex h-7 items-center rounded-md bg-brand px-2.5 text-[11px] font-medium text-on-brand hover:bg-brand-hover"
                       >
-                        {uploading ? (
-                          <Loader2 size={12} className="animate-spin" aria-hidden="true" />
-                        ) : (
-                          <Upload size={12} aria-hidden="true" />
-                        )}
-                        Upload
+                        Upload .tex
                       </button>
                       <button
                         type="button"
                         onClick={() => setPasteOpen(true)}
-                        className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border-color bg-bg-surface px-2.5 text-[11px] font-medium text-text-primary hover:border-text-secondary"
+                        className="inline-flex h-7 items-center rounded-md border border-border-color bg-bg-surface px-2.5 text-[11px] font-medium text-text-primary hover:border-text-secondary"
                       >
-                        <FileText size={12} aria-hidden="true" />
-                        Paste
+                        Paste .tex
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {effectiveMode === 'check' ? (
+                  <>
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-[12px] font-medium text-text-secondary">
+                        ATS check
+                        <span className="font-normal">
+                          {check.score === null
+                            ? ' · add content to get scored'
+                            : ` · ${check.mustFix} must-fix, ${check.tips} tips`}
+                        </span>
+                      </p>
+                      <p className="text-[11px] text-text-secondary">
+                        Updates as you edit · nothing leaves your browser
+                      </p>
+                    </div>
+                    <ResumeCheckPanel report={check} onFix={() => chooseMode('write')} />
+                  </>
+                ) : (
+                  renderEditor()
+                )}
+              </main>
+
+              <aside
+                className={`${effectiveMode === 'preview' ? 'block' : 'hidden'} xl:block xl:sticky xl:top-4 xl:self-start`}
+                aria-label="Compiled resume preview"
+              >
+                <div className="rounded-2xl border border-border-color bg-bg-surface p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-1 pb-2">
+                    <p className="text-[11px] font-medium text-text-secondary">
+                      Compiled PDF
+                      <span className="font-normal">
+                        {pdfLoading
+                          ? ' · compiling…'
+                          : dirty
+                            ? ' · updating'
+                            : ' · up to date'}
+                      </span>
+                    </p>
+                    <div className="flex items-center gap-1">
+                      {!isResumeEmpty(content) && (
+                        <button
+                          type="button"
+                          onClick={() => compilePreview(content, { force: true })}
+                          disabled={pdfLoading}
+                          aria-label="Recompile preview"
+                          title="Recompile"
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary disabled:opacity-50"
+                        >
+                          <RefreshCw size={12} aria-hidden="true" className={pdfLoading ? 'animate-spin' : undefined} />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => exportResume('pdf')}
+                        disabled={Boolean(exporting) || isResumeEmpty(content)}
+                        aria-label="Download PDF"
+                        title="Download PDF"
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary disabled:opacity-50"
+                      >
+                        <Download size={12} aria-hidden="true" />
                       </button>
                     </div>
                   </div>
 
-                  <section className="rounded-2xl border border-border-color bg-bg-surface p-5">
-                    <p className="kicker">Contact</p>
-                    <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                      <Field label="Full name">
-                        <input
-                          value={content.contact.name}
-                          onChange={(event) => setContact('name', event.target.value)}
-                          className={INPUT}
-                          placeholder="Rishi Saginala"
-                        />
-                      </Field>
-                      <Field label="Email">
-                        <input
-                          type="email"
-                          value={content.contact.email}
-                          onChange={(event) => setContact('email', event.target.value)}
-                          className={INPUT}
-                          placeholder="you@sjsu.edu"
-                        />
-                      </Field>
-                      <Field label="Phone">
-                        <input
-                          value={content.contact.phone}
-                          onChange={(event) => setContact('phone', event.target.value)}
-                          className={INPUT}
-                          placeholder="(408) 555-0100"
-                        />
-                      </Field>
-                      <Field label="Location">
-                        <input
-                          value={content.contact.location}
-                          onChange={(event) => setContact('location', event.target.value)}
-                          className={INPUT}
-                          placeholder="San Jose, CA"
-                        />
-                      </Field>
-                      <Field label="Links" className="sm:col-span-2">
-                        <textarea
-                          value={(content.contact.links || []).join('\n')}
-                          onChange={(event) => setLinks(event.target.value)}
-                          rows={2}
-                          className={TEXTAREA}
-                          placeholder="linkedin.com/in/you&#10;github.com/you"
-                        />
-                      </Field>
+                  {isResumeEmpty(content) ? (
+                    <div className="rounded-xl border border-dashed border-border-color bg-bg-main px-5 py-12 text-center">
+                      <p className="font-display text-[17px] font-semibold text-text-primary">No resume yet</p>
+                      <p className="mx-auto mt-1 max-w-xs text-[12px] leading-relaxed text-text-secondary">
+                        Upload a PDF, paste your resume text, or start from the Profile section.
+                      </p>
+                      <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => fileRef.current?.click()}
+                          className="inline-flex h-8 items-center gap-1.5 rounded-md bg-brand px-3 text-[11px] font-medium text-on-brand hover:bg-brand-hover"
+                        >
+                          <Upload size={12} aria-hidden="true" /> Upload
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPasteOpen(true)}
+                          className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border-color px-3 text-[11px] font-medium text-text-primary hover:border-text-secondary"
+                        >
+                          <FileText size={12} aria-hidden="true" /> Paste
+                        </button>
+                      </div>
                     </div>
-                  </section>
+                  ) : pdfLoading && !pdfBytes ? (
+                    <div
+                      className="w-full animate-pulse rounded-sm bg-bg-hover"
+                      style={{ height: '11in', maxHeight: '70vh' }}
+                      aria-label="Compiling resume preview"
+                    />
+                  ) : pdfBytes ? (
+                    <>
+                      {pdfError && (
+                        <p className="mb-2 rounded-md border border-danger/30 bg-danger-soft px-2.5 py-1.5 text-[11px] text-danger">
+                          {pdfError}
+                        </p>
+                      )}
+                      <PdfPreview bytes={pdfBytes} />
+                    </>
+                  ) : (
+                    <div className="rounded-xl border border-border-color bg-bg-main px-5 py-10 text-center">
+                      <p className="font-display text-[16px] font-semibold text-text-primary">Preview unavailable</p>
+                      <p className="mx-auto mt-1 max-w-xs text-[12px] leading-relaxed text-text-secondary">
+                        {pdfError || 'The PDF could not be compiled. You can still download the .tex source.'}
+                      </p>
+                      <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => compilePreview(content, { force: true })}
+                          disabled={pdfLoading}
+                          className="inline-flex h-8 items-center gap-1.5 rounded-md bg-brand px-3 text-[11px] font-medium text-on-brand hover:bg-brand-hover disabled:opacity-50"
+                        >
+                          {pdfLoading && <Loader2 size={12} className="animate-spin" aria-hidden="true" />}
+                          {pdfLoading ? 'Compiling…' : 'Retry'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => exportResume('tex')}
+                          className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border-color px-3 text-[11px] font-medium text-text-primary hover:border-text-secondary"
+                        >
+                          <FileCode size={12} aria-hidden="true" /> Download .tex
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
-                  <div className="space-y-3">
-                    {content.sections.map((section, index) => (
-                      <section
-                        key={section.id}
-                        className="rounded-2xl border border-border-color bg-bg-surface p-4"
-                      >
-                        <div className="flex items-center gap-2">
-                          <input
-                            value={section.heading}
-                            onChange={(event) =>
-                              updateSection(section.id, { heading: event.target.value })
-                            }
-                            aria-label="Section heading"
-                            className="min-w-0 flex-1 bg-transparent font-display text-[17px] font-semibold text-text-primary focus:outline-none"
-                          />
-                          <div className="flex shrink-0 items-center gap-0.5">
-                            <button
-                              type="button"
-                              onClick={() => moveSection(index, -1)}
-                              disabled={index === 0}
-                              aria-label="Move section up"
-                              className="rounded p-1 text-text-secondary hover:bg-bg-hover hover:text-text-primary disabled:opacity-30"
-                            >
-                              <ChevronUp size={15} aria-hidden="true" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => moveSection(index, 1)}
-                              disabled={index === content.sections.length - 1}
-                              aria-label="Move section down"
-                              className="rounded p-1 text-text-secondary hover:bg-bg-hover hover:text-text-primary disabled:opacity-30"
-                            >
-                              <ChevronDown size={15} aria-hidden="true" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => removeSection(section.id)}
-                              aria-label="Remove section"
-                              className="rounded p-1 text-text-secondary hover:bg-danger-soft hover:text-danger"
-                            >
-                              <Trash2 size={14} aria-hidden="true" />
-                            </button>
-                          </div>
-                        </div>
-                        <textarea
-                          value={(section.lines || []).join('\n')}
-                          onChange={(event) =>
-                            updateSection(section.id, {
-                              lines: event.target.value.split('\n'),
-                            })
-                          }
-                          rows={Math.max(3, Math.min(12, (section.lines || []).length + 2))}
-                          className={`${TEXTAREA} mt-2`}
-                          placeholder="One line per bullet. Keep each bullet specific and truthful."
-                        />
-                      </section>
-                    ))}
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-border-color px-1 pt-2">
+                    <button
+                      type="button"
+                      onClick={downloadPdf}
+                      className="text-[10px] font-medium text-text-secondary hover:text-text-primary"
+                    >
+                      Print copy
+                    </button>
+                    <p className="text-[10px] text-text-secondary">Jake&apos;s Resume (MIT)</p>
                   </div>
-
-                  <button
-                    type="button"
-                    onClick={addSection}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-md border border-dashed border-border-color px-3.5 text-[12px] font-medium text-text-secondary transition-colors hover:border-text-secondary hover:text-text-primary"
-                  >
-                    <Plus size={14} aria-hidden="true" />
-                    Add section
-                  </button>
                 </div>
-
-                <div className="min-w-0 space-y-4 xl:sticky xl:top-6 xl:self-start">
-                  <ResumePreview content={content} />
-
-                  <section className="rounded-2xl border border-primary/20 bg-primary-soft/40 p-5">
-                    <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-text-secondary">
-                      <Sparkles size={12} aria-hidden="true" />
-                      Tailor with Copilot
-                    </p>
-                    <h3 className="mt-1 font-display text-[19px] font-semibold tracking-tight">
-                      Make this resume fit a role
-                    </h3>
-                    {trackedRoles.length === 0 ? (
-                      <>
-                        <p className="mt-1 text-[12px] leading-relaxed text-text-secondary">
-                          Save a role on the Job Board and it will appear here for tailoring.
-                        </p>
-                        <button
-                          type="button"
-                          onClick={onOpenJobBoard}
-                          className="mt-3 text-[13px] font-medium text-primary hover:underline"
-                        >
-                          Open Job Board →
-                        </button>
-                      </>
-                    ) : (
-                      <>
-                        <p className="mt-1 text-[12px] leading-relaxed text-text-secondary">
-                          Copilot suggests bullet rewrites, keywords and a cover-letter opening
-                          from the role description. It never edits or sends your resume.
-                        </p>
-                        <label className="mt-3 block">
-                          <span className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.12em] text-text-secondary">
-                            Role
-                          </span>
-                          <select
-                            value={tailorKey || trackedRoles[0]?.apply_url || ''}
-                            onChange={(event) => setTailorKey(event.target.value)}
-                            className="h-9 w-full rounded-md border border-border-color bg-bg-main px-2.5 text-[12px] text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                          >
-                            {trackedRoles.map((job) => (
-                              <option key={job.apply_url} value={job.apply_url}>
-                                {job.company} — {job.title}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                        <button
-                          type="button"
-                          onClick={tailor}
-                          disabled={tailorBusy || isResumeEmpty(content) || dirty}
-                          title={dirty ? 'Save your resume changes before tailoring.' : undefined}
-                          className="mt-3 inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-md bg-brand px-3 text-[12px] font-medium text-on-brand transition-colors hover:bg-brand-hover disabled:opacity-45"
-                        >
-                          {tailorBusy ? (
-                            <Loader2 size={14} className="animate-spin" aria-hidden="true" />
-                          ) : (
-                            <Sparkles size={14} aria-hidden="true" />
-                          )}
-                          {tailorBusy ? 'Loading role…' : 'Tailor this resume'}
-                        </button>
-                        {dirty && (
-                          <p className="mt-2 text-[10px] text-text-secondary">
-                            Save your changes before tailoring so the suggestions use the latest
-                            version.
-                          </p>
-                        )}
-                      </>
-                    )}
-                  </section>
-
-                  <p className="text-[10px] leading-relaxed text-text-secondary">
-                    Your resume is stored in your account. The uploaded PDF is parsed in this
-                    browser and is not retained. Copilot reads the text only when you ask it to.
-                  </p>
-                </div>
-              </div>
-            </>
+              </aside>
+            </div>
           )}
         </div>
       </div>
@@ -757,6 +1717,13 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
         accept="application/pdf,.pdf"
         className="hidden"
         onChange={handleFile}
+      />
+      <input
+        ref={latexFileRef}
+        type="file"
+        accept=".tex,text/x-tex,text/plain"
+        className="hidden"
+        onChange={handleLatexFile}
       />
 
       {pasteOpen && (
@@ -779,7 +1746,7 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
                   Paste your resume
                 </h3>
                 <p className="mt-1 text-[12px] leading-relaxed text-text-secondary">
-                  Plain text works best. We will split it into editable sections.
+                  Paste plain text, or the LaTeX source of a Jake's-style resume. We rebuild the entries, dates and links.
                 </p>
               </div>
               <button

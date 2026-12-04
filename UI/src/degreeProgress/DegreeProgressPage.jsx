@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import ServiceHeader from '../components/ServiceHeader';
 import {
-  ArrowLeft, ArrowUpRight, Check, CheckCircle2, ChevronDown, ChevronRight, Circle, Copy, Diamond, Search, Trash2, X,
+  ArrowUpRight, Check, CheckCircle2, ChevronDown, ChevronRight, Circle, Copy, Diamond, Search, Trash2, X,
 } from 'lucide-react';
 import {
   emptyReport,
@@ -1099,27 +1100,21 @@ export default function DegreeProgressPage({ onBack, user, profile, onOpenSettin
   const countedUnits = ev ? ev.doneUnits + ev.takingUnits : 0;
   const plannedUnits = ev && projected ? Math.max(0, projected.doneUnits + projected.takingUnits - countedUnits) : 0;
   const sourcePage = program?.sources.find((s) => s.kind === 'page');
-  const wrap = 'mx-auto w-full max-w-6xl px-5 md:px-10';
+  const wrap = 'mx-auto w-full max-w-5xl px-5 md:px-10';
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-bg-main text-text-primary transition-colors duration-300">
       {/* Header */}
       <header className="border-b border-border-color">
         <div className={`${wrap} pt-5 pb-6`}>
-          <button
-            type="button"
-            onClick={handleBack}
-            className="mb-4 inline-flex items-center gap-1.5 text-sm text-text-secondary transition-colors hover:text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-sm"
-          >
-            <ArrowLeft size={15} aria-hidden="true" />
-            Back to chat
-          </button>
-          <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-            <div className="min-w-0">
-              <p className="kicker">San José State · Services</p>
-              <h1 className="mt-1 font-display text-[40px] font-semibold leading-none tracking-tight">Degree Progress</h1>
-              {program && (
-                <p className="mt-3 text-[15px] text-text-secondary">
+          <ServiceHeader
+            onBack={handleBack}
+            kicker="San José State · Services"
+            title="Degree Progress"
+            actions={<SaveStatus state={saveState} onRetry={() => queueRef.current?.retry()} />}
+            meta={
+              program && (
+                <>
                   <span className="font-medium text-text-primary">{program.name}</span>
                   <span aria-hidden="true"> · </span>
                   {program.total_units} units
@@ -1131,11 +1126,10 @@ export default function DegreeProgressPage({ onBack, user, profile, onOpenSettin
                       </button>
                     </>
                   )}
-                </p>
-              )}
-            </div>
-            <SaveStatus state={saveState} onRetry={() => queueRef.current?.retry()} />
-          </div>
+                </>
+              )
+            }
+          />
         </div>
       </header>
 

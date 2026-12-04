@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { ArrowLeft, ArrowUpRight, ChevronDown } from 'lucide-react';
+import { ArrowUpRight, ChevronDown } from 'lucide-react';
 import AsOfBadge from './AsOfBadge';
 import { ClassSearchTab, FinalExamTab } from './ClassTabs';
 import {
@@ -24,6 +24,7 @@ import {
   relativeDay,
   textLink,
 } from './shared';
+import ServiceHeader from '../components/ServiceHeader';
 
 const REGISTRAR_URL = 'https://www.sjsu.edu/registrar/';
 
@@ -450,49 +451,28 @@ export default function RegistrationInfoPage({ onBack, onOpenMap }: { onBack: ()
     setTab('exams');
   }, []);
 
-  const wrap = 'mx-auto w-full max-w-4xl px-5 md:px-10';
+  const wrap = 'mx-auto w-full max-w-5xl px-5 md:px-10';
 
   return (
     <section aria-labelledby="reg-heading" className="flex h-full min-h-0 min-w-0 w-full flex-col bg-bg-main text-text-primary transition-colors duration-300">
       <header className="border-b border-border-color">
         <div className={`${wrap} pt-5`}>
-          <button
-            type="button"
-            onClick={onBack}
-            className="mb-4 inline-flex items-center gap-1.5 text-sm text-text-secondary transition-colors hover:text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-sm"
-          >
-            <ArrowLeft size={15} aria-hidden="true" />
-            Back to chat
-          </button>
-          <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
-            <div>
-              <p className="kicker">San José State · Services</p>
-              <h2 id="reg-heading" className="mt-1 font-display text-[40px] font-semibold leading-none tracking-tight">
-                Registration
-              </h2>
-            </div>
-            <TermPicker options={options} value={shownTerm} onChange={setTerm} />
-          </div>
-          <div role="tablist" aria-label="Registration sections" className="mt-6 flex gap-7">
-            {TABS.map((t) => (
-              <button
-                key={t.id}
-                id={`reg-tab-${t.id}`}
-                role="tab"
-                type="button"
-                aria-selected={tab === t.id}
-                aria-controls={`reg-panel-${t.id}`}
-                onClick={() => setTab(t.id)}
-                className={`-mb-px border-b-2 pb-3 text-[15px] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-t-sm ${
-                  tab === t.id
-                    ? 'border-sjsu-gold font-semibold text-text-primary'
-                    : 'border-transparent text-text-secondary hover:text-text-primary'
-                }`}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
+          <ServiceHeader
+            onBack={onBack}
+            kicker="San José State · Services"
+            title="Registration"
+            titleId="reg-heading"
+            actions={<TermPicker options={options} value={shownTerm} onChange={setTerm} />}
+            tabs={TABS.map((t) => ({
+              id: t.id,
+              label: t.label,
+              active: tab === t.id,
+              onClick: () => setTab(t.id),
+              idAttr: `reg-tab-${t.id}`,
+              controls: `reg-panel-${t.id}`,
+            }))}
+            tabLabel="Registration sections"
+          />
         </div>
       </header>
 

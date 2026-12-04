@@ -3,6 +3,7 @@ import json
 import logging
 import re
 import uuid
+import weakref
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
@@ -266,6 +267,32 @@ async def _retrieve_with_keepalive(
             task.cancel()
 
 
+class _SlotStreamingResponse(StreamingResponse):
+    """StreamingResponse that releases its concurrency slot even if the body never starts.
+
+    An async generator that has not reached its first yield does not run its
+    `finally` block on close or GC, which would leak the slot if sending headers
+    fails (OSError -> ClientDisconnect) or the client disconnects beforehand.
+    """
+
+    def __init__(self, *args, on_close, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._on_close = on_close
+
+    async def __call__(self, scope, receive, send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            try:
+                aclose = getattr(self.body_iterator, "aclose", None)
+                if aclose is not None:
+                    await aclose()
+            except BaseException:
+                pass
+            finally:
+                self._on_close()
+
+
 @router.post("/chat")
 async def chat(
     req: ChatRequest,
@@ -288,6 +315,17 @@ async def chat(
     # precisely the window the cap exists to bound.
     if not ratelimit.acquire_slot(principal):
         raise ratelimit.concurrency_error()
+
+    released = False
+    finalizer: weakref.finalize | None = None
+
+    def release_once() -> None:
+        nonlocal released
+        if not released:
+            released = True
+            if finalizer is not None:
+                finalizer.detach()
+            ratelimit.release_slot(principal)
 
     async def event_stream():
         # Everything that used to happen before StreamingResponse was
@@ -459,18 +497,25 @@ async def chat(
         finally:
             # The stream is over here and only here; releasing at handler
             # return would under-count every streaming turn.
-            ratelimit.release_slot(principal)
+            release_once()
             observability.flush(trace, outcome=outcome, model=req.model)
 
-    return StreamingResponse(
-        event_stream(),
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "X-Accel-Buffering": "no",
-            "X-Request-Id": request_id,
-        },
-    )
+    try:
+        response = _SlotStreamingResponse(
+            event_stream(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "X-Accel-Buffering": "no",
+                "X-Request-Id": request_id,
+            },
+            on_close=release_once,
+        )
+        finalizer = weakref.finalize(response, release_once)
+        return response
+    except BaseException:
+        release_once()
+        raise
 
 
 @router.post("/auto-behavior")

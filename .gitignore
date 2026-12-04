@@ -76,3 +76,6 @@ backend/bench/results/
 
 # leftover temp dirs from test/review runs
 backend/.test-tmp-*/
+
+# local runtime faculty office-hours bookings
+backend/campus/faculty_bookings.json

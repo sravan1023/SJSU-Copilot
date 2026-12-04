@@ -1,4 +1,3 @@
-import { authedJsonHeaders } from '../../services/authToken';
 import { internAlertsSupabase } from './supabase';
 import type {
   BoardJob,
@@ -8,7 +7,6 @@ import type {
   JobsFeed,
 } from '../types/jobs';
 
-const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8000';
 const FRESH_DAYS = 14;
 const MAX_POSTING_AGE_DAYS = 730;
 const FEED_LIMIT = 2000;
@@ -38,11 +36,102 @@ function isRecentPosting(job: JobListing): boolean {
 }
 
 /**
+ * Rishith's live jobs board, published as static JSON from GitHub Pages. This
+ * is the primary feed; the Supabase table below remains a fallback if the
+ * board is unreachable.
+ */
+const BOARD_JOBS_URL = 'https://rishith-s.github.io/jobs-board/jobs.json';
+const BOARD_META_URL = 'https://rishith-s.github.io/jobs-board/meta.json';
+
+interface BoardJobJson {
+  company?: string;
+  title?: string;
+  location?: string | null;
+  url?: string;
+  entry_evidence?: string | null;
+  profile_fit?: string | null;
+  desc_label?: string | null;
+  desc_conf?: number | null;
+  first_seen?: string | null;
+}
+
+interface BoardMetaJson {
+  generated_at?: string;
+  listed?: number;
+  companies?: number;
+}
+
+const remoteJobs = new Map<string, BoardJob>();
+
+function boardJobType(title: string): string {
+  return /intern|co-op|coop/i.test(title) ? 'internship' : 'new_grad';
+}
+
+function boardRemote(location: string): string | null {
+  if (/remote/i.test(location)) return 'remote';
+  if (/hybrid/i.test(location)) return 'hybrid';
+  return null;
+}
+
+function toBoardJob(job: BoardJobJson, generatedAt: string): BoardJob | null {
+  const title = String(job.title || '').trim();
+  const company = String(job.company || '').trim();
+  const url = String(job.url || '').trim();
+  if (!title || !company || !url) return null;
+  const location = String(job.location || '').trim();
+  const tags = [job.profile_fit, job.entry_evidence, job.desc_label === 'ENTRY' ? 'Entry-level' : '']
+    .filter((value): value is string => Boolean(value))
+    .filter((value, index, all) => all.indexOf(value) === index);
+  return {
+    id: url,
+    title,
+    company,
+    location: location || null,
+    salary: null,
+    remote_status: boardRemote(location),
+    tags,
+    experience_level: job.desc_label === 'ENTRY' ? 'Entry' : null,
+    job_type: boardJobType(title),
+    posted_date: job.first_seen || null,
+    fetched_at: generatedAt,
+    apply_url: url,
+    source_name: "Rishith's Job Board",
+  };
+}
+
+async function fetchBoardFeed(): Promise<JobsFeed> {
+  const bust = `?v=${Date.now()}`;
+  const [jobsResponse, metaResponse] = await Promise.all([
+    fetch(`${BOARD_JOBS_URL}${bust}`, { cache: 'no-store' }),
+    fetch(`${BOARD_META_URL}${bust}`, { cache: 'no-store' }),
+  ]);
+  if (!jobsResponse.ok) throw new Error(`Board feed unavailable (${jobsResponse.status})`);
+  const rawJobs = (await jobsResponse.json()) as BoardJobJson[];
+  const meta = metaResponse.ok ? ((await metaResponse.json()) as BoardMetaJson) : {};
+  const generatedAt = meta.generated_at || new Date().toISOString();
+  const jobs = rawJobs
+    .map((job) => toBoardJob(job, generatedAt))
+    .filter((job): job is BoardJob => Boolean(job));
+  remoteJobs.clear();
+  for (const job of jobs) remoteJobs.set(job.id, job);
+  return {
+    jobs,
+    lastFetchedAt: generatedAt,
+    total: meta.listed || jobs.length,
+  };
+}
+
+/**
  * The feed is the current job_listings table, not a frozen snapshot. A row
  * stays in the feed only while the fetcher has seen it recently, so roles that
  * disappear from an employer's board age out instead of lingering forever.
  */
 export async function fetchInternJobs(): Promise<JobsFeed> {
+  try {
+    return await fetchBoardFeed();
+  } catch (boardError) {
+    console.warn('Falling back to the database feed:', boardError);
+  }
   const cutoff = new Date(Date.now() - FRESH_DAYS * 86_400_000).toISOString();
   const buildQuery = () =>
     internAlertsSupabase
@@ -54,8 +143,6 @@ export async function fetchInternJobs(): Promise<JobsFeed> {
       .order('fetched_at', { ascending: false })
       .order('id', { ascending: true });
 
-  // PostgREST caps a response at the project's max-rows setting, so page
-  // explicitly. The dashboard can hold 2k rows without descriptions.
   const rows: JobListing[] = [];
   let total = 0;
   for (let offset = 0; offset < FEED_LIMIT; offset += PAGE_SIZE) {
@@ -91,6 +178,17 @@ export async function fetchInternJobs(): Promise<JobsFeed> {
 /** Descriptions are fetched one at a time so the feed stays small. */
 export async function fetchJobDetail(id: string): Promise<JobDetail | null> {
   if (!id) return null;
+  if (remoteJobs.has(id)) {
+    return { ...remoteJobs.get(id)!, description: null };
+  }
+  if (remoteJobs.size === 0) {
+    try {
+      await fetchBoardFeed();
+      if (remoteJobs.has(id)) return { ...remoteJobs.get(id)!, description: null };
+    } catch {
+      // Fall through to the database feed.
+    }
+  }
   const { data, error } = await internAlertsSupabase
     .from('job_listings')
     .select(`${FEED_SELECT},description`)
@@ -112,22 +210,25 @@ export interface RefreshStart {
 }
 
 export async function requestInternJobsRefresh(): Promise<RefreshStart> {
-  const response = await fetch(`${API_BASE}/api/intern-jobs/refresh`, {
-    method: 'POST',
-    headers: await authedJsonHeaders(),
-  });
-  if (!response.ok) {
-    throw new Error(`Job refresh unavailable (${response.status})`);
-  }
-  return response.json() as Promise<RefreshStart>;
+  const feed = await fetchBoardFeed();
+  return {
+    started: false,
+    running: false,
+    finishedAt: feed.lastFetchedAt,
+  };
 }
 
 export async function fetchInternJobsStatus(): Promise<JobRefreshStatus> {
-  const response = await fetch(`${API_BASE}/api/intern-jobs/status`, {
-    headers: await authedJsonHeaders(),
-  });
+  const response = await fetch(`${BOARD_META_URL}?v=${Date.now()}`, { cache: 'no-store' });
   if (!response.ok) {
-    throw new Error(`Job refresh status unavailable (${response.status})`);
+    throw new Error(`Board status unavailable (${response.status})`);
   }
-  return response.json() as Promise<JobRefreshStatus>;
+  const meta = (await response.json()) as BoardMetaJson;
+  return {
+    running: false,
+    startedAt: meta.generated_at || null,
+    finishedAt: meta.generated_at || null,
+    error: null,
+    result: { fetched: meta.listed || 0, ranAt: meta.generated_at },
+  };
 }

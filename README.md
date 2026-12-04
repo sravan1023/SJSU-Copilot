@@ -12,9 +12,9 @@ A campus assistant for San José State University. Ask it a question about SJSU,
 
 **Degree Progress.** Mark the courses you've finished, are taking and plan to take, and see what's left for your program and what to take next.
 
-**Job Board.** A live dashboard for internship, co-op and new-grad roles, read from employer job boards. The For you view surfaces fresh matches, All roles has search and filters, and My applications tracks Saved → Applied → Interviewing → Offer in this browser. Open a role for its real description and employer link, then ask Copilot to draft a cover letter, resume bullets or interview prep from the posting. Copilot links out; it never applies for you.
+**Job Board.** A live dashboard for internship, co-op and new-grad roles, read from Rishith's jobs board. The For you view surfaces fresh matches, All roles has search and filters, and My applications tracks Saved → Applied → Interviewing → Offer in this browser. Open a role for its employer link, then ask Copilot to draft a cover letter, resume bullets or interview prep from the posting. Copilot links out; it never applies for you.
 
-**Resume.** One master resume with structured sections and a live, ATS-safe preview. Upload a PDF or paste text; the browser extracts it locally, and only the edited sections are saved to your account. Export to PDF, or tailor the resume to a saved role with Copilot. Copilot suggests changes; it never edits or sends the resume.
+**Resume.** One master resume edited in a three-pane workspace — section rail, section forms, and the compiled Jake's Resume PDF beside them. It autosaves as you type and recompiles the preview after a short pause; a **Check** tab scores it the way applicant software reads it. Upload a PDF or paste text; the browser extracts it locally, and only the edited sections are saved to your account. Export the compiled PDF or the `.tex` source, or tailor the resume to a saved role with Copilot. Copilot suggests changes; it never edits or sends the resume. The template is resumezip's Jake's Resume port (MIT), compiled to PDF in the browser with Typst. The `.tex` export remains available for Overleaf.
 
 **Projects.** Group related chats, like an internship search or a single class, and keep notes beside them. Each project's notes open in the same block editor, and the Ask panel answers from them in place.
 
