@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import ServiceHeader from '../components/ServiceHeader';
 import {
-  ArrowLeft,
   ArrowUpRight,
   Calendar,
   CalendarPlus,
@@ -709,90 +709,55 @@ export default function FacultyHoursPage({ onBack, onOpenMap, user }: FacultyHou
 
   return (
     <div className="flex-1 overflow-y-auto bg-bg-main text-text-primary">
-      <div className="mx-auto max-w-5xl px-4 py-6 sm:px-8 sm:py-10">
-        {/* Top bar */}
+      <div className="mx-auto max-w-5xl px-5 py-8 md:px-10">
         <div className="mb-8">
-          <button
-            type="button"
-            onClick={onBack}
-            className="mb-4 inline-flex items-center gap-1.5 text-xs font-medium text-text-secondary hover:text-text-primary"
-          >
-            <ArrowLeft size={14} />
-            Back to chat
-          </button>
-
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-            <div>
-              <p className="kicker">
-                {data?.term || 'Fall 2026'} · Faculty &amp; Advisory
-              </p>
-              <h1 className="font-display text-3xl font-bold tracking-tight text-text-primary mt-1">
-                Faculty Office Hours
-              </h1>
-              <p className="mt-1.5 max-w-2xl text-sm text-text-secondary">
-                Browse professor and ESSC advisor office hours, reserve a 20-minute slot, and add sessions to your calendar.
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {data?.sheet_url && (
-                <a
-                  href={data.sheet_url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 rounded-md border border-border-color bg-bg-surface px-3 py-1.5 text-xs font-medium text-text-secondary hover:bg-bg-hover hover:text-text-primary"
+          <ServiceHeader
+            onBack={onBack}
+            kicker={`${data?.term || 'Fall 2026'} · Faculty & Advisory`}
+            title="Faculty Office Hours"
+            description="Browse professor and ESSC advisor office hours, reserve a 20-minute slot, and add sessions to your calendar."
+            actions={
+              <>
+                {data?.sheet_url && (
+                  <a
+                    href={data.sheet_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border-color bg-bg-surface px-3 text-[12px] font-medium text-text-secondary transition-colors hover:border-text-secondary hover:text-text-primary"
+                  >
+                    Source sheet
+                    <ArrowUpRight size={13} />
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => loadDirectory(true)}
+                  disabled={refreshing}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border-color bg-bg-surface px-3 text-[12px] font-medium text-text-primary transition-colors hover:border-text-secondary disabled:opacity-60"
                 >
-                  Source sheet
-                  <ArrowUpRight size={13} />
-                </a>
-              )}
-              <button
-                type="button"
-                onClick={() => loadDirectory(true)}
-                disabled={refreshing}
-                className="inline-flex items-center gap-1.5 rounded-md border border-border-color bg-bg-surface px-3 py-1.5 text-xs font-medium text-text-primary hover:bg-bg-hover disabled:opacity-60"
-              >
-                <RefreshCw size={13} className={refreshing ? 'animate-spin' : ''} />
-                {refreshing ? 'Syncing...' : 'Sync sheet'}
-              </button>
-            </div>
-          </div>
-
-          {/* Tabs */}
-          <div className="mt-6 flex items-center gap-1 border-b border-border-color">
-            <button
-              type="button"
-              onClick={() => setTab('directory')}
-              className={`border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${
-                tab === 'directory'
-                  ? 'border-primary text-primary'
-                  : 'border-transparent text-text-secondary hover:text-text-primary'
-              }`}
-            >
-              Directory
-              {facultyList.length > 0 && (
-                <span className="ml-2 rounded-full bg-bg-hover px-2 py-0.5 text-[11px] font-mono text-text-secondary">
-                  {facultyList.length}
-                </span>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('bookings')}
-              className={`border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${
-                tab === 'bookings'
-                  ? 'border-primary text-primary'
-                  : 'border-transparent text-text-secondary hover:text-text-primary'
-              }`}
-            >
-              My Bookings
-              {activeBookingsCount > 0 && (
-                <span className="ml-2 rounded-full bg-primary-soft px-2 py-0.5 text-[11px] font-mono font-semibold text-primary">
-                  {activeBookingsCount}
-                </span>
-              )}
-            </button>
-          </div>
+                  <RefreshCw size={13} className={refreshing ? 'animate-spin' : ''} />
+                  {refreshing ? 'Syncing...' : 'Sync sheet'}
+                </button>
+              </>
+            }
+            tabs={[
+              {
+                id: 'directory',
+                label: 'Directory',
+                count: facultyList.length || undefined,
+                active: tab === 'directory',
+                onClick: () => setTab('directory'),
+              },
+              {
+                id: 'bookings',
+                label: 'My Bookings',
+                count: activeBookingsCount || undefined,
+                active: tab === 'bookings',
+                onClick: () => setTab('bookings'),
+              },
+            ]}
+            tabLabel="Faculty hours sections"
+          />
         </div>
 
         {error && (

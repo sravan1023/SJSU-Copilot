@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
-import { ArrowLeft, Check } from 'lucide-react';
+import { Check } from 'lucide-react';
+import ServiceHeader from './ServiceHeader';
 import { supabase } from '../supabaseClient';
 import MemoryManagement from './MemoryManagement';
 import BehaviorSettings from './BehaviorSettings';
@@ -205,36 +206,21 @@ export default function UserProfile({ onBack, user, audience, onProfileChange, b
   return (
     <div className="relative flex-1 flex flex-col bg-bg-main overflow-y-auto transition-colors duration-300">
       {/* Header */}
-      <header className="sticky top-0 z-10 border-b border-border-color bg-bg-main/90 px-8 pt-5 backdrop-blur-sm">
-        <button
-          onClick={onBack}
-          className="mb-3 inline-flex items-center gap-1.5 text-sm text-text-secondary transition-colors hover:text-text-primary"
-        >
-          <ArrowLeft size={15} aria-hidden="true" />
-          Back to chat
-        </button>
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <p className="kicker">Your account</p>
-            <h1 className="font-display text-[34px] font-semibold leading-tight text-text-primary">Settings</h1>
-          </div>
-          <div role="tablist" aria-label="Settings sections" className="flex gap-6">
-            {tabs.map((t) => (
-              <button
-                key={t.id}
-                role="tab"
-                aria-selected={activeTab === t.id}
-                onClick={() => setActiveTab(t.id)}
-                className={`-mb-px border-b-2 pb-3 text-sm font-medium transition-colors ${
-                  activeTab === t.id
-                    ? 'border-sjsu-gold text-text-primary'
-                    : 'border-transparent text-text-secondary hover:text-text-primary'
-                }`}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
+      <header className="sticky top-0 z-10 border-b border-border-color bg-bg-main/90 backdrop-blur-sm">
+        <div className="mx-auto w-full max-w-5xl px-5 pt-5 md:px-10">
+          <ServiceHeader
+            onBack={onBack}
+            kicker="Your account"
+            title="Settings"
+            tabs={tabs.map((t) => ({
+              id: t.id,
+              label: t.label,
+              active: activeTab === t.id,
+              onClick: () => setActiveTab(t.id),
+              idAttr: `settings-tab-${t.id}`,
+            }))}
+            tabLabel="Settings sections"
+          />
         </div>
       </header>
 

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import ServiceHeader from '../components/ServiceHeader';
 import {
-  ArrowLeft,
   ArrowUpRight,
   Bookmark,
   Clock,
@@ -315,49 +315,35 @@ export default function NearbyDiningPage({ onBack }: NearbyDiningPageProps) {
 
   return (
     <div className="flex-1 overflow-y-auto bg-bg-main text-text-primary">
-      <div className="mx-auto max-w-6xl px-4 py-6 sm:px-8 sm:py-9">
-        {/* Header */}
+      <div className="mx-auto max-w-5xl px-5 py-8 md:px-10">
         <div className="mb-6">
-          <button
-            type="button"
-            onClick={onBack}
-            className="mb-3 inline-flex items-center gap-1.5 text-xs font-medium text-text-secondary hover:text-text-primary"
-          >
-            <ArrowLeft size={14} />
-            Back to chat
-          </button>
-
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-            <div>
-              <p className="kicker">Within 10 miles of San José State</p>
-              <h1 className="font-display text-3xl font-bold tracking-tight text-text-primary mt-1">
-                Nearby Dining &amp; Restaurants
-              </h1>
-              <p className="mt-1.5 max-w-2xl text-sm text-text-secondary">
-                Explore dine-in restaurants, cafes, bakeries, and food spots around SJSU up to a 10-mile radius — open to students and guests.
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setShowMap((v) => !v)}
-                className="inline-flex items-center gap-1.5 rounded-md border border-border-color bg-bg-surface px-3 py-1.5 text-xs font-medium text-text-primary hover:bg-bg-hover"
-              >
-                <MapPin size={13} />
-                {showMap ? 'Hide map' : 'Show map'}
-              </button>
-              <button
-                type="button"
-                onClick={() => loadRestaurants({ offset: 0, append: false, refresh: true })}
-                disabled={refreshing}
-                className="inline-flex items-center gap-1.5 rounded-md border border-border-color bg-bg-surface px-3 py-1.5 text-xs font-medium text-text-primary hover:bg-bg-hover disabled:opacity-60"
-              >
-                <RefreshCw size={13} className={refreshing ? 'animate-spin' : ''} />
-                {refreshing ? 'Syncing...' : 'Sync live'}
-              </button>
-            </div>
-          </div>
+          <ServiceHeader
+            onBack={onBack}
+            kicker="Within 10 miles of San José State"
+            title="Nearby Dining & Restaurants"
+            description="Explore dine-in restaurants, cafes, bakeries, and food spots around SJSU up to a 10-mile radius — open to students and guests."
+            actions={
+              <>
+                <button
+                  type="button"
+                  onClick={() => setShowMap((v) => !v)}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border-color bg-bg-surface px-3 text-[12px] font-medium text-text-primary transition-colors hover:border-text-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                >
+                  <MapPin size={13} aria-hidden="true" />
+                  {showMap ? 'Hide map' : 'Show map'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => loadRestaurants({ offset: 0, append: false, refresh: true })}
+                  disabled={refreshing}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border-color bg-bg-surface px-3 text-[12px] font-medium text-text-primary transition-colors hover:border-text-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
+                >
+                  <RefreshCw size={13} aria-hidden="true" className={refreshing ? 'animate-spin' : ''} />
+                  {refreshing ? 'Syncing...' : 'Sync live'}
+                </button>
+              </>
+            }
+          />
         </div>
 
         {/* Search & Filters */}

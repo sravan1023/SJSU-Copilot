@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  ArrowLeft,
   Bookmark,
   CalendarCheck,
   ChevronDown,
@@ -10,6 +9,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
+import ServiceHeader from '../components/ServiceHeader';
 import ApplicationsBoard from './components/ApplicationsBoard';
 import ApplicationsTable from './components/ApplicationsTable';
 import JobDetailPanel, { type PrepMode } from './components/JobDetailPanel';
@@ -776,33 +776,23 @@ export default function InternJobsAlertsPage({
       className="flex h-full min-h-0 min-w-0 w-full flex-col bg-bg-main text-text-primary transition-colors duration-300"
     >
       <header className="border-b border-border-color">
-        <div className={`${wrap} pt-5 pb-0`}>
-          <button
-            type="button"
-            onClick={onBack}
-            className="mb-4 inline-flex items-center gap-1.5 rounded-sm text-sm text-text-secondary transition-colors hover:text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-          >
-            <ArrowLeft size={15} aria-hidden="true" />
-            Back to chat
-          </button>
-
-          <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
-            <div className="min-w-0">
-              <p className="kicker">San José State · Services</p>
-              <h2
-                id="ia-heading"
-                className="mt-1 font-display text-[34px] font-semibold leading-none tracking-tight"
-              >
-                Job Board
-              </h2>
-              <p className="mt-2 max-w-xl text-[14px] leading-relaxed text-text-secondary">
+        <div className={`${wrap} pt-5`}>
+          <ServiceHeader
+            onBack={onBack}
+            kicker="San José State · Services"
+            title="Job Board"
+            titleId="ia-heading"
+            description={
+              <>
                 <span className="sm:hidden">Early-career roles from employer job boards.</span>
                 <span className="hidden sm:inline">
                   Internships, co-ops and new-grad roles from employer job boards. Find the ones
                   worth your time, then save or track them here.
                 </span>
-              </p>
-              <p className="mt-3 text-[14px] text-text-secondary">
+              </>
+            }
+            meta={
+              <>
                 <span className="font-medium text-text-primary">{roleCountLabel} roles</span>
                 {newCount > 0 && (
                   <>
@@ -813,66 +803,40 @@ export default function InternJobsAlertsPage({
                 {updated && <> · checked {updated}</>}
                 {' · '}
                 <span>Rishith&apos;s Job Board</span>
-              </p>
-              {isStale && (
-                <p className="mt-1.5 flex items-center gap-1.5 text-[12px] text-text-secondary">
-                  <span className="inline-block h-1.5 w-1.5 rounded-full bg-sjsu-gold" aria-hidden="true" />
-                  This feed hasn&apos;t been checked in a few days. Run a check to refresh it.
-                </p>
-              )}
-              {checkNote && (
-                <p className="mt-1.5 text-[12px] text-text-secondary" aria-live="polite">
-                  {checkNote}
-                </p>
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={checkForNewRoles}
-              disabled={checking}
-              className="inline-flex items-center gap-1.5 rounded-full border border-border-color bg-bg-surface px-3.5 py-1.5 text-[13px] font-medium text-text-primary transition-colors hover:border-text-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
-            >
-              <RefreshCw size={13} aria-hidden="true" className={checking ? 'animate-spin' : ''} />
-              {checking ? 'Checking…' : 'Check for new roles'}
-            </button>
-          </div>
-
-          <div
-            role="tablist"
-            aria-label="Job Board views"
-            className="mt-5 flex gap-6 overflow-x-auto"
-          >
-            {tabs.map((item) => {
-              const active = tab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => setTab(item.id)}
-                  className={`-mb-px shrink-0 border-b-2 pb-3 text-[13px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-                    active
-                      ? 'border-primary text-text-primary'
-                      : 'border-transparent text-text-secondary hover:text-text-primary'
-                  }`}
-                >
-                  {item.label}
-                  {item.count !== undefined && (
-                    <span className="ml-1.5 text-[11px] font-normal text-text-secondary">
-                      {item.count}
-                    </span>
-                  )}
-                  {item.id === 'for-you' && newCount > 0 && (
-                    <span
-                      className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-sjsu-gold align-middle"
-                      aria-label={`${newCount} new roles`}
-                    />
-                  )}
-                </button>
-              );
-            })}
-          </div>
+                {isStale && (
+                  <span className="mt-1 flex items-center gap-1.5 text-[12px]">
+                    <span className="inline-block h-1.5 w-1.5 rounded-full bg-sjsu-gold" aria-hidden="true" />
+                    This feed hasn&apos;t been checked in a few days. Run a check to refresh it.
+                  </span>
+                )}
+                {checkNote && (
+                  <span className="mt-1 block text-[12px]" aria-live="polite">
+                    {checkNote}
+                  </span>
+                )}
+              </>
+            }
+            actions={
+              <button
+                type="button"
+                onClick={checkForNewRoles}
+                disabled={checking}
+                className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border-color bg-bg-surface px-3 text-[12px] font-medium text-text-primary transition-colors hover:border-text-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
+              >
+                <RefreshCw size={13} aria-hidden="true" className={checking ? 'animate-spin' : ''} />
+                {checking ? 'Checking…' : 'Check for new roles'}
+              </button>
+            }
+            tabs={tabs.map((item) => ({
+              id: item.id,
+              label: item.label,
+              count: item.count,
+              dot: item.id === 'for-you' && newCount > 0,
+              active: tab === item.id,
+              onClick: () => setTab(item.id),
+            }))}
+            tabLabel="Job Board views"
+          />
         </div>
       </header>
 
