@@ -1,3 +1,4 @@
+import { authedJsonHeaders } from '../../services/authToken';
 import { internAlertsSupabase } from './supabase';
 import type {
   BoardJob,
@@ -7,6 +8,7 @@ import type {
   JobsFeed,
 } from '../types/jobs';
 
+const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8000';
 const FRESH_DAYS = 14;
 const MAX_POSTING_AGE_DAYS = 730;
 const FEED_LIMIT = 2000;
@@ -231,4 +233,49 @@ export async function fetchInternJobsStatus(): Promise<JobRefreshStatus> {
     error: null,
     result: { fetched: meta.listed || 0, ranAt: meta.generated_at },
   };
+}
+
+export interface JobFitResult {
+  verdict: string;
+  strengths: string[];
+  gaps: string[];
+  next_step: string;
+}
+
+export interface JobFitInput {
+  title: string;
+  company: string;
+  location: string;
+  tags: string[];
+  resume_brief: string;
+}
+
+/** On-demand AI fit read; the endpoint is account-only and rate-limited. */
+export async function fetchJobFit(input: JobFitInput): Promise<JobFitResult> {
+  const response = await fetch(`${API_BASE}/api/jobs/fit`, {
+    method: 'POST',
+    headers: await authedJsonHeaders(),
+    body: JSON.stringify(input),
+  });
+  if (!response.ok) {
+    let detail = `AI fit request failed (${response.status})`;
+    try {
+      const body = (await response.json()) as { detail?: unknown };
+      if (typeof body.detail === 'string') detail = body.detail;
+    } catch {
+      // Keep the status-based message.
+    }
+    throw new Error(detail);
+  }
+  const body = (await response.json()) as { fit?: JobFitResult };
+  if (
+    !body.fit ||
+    typeof body.fit.verdict !== 'string' ||
+    !Array.isArray(body.fit.strengths) ||
+    !Array.isArray(body.fit.gaps) ||
+    typeof body.fit.next_step !== 'string'
+  ) {
+    throw new Error('AI fit returned an unexpected response');
+  }
+  return body.fit;
 }

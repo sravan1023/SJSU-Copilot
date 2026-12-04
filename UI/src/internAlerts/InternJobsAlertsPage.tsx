@@ -1272,6 +1272,8 @@ export default function InternJobsAlertsPage({
           tracked={activeRecord}
           matchedCategories={activeCategories}
           totalJobs={jobs.length}
+          resumeReady={resumeReady}
+          resumeBrief={resumeProfile?.brief || ''}
           onClose={() => setActiveJob(null)}
           onSetStatus={(status) => setStatus(activeJob, status)}
           onPrep={(mode) => {

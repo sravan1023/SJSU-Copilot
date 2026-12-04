@@ -2,9 +2,11 @@ import asyncio
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from auth import require_capability, require_user
+from auth import Principal, require_capability, require_user
+from ratelimit import rate_limited
+from services import job_fit
 from services.intern_jobs_pipeline import execute_intern_jobs_pipeline
 from services.job_fetcher import run_job_fetch_cycle
 
@@ -23,6 +25,34 @@ class JobFetchRequest(BaseModel):
     role: str | None = None
     count: int | None = None
     experience_level: str | None = None
+
+
+class JobFitRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    company: str = Field(min_length=1, max_length=120)
+    location: str = Field(default="", max_length=160)
+    tags: list[str] = Field(default_factory=list, max_length=8)
+    resume_brief: str = Field(min_length=20, max_length=5000)
+
+
+@router.post("/jobs/fit")
+async def fit_job(
+    req: JobFitRequest,
+    principal: Principal = Depends(rate_limited),
+):
+    """Small, on-demand fit read from the saved resume and role metadata."""
+    if principal.kind != "user":
+        raise HTTPException(status_code=403, detail="sign in to use AI fit analysis")
+    result = await job_fit.analyze_fit(
+        title=req.title,
+        company=req.company,
+        location=req.location,
+        tags=req.tags,
+        resume_brief=req.resume_brief,
+    )
+    if result is None:
+        raise HTTPException(status_code=503, detail="AI fit analysis is unavailable right now")
+    return {"fit": result}
 
 
 @router.post("/jobs/fetch", dependencies=[RUN_JOBS])

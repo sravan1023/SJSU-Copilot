@@ -286,6 +286,60 @@ async def _repair_response(repair_prompt: str, model_id: str) -> str | None:
         return normalize_citations(content) or None
 
 
+async def complete_json(
+    system_prompt: str,
+    user_prompt: str,
+    *,
+    model: str = "fast",
+    max_tokens: int = 420,
+    temperature: float = 0.2,
+) -> str | None:
+    """One non-streaming JSON-mode completion for small structured features.
+
+    Unlike `stream_chat`, this path has no retrieval, memory or chat history: the
+    caller supplies both prompts and owns the schema. Failures return None so an
+    optional feature can degrade without breaking the page.
+    """
+    api_key = _get_api_key()
+    model_id = resolve_model(model)
+    try:
+        async with _provider_client() as client:
+            res = await client.post(
+                GROQ_API_URL,
+                timeout=30,
+                headers={
+                    "Content-Type": "application/json",
+                    "Authorization": f"Bearer {api_key}",
+                },
+                json={
+                    "model": model_id,
+                    "messages": [
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user", "content": user_prompt},
+                    ],
+                    "stream": False,
+                    "temperature": temperature,
+                    "response_format": {"type": "json_object"},
+                    **_completion_params(model_id, max_tokens),
+                },
+            )
+    except httpx.HTTPError:
+        logger.warning("structured completion failed", extra={"error": "network"})
+        return None
+    if res.status_code != 200:
+        logger.warning(
+            "structured completion rejected",
+            extra={"status": res.status_code},
+        )
+        return None
+    try:
+        data = res.json()
+    except ValueError:
+        return None
+    content = (data.get("choices") or [{}])[0].get("message", {}).get("content", "")
+    return content.strip() or None
+
+
 async def stream_chat(
     messages: list[dict],
     model: str = "8b",

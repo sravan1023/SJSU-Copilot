@@ -41,40 +41,90 @@ export interface ResumeProfile {
   skills: string[];
   categories: Set<string>;
   titles: string[];
+  /** A bounded, human-readable summary used only for on-demand AI analysis. */
+  brief: string;
 }
 
 export function buildResumeProfile(content: unknown): ResumeProfile {
   const normalized = normalizeResumeContent(content);
   const data = resumeToLatexPayload(normalized);
+  const experience = (data.experience || []) as Array<{
+    role?: string;
+    company?: string;
+    dates?: string;
+    bullets?: string[];
+  }>;
+  const projects = (data.projects || []) as Array<{
+    name?: string;
+    context?: string;
+    dates?: string;
+    bullets?: string[];
+  }>;
+  const education = (data.education || []) as Array<{
+    institution?: string;
+    degree?: string;
+    dates?: string;
+  }>;
+  const skillGroups = (data.skills || []) as Array<{ category?: string; items?: string }>;
+
   const skills = new Set<string>();
-  for (const group of data.skills) {
+  for (const group of skillGroups) {
     for (const item of `${group.category}, ${group.items}`.split(/[,/|]+/)) {
       const skill = item.trim().toLowerCase();
       if (skill.length > 1) skills.add(skill);
     }
   }
   const titles = [
-    ...data.experience.map((entry: { role?: string }) => entry.role),
-    ...data.projects.map((entry: { name?: string }) => entry.name),
-    data.education[0]?.degree || '',
-  ].filter(Boolean);
+    ...experience.map((entry) => entry.role),
+    ...projects.map((entry) => entry.name),
+    education[0]?.degree || '',
+  ].filter(Boolean) as string[];
   const resumeText = [
     data.summary,
     ...titles,
-    ...data.experience.flatMap((entry: { bullets?: string[] }) => entry.bullets || []),
-    ...data.projects.flatMap((entry: { context?: string; bullets?: string[] }) => [entry.context, ...(entry.bullets || [])]),
-    ...data.skills.flatMap((entry: { category?: string; items?: string }) => [entry.category, entry.items]),
+    ...experience.flatMap((entry) => entry.bullets || []),
+    ...projects.flatMap((entry) => [entry.context, ...(entry.bullets || [])]),
+    ...skillGroups.flatMap((entry) => [entry.category, entry.items]),
   ]
     .filter(Boolean)
     .join(' ');
   const terms = new Set(words(`${resumeText} ${titles.join(' ')}`));
   const categories = new Set([categoryOf(`${titles.join(' ')} ${resumeText}`)]);
   for (const title of titles) categories.add(categoryOf(title));
+
+  const brief = [
+    data.summary ? `Summary: ${data.summary}` : '',
+    education[0]
+      ? `Education: ${[education[0].institution, education[0].degree, education[0].dates]
+          .filter(Boolean)
+          .join(' · ')}`
+      : '',
+    ...experience.map((entry) =>
+      [
+        `Experience: ${[entry.role, entry.company, entry.dates].filter(Boolean).join(' · ')}`,
+        ...(entry.bullets || []).map((bullet) => `- ${bullet}`),
+      ].join('\n'),
+    ),
+    ...projects.map((entry) =>
+      [
+        `Project: ${[entry.name, entry.context, entry.dates].filter(Boolean).join(' · ')}`,
+        ...(entry.bullets || []).map((bullet) => `- ${bullet}`),
+      ].join('\n'),
+    ),
+    ...skillGroups.map(
+      (group) => `Skills: ${[group.category, group.items].filter(Boolean).join(' · ')}`,
+    ),
+  ]
+    .filter(Boolean)
+    .join('\n')
+    .slice(0, 4_000);
+
   return {
     terms,
     skills: [...skills],
     categories: new Set([...categories].filter((category) => category !== 'Other')),
     titles,
+    brief,
   };
 }
 

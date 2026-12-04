@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import type { BoardJob, JobDetail } from '../types/jobs';
+import JobFitRead from './JobFitRead';
 import CompanyLogo from './CompanyLogo';
 import {
   isNewJob,
@@ -34,6 +35,8 @@ interface JobDetailPanelProps {
   tracked: TrackRecord | null;
   matchedCategories: string[];
   totalJobs: number;
+  resumeReady: boolean;
+  resumeBrief: string;
   onClose: () => void;
   onSetStatus: (status: TrackStatus | null) => void;
   onPrep: (mode: PrepMode) => void;
@@ -61,6 +64,8 @@ export default function JobDetailPanel({
   tracked,
   matchedCategories,
   totalJobs,
+  resumeReady,
+  resumeBrief,
   onClose,
   onSetStatus,
   onPrep,
@@ -226,6 +231,13 @@ export default function JobDetailPanel({
               employer&apos;s own posting, not a paid placement.
             </p>
           </section>
+
+          <JobFitRead
+            key={job.id}
+            job={job}
+            resumeReady={resumeReady}
+            resumeBrief={resumeBrief}
+          />
 
           <section
             className="mt-5 rounded-2xl border border-primary/20 bg-primary-soft/40 p-4"
