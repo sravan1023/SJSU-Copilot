@@ -12,9 +12,13 @@ A campus assistant for San José State University. Ask it a question about SJSU,
 
 **Degree Progress.** Mark the courses you've finished, are taking and plan to take, and see what's left for your program and what to take next.
 
-**Intern Alerts.** A list of internship openings, collected regularly and sorted by category.
+**Job Board.** A live dashboard for internship, co-op and new-grad roles, read from employer job boards. The For you view surfaces fresh matches, All roles has search and filters, and My applications tracks Saved → Applied → Interviewing → Offer in this browser. Open a role for its real description and employer link, then ask Copilot to draft a cover letter, resume bullets or interview prep from the posting. Copilot links out; it never applies for you.
 
-**Projects.** Group related chats, like an internship search or a single class, and keep notes beside them.
+**Resume.** One master resume with structured sections and a live, ATS-safe preview. Upload a PDF or paste text; the browser extracts it locally, and only the edited sections are saved to your account. Export to PDF, or tailor the resume to a saved role with Copilot. Copilot suggests changes; it never edits or sends the resume.
+
+**Projects.** Group related chats, like an internship search or a single class, and keep notes beside them. Each project's notes open in the same block editor, and the Ask panel answers from them in place.
+
+**Notes.** A home for everything you've written: a General scratchpad, your own notes, and folders that keep notes for the same class or subject together. Each note opens into a block editor with a table of contents. The Ask panel answers from the note you're reading — or from all your notes on the home page — and shows which notes it used. Notes and folders stay in this browser; Copilot reads them only when you ask, and never writes to them.
 
 **Your settings.** Choose how answers read (tone, length, format) and watch a sample answer change as you do.
 
@@ -28,3 +32,8 @@ A campus assistant for San José State University. Ask it a question about SJSU,
 - Answers can be wrong or out of date. The sources are linked so you can check them.
 - It can't see your personal records, such as grades, holds or your registration appointment.
 - If a message suggests someone may be in crisis, it shows SJSU's support contacts first.
+
+## Credits
+
+- The notebook editor is built with [BlockNote](https://github.com/TypeCellOS/BlockNote) (`@blocknote/core`, `@blocknote/react`, `@blocknote/shadcn`), licensed under MPL-2.0.
+- The notebook page chrome and home list (navbar, title, table-of-contents rail, search palette, folder list) are translated from [Zotion](https://github.com/adityaphasu/notion-clone) by Aditya Phasu, licensed under MIT. It was ported from Next.js/Convex/Clerk to this Vite/Supabase app; only the UI patterns were reused.

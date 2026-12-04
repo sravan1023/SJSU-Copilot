@@ -4,8 +4,10 @@ import {
   Search,
   GraduationCap,
   Calendar,
-  Bell,
+  Briefcase,
+  FileUser,
   MapPin,
+  NotebookPen,
   Sun,
   Moon,
   LogOut,
@@ -26,6 +28,8 @@ export default function Sidebar({
   onRegistrationClick,
   onDegreeProgressClick,
   onCampusMapClick,
+  onNotesClick,
+  onResumeClick,
   onLogout,
   user,
   currentPage,
@@ -136,10 +140,18 @@ export default function Sidebar({
         </label>
       </div>
 
-      {(capabilities.degreeProgress || capabilities.registrationInfo || capabilities.internAlerts || capabilities.campusMap) && (
+      {(capabilities.degreeProgress || capabilities.registrationInfo || capabilities.internAlerts || capabilities.campusMap || capabilities.notes) && (
         <nav aria-label="Services" className="px-2 mb-7">
           <h3 className="kicker px-3 mb-2 text-sidebar-text-muted">Services</h3>
           <div className="space-y-0.5">
+            {capabilities.notes && (
+              <SidebarToolItem
+                icon={<NotebookPen size={15} />}
+                label="Notes"
+                active={currentPage === 'notes'}
+                onClick={onNotesClick}
+              />
+            )}
             {capabilities.registrationInfo && (
               <SidebarToolItem
                 icon={<Calendar size={15} />}
@@ -166,10 +178,18 @@ export default function Sidebar({
             )}
             {capabilities.internAlerts && (
               <SidebarToolItem
-                icon={<Bell size={15} />}
-                label="Intern Alerts"
+                icon={<Briefcase size={15} />}
+                label="Job Board"
                 active={currentPage === 'intern-alerts'}
                 onClick={onInternAlertsClick}
+              />
+            )}
+            {capabilities.resume && (
+              <SidebarToolItem
+                icon={<FileUser size={15} />}
+                label="Resume"
+                active={currentPage === 'resume'}
+                onClick={onResumeClick}
               />
             )}
           </div>

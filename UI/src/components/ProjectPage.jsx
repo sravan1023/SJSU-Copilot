@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRightFromLine, Check, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { ArrowLeft, ArrowRightFromLine, Check, Pencil, Plus, Sparkles, Trash2, X } from 'lucide-react';
+import NotebookEditor from './BlockNotebookEditor';
+import NotesAskPanel from './NotesAskPanel';
 
 // A project as a notebook: a ledger of its chats on the left, and in the margin
 // the student's own notes, how answers are styled here, and the way out.
@@ -109,40 +111,65 @@ function ChatRow({ chat, onOpen, onRename, onRemove, onDelete }) {
   );
 }
 
-function Notes({ projectId, initial, onSave }) {
-  const [text, setText] = useState(initial || '');
-  const [state, setState] = useState('idle'); // idle | saving | saved | error
-  const saved = useRef(initial || '');
+function Notes({ projectId, projectName, initial, onSave, onContinueInChat, audience }) {
+  const [askOpen, setAskOpen] = useState(false);
+  const [askText, setAskText] = useState(initial || '');
+  const editorRef = useRef(null);
 
-  const commit = async () => {
-    if (text === saved.current) return;
-    setState('saving');
+  // Read the live document at click time: autosave may still be 900ms out, and
+  // asking about text the student just typed should not miss the last sentence.
+  const openAsk = () => {
+    let text = initial || '';
     try {
-      await onSave(projectId, text.trim());
-      saved.current = text;
-      setState('saved');
+      const live = editorRef.current?.blocksToMarkdownLossy?.()?.trim();
+      if (live) text = live;
     } catch {
-      setState('error');
+      // Keep the last saved text rather than block the question.
     }
+    setAskText(text);
+    setAskOpen(true);
+  };
+
+  const note = {
+    key: projectId,
+    label: projectName || 'Project',
+    shortLabel: projectName || 'Project',
+    text: askText,
   };
 
   return (
     <section aria-labelledby="pj-notes">
-      <div className="flex items-baseline justify-between">
+      <div className="flex items-baseline justify-between gap-2">
         <h3 id="pj-notes" className="kicker">Notes</h3>
-        <span aria-live="polite" className="text-[11.5px] text-text-secondary">
-          {state === 'saving' ? 'Saving…' : state === 'saved' ? 'Saved' : state === 'error' ? <span className="text-danger">Not saved</span> : ''}
-        </span>
       </div>
-      <textarea
-        value={text}
-        onChange={(e) => { setText(e.target.value); if (state !== 'idle') setState('idle'); }}
-        onBlur={commit}
-        rows={9}
-        aria-labelledby="pj-notes"
-        placeholder="Deadlines, links, to-dos…"
-        className="notebook mt-2 block w-full resize-y bg-transparent px-1 font-display text-[15.5px] text-text-primary placeholder:italic placeholder:text-text-secondary focus:outline-none"
-      />
+      <div className="mt-1">
+        <NotebookEditor
+          key={projectId}
+          initial={initial}
+          labelId="pj-notes"
+          onSave={(next) => onSave(projectId, next)}
+          onEditorReady={(editor) => { editorRef.current = editor; }}
+        />
+      </div>
+      <button type="button" onClick={openAsk}
+        className="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-brand px-3 py-2 text-sm font-medium text-on-brand transition-colors hover:bg-brand-hover">
+        <Sparkles size={14} aria-hidden="true" />
+        Ask about these notes
+      </button>
+
+      {askOpen && (
+        <NotesAskPanel
+          note={note}
+          allNotes={[note]}
+          initialScope="note"
+          audience={audience}
+          onClose={() => setAskOpen(false)}
+          onContinueInChat={(question) => {
+            setAskOpen(false);
+            onContinueInChat?.(question);
+          }}
+        />
+      )}
     </section>
   );
 }
@@ -155,6 +182,8 @@ export default function ProjectPage({
   onNewChat,
   onRename,
   onSaveNotes,
+  onAskNotes,
+  audience,
   onDelete,
   onRenameChat,
   onRemoveChat,
@@ -310,7 +339,15 @@ export default function ProjectPage({
           </div>
 
           <aside className="space-y-9 lg:sticky lg:top-6 lg:self-start">
-            <Notes key={project.id} projectId={project.id} initial={project.description} onSave={onSaveNotes} />
+            <Notes
+              key={project.id}
+              projectId={project.id}
+              projectName={project.name}
+              initial={project.description}
+              onSave={onSaveNotes}
+              onContinueInChat={(question) => onAskNotes?.(project.id, question)}
+              audience={audience}
+            />
 
             <section aria-labelledby="pj-style">
               <div className="flex items-baseline justify-between border-b border-border-color pb-2">

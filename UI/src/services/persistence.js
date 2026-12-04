@@ -51,10 +51,12 @@ const ACCOUNT_CAPABILITIES = {
   profile: true,
   memory: true,
   internAlerts: true,
+  resume: true,
   registrationInfo: true,
   campusMap: true,
   // Self-reported progress is stored on the account; a guest has none.
   degreeProgress: true,
+  notes: true,
 };
 
 const GUEST_CAPABILITIES = {
@@ -63,9 +65,11 @@ const GUEST_CAPABILITIES = {
   profile: false,
   memory: false,
   internAlerts: false,
+  resume: false,
   registrationInfo: true,
   campusMap: true,
   degreeProgress: false,
+  notes: true,
 };
 
 // ── Supabase-backed ───────────────────────────────────────────────────────────
