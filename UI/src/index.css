@@ -436,3 +436,12 @@ div[data-radix-portal] > * {
 .dark .leaflet-tile-pane {
   filter: invert(1) hue-rotate(180deg) brightness(0.92) contrast(0.88);
 }
+
+/* Chrome's autofill icons break the underline fields; resumezip has no such
+   button, and the circle is not part of the form. */
+input::-webkit-contacts-auto-fill-button,
+input::-webkit-credentials-auto-fill-button {
+  visibility: hidden;
+  display: none !important;
+  pointer-events: none;
+}

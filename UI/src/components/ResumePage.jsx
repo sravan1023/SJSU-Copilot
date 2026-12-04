@@ -198,6 +198,7 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
   const compileSeq = useRef(0);
   const compiledHash = useRef('');
   const fileRef = useRef(null);
+  const latexFileRef = useRef(null);
   // Latest content, for save results that arrive after newer edits.
   const contentRef = useRef(content);
   contentRef.current = content;
@@ -893,6 +894,22 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
     }
   };
 
+  const handleLatexFile = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    try {
+      const parsed = parseLatexResume(await file.text());
+      setContent(parsed);
+      setActiveSection('profile');
+      setDirty(true);
+      setPdfFresh(false);
+      setStatus('LaTeX imported. Review the fields, then save.');
+    } catch (importError) {
+      setError(`Could not read that LaTeX file: ${importError.message}`);
+    }
+  };
+
   const handleFile = async (event) => {
     const file = event.target.files?.[0];
     event.target.value = '';
@@ -1046,7 +1063,7 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
     }
   };
 
-  const wrap = 'mx-auto w-full max-w-7xl px-5 md:px-10';
+  const wrap = 'mx-auto w-full max-w-[96rem] px-5 md:px-10';
 
   const sections = content.sections || [];
   const summarySection = findSection(sections, /^(summary|profile|objective)$/i);
@@ -1428,19 +1445,20 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
           )}
 
           {loading ? (
-            <div className="grid animate-pulse gap-4 xl:grid-cols-[14rem_minmax(0,1fr)_minmax(26rem,34rem)]">
+            <div className="grid animate-pulse gap-4 xl:grid-cols-[12rem_minmax(0,1fr)_27rem] 2xl:grid-cols-[13rem_minmax(0,1fr)_30rem]">
               <div className="hidden h-96 rounded-2xl bg-bg-hover xl:block" />
               <div className="h-[70vh] rounded-2xl bg-bg-hover" />
               <div className="hidden h-[70vh] rounded-2xl bg-bg-hover xl:block" />
             </div>
           ) : (
-            <div className="grid gap-4 xl:grid-cols-[14rem_minmax(0,1fr)_minmax(26rem,34rem)] 2xl:grid-cols-[12rem_minmax(0,1fr)_34rem]">
+            <div className="grid gap-4 xl:grid-cols-[12rem_minmax(0,1fr)_27rem] 2xl:grid-cols-[13rem_minmax(0,1fr)_30rem] 2xl:grid-cols-[12rem_minmax(0,1fr)_34rem]">
               <SectionRail
                 items={railItems}
                 active={activeKey}
                 onSelect={setActiveSection}
                 onAdd={addExtraSection}
                 onUpload={() => fileRef.current?.click()}
+                onImportLatex={() => latexFileRef.current?.click()}
                 onPaste={() => setPasteOpen(true)}
                 onBlank={startBlank}
                 onTailor={onTailorClick}
@@ -1465,13 +1483,22 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
                       Contact details sit inside Summary, and some degrees or roles are missing.
                       Re-import your LaTeX source to rebuild every field.
                     </p>
-                    <button
-                      type="button"
-                      onClick={() => setPasteOpen(true)}
-                      className="mt-2 inline-flex h-7 items-center rounded-md bg-brand px-2.5 text-[11px] font-medium text-on-brand hover:bg-brand-hover"
-                    >
-                      Re-import .tex
-                    </button>
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => latexFileRef.current?.click()}
+                        className="inline-flex h-7 items-center rounded-md bg-brand px-2.5 text-[11px] font-medium text-on-brand hover:bg-brand-hover"
+                      >
+                        Upload .tex
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPasteOpen(true)}
+                        className="inline-flex h-7 items-center rounded-md border border-border-color bg-bg-surface px-2.5 text-[11px] font-medium text-text-primary hover:border-text-secondary"
+                      >
+                        Paste .tex
+                      </button>
+                    </div>
                   </div>
                 )}
                 {effectiveMode === 'check' ? (
@@ -1626,6 +1653,13 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
         accept="application/pdf,.pdf"
         className="hidden"
         onChange={handleFile}
+      />
+      <input
+        ref={latexFileRef}
+        type="file"
+        accept=".tex,text/x-tex,text/plain"
+        className="hidden"
+        onChange={handleLatexFile}
       />
 
       {pasteOpen && (

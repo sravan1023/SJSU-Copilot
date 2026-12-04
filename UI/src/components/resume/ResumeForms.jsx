@@ -2,9 +2,9 @@ import { useEffect, useRef } from 'react';
 import { ChevronDown, ChevronUp, FileText, Plus, Sparkles, Trash2 } from 'lucide-react';
 
 const INPUT =
-  'h-11 w-full border-0 border-b border-border-color bg-transparent px-0 text-[15px] text-text-primary placeholder:text-text-secondary transition-colors focus:border-primary focus:outline-none';
+  'w-full min-w-0 border-0 border-b border-border-color bg-transparent px-0 py-1.5 text-[16px] text-text-primary outline-none transition-colors placeholder:text-text-secondary/70 hover:border-text-secondary/70 focus:outline-none xl:text-[15px]';
 const TEXTAREA =
-  'w-full resize-y border-0 border-b border-border-color bg-transparent px-0 py-2 text-[14px] leading-relaxed text-text-primary placeholder:text-text-secondary transition-colors focus:border-primary focus:outline-none';
+  'min-h-24 w-full resize-y border-0 border-b border-border-color bg-transparent px-0 py-1.5 text-[16px] leading-relaxed text-text-primary outline-none transition-colors placeholder:text-text-secondary/70 hover:border-text-secondary/70 focus:outline-none xl:text-[15px]';
 
 const ENTRY = 'rounded-lg border border-border-color bg-bg-surface p-4';
 const SMALL_ACTION =
@@ -14,11 +14,19 @@ const ADD_BUTTON =
 
 function Field({ label, children, className = '' }) {
   return (
-    <label className={`block ${className}`}>
-      <span className="mb-2 block text-[10px] font-semibold uppercase tracking-[0.14em] text-text-secondary">
+    <label className={`group/field relative flex min-w-0 flex-col gap-1.5 ${className}`}>
+      <span className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-text-secondary transition-colors group-focus-within/field:text-primary">
         {label}
       </span>
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-10 rounded-t-[6px] bg-gradient-to-t from-primary/[0.09] to-transparent opacity-0 transition-opacity duration-200 group-focus-within/field:opacity-100"
+      />
       {children}
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 origin-left scale-x-0 bg-primary shadow-[0_0_10px_rgba(47,128,237,0.45)] transition-transform duration-300 group-focus-within/field:scale-x-100"
+      />
     </label>
   );
 }
@@ -101,7 +109,7 @@ function SectionShell({ title, children }) {
 
 // ── Rail ─────────────────────────────────────────────────────────────────────
 
-export function SectionRail({ items, active, onSelect, onAdd, onUpload, onPaste, onBlank, onTailor, tailorLabel, uploading, tailorBusy }) {
+export function SectionRail({ items, active, onSelect, onAdd, onUpload, onImportLatex, onPaste, onBlank, onTailor, tailorLabel, uploading, tailorBusy }) {
   return (
     <aside className="hidden xl:flex xl:flex-col xl:gap-4">
       <nav aria-label="Resume sections" className="sticky top-4">
@@ -151,6 +159,13 @@ export function SectionRail({ items, active, onSelect, onAdd, onUpload, onPaste,
             className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-border-color text-[11px] font-medium text-text-primary transition-colors hover:border-text-secondary disabled:opacity-50"
           >
             <Plus size={12} aria-hidden="true" /> {uploading ? 'Reading PDF…' : 'Upload PDF'}
+          </button>
+          <button
+            type="button"
+            onClick={onImportLatex}
+            className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-border-color text-[11px] font-medium text-text-primary transition-colors hover:border-text-secondary"
+          >
+            <FileText size={12} aria-hidden="true" /> Upload .tex
           </button>
           <button
             type="button"
@@ -341,7 +356,7 @@ export function EducationEditor({ blocks, sectionId, actions }) {
   return (
     <SectionShell
       kicker="Education"
-      title="School and degree"
+      title="Education"
       description="Most recent first. Add coursework or honors as details underneath."
     >
       <div className="space-y-3">
@@ -364,12 +379,20 @@ export function EducationEditor({ blocks, sectionId, actions }) {
                   onRemove={() => actions.removeEntryBlock(pattern, index)}
                 />
               </EntryHeader>
-              <div className="mt-3 grid gap-2.5 2xl:grid-cols-2">
-                <Field label="School">
+              <div className="mt-4 grid gap-5 2xl:grid-cols-2">
+                <Field label="School" className="2xl:col-span-2">
                   <input
                     value={parsed.institution}
                     onChange={(event) => actions.updateEntryField(pattern, index, 'institution', event.target.value, 'education')}
                     placeholder="San Jose State University"
+                    className={INPUT}
+                  />
+                </Field>
+                <Field label="Degree" className="2xl:col-span-2">
+                  <input
+                    value={parsed.degree}
+                    onChange={(event) => actions.updateEntryField(pattern, index, 'degree', event.target.value, 'education')}
+                    placeholder="B.S. Computer Engineering"
                     className={INPUT}
                   />
                 </Field>
@@ -378,14 +401,6 @@ export function EducationEditor({ blocks, sectionId, actions }) {
                     value={parsed.location}
                     onChange={(event) => actions.updateEntryField(pattern, index, 'location', event.target.value, 'education')}
                     placeholder="San Jose, CA"
-                    className={INPUT}
-                  />
-                </Field>
-                <Field label="Degree">
-                  <input
-                    value={parsed.degree}
-                    onChange={(event) => actions.updateEntryField(pattern, index, 'degree', event.target.value, 'education')}
-                    placeholder="B.S. Computer Engineering"
                     className={INPUT}
                   />
                 </Field>
@@ -475,23 +490,7 @@ export function ExperienceEditor({
                   onRemove={() => actions.removeEntryBlock(pattern, index)}
                 />
               </EntryHeader>
-              <div className="mt-3 grid gap-2.5 2xl:grid-cols-2">
-                <Field label={companyLabel}>
-                  <input
-                    value={parsed.company}
-                    onChange={(event) => actions.updateEntryField(pattern, index, 'company', event.target.value, 'experience')}
-                    placeholder={companyPlaceholder}
-                    className={INPUT}
-                  />
-                </Field>
-                <Field label="Dates">
-                  <input
-                    value={parsed.dates}
-                    onChange={(event) => actions.updateEntryField(pattern, index, 'dates', event.target.value, 'experience')}
-                    placeholder="May 2026 -- Aug. 2026"
-                    className={INPUT}
-                  />
-                </Field>
+              <div className="mt-4 grid gap-5 2xl:grid-cols-2">
                 <Field label="Role">
                   <input
                     value={parsed.role}
@@ -500,11 +499,27 @@ export function ExperienceEditor({
                     className={INPUT}
                   />
                 </Field>
+                <Field label={companyLabel}>
+                  <input
+                    value={parsed.company}
+                    onChange={(event) => actions.updateEntryField(pattern, index, 'company', event.target.value, 'experience')}
+                    placeholder={companyPlaceholder}
+                    className={INPUT}
+                  />
+                </Field>
                 <Field label="Location">
                   <input
                     value={parsed.location}
                     onChange={(event) => actions.updateEntryField(pattern, index, 'location', event.target.value, 'experience')}
                     placeholder="Durham, NC"
+                    className={INPUT}
+                  />
+                </Field>
+                <Field label="Dates">
+                  <input
+                    value={parsed.dates}
+                    onChange={(event) => actions.updateEntryField(pattern, index, 'dates', event.target.value, 'experience')}
+                    placeholder="May 2026 -- Aug. 2026"
                     className={INPUT}
                   />
                 </Field>
@@ -549,7 +564,7 @@ export function ProjectsEditor({ blocks, sectionId, actions }) {
   return (
     <SectionShell
       kicker="Projects"
-      title="Things you built"
+      title="Projects"
       description="Name, stack, dates, links. Two bullets: what it does and how you built it."
     >
       <div className="space-y-3">
@@ -572,7 +587,7 @@ export function ProjectsEditor({ blocks, sectionId, actions }) {
                   onRemove={() => actions.removeEntryBlock(pattern, index)}
                 />
               </EntryHeader>
-              <div className="mt-3 grid gap-2.5 2xl:grid-cols-2">
+              <div className="mt-4 grid gap-5 2xl:grid-cols-2">
                 <Field label="Name">
                   <input
                     value={parsed.name}
@@ -581,7 +596,7 @@ export function ProjectsEditor({ blocks, sectionId, actions }) {
                     className={INPUT}
                   />
                 </Field>
-                <Field label="Stack / context">
+                <Field label="Tech stack">
                   <input
                     value={parsed.context}
                     onChange={(event) => actions.updateEntryField(pattern, index, 'context', event.target.value, 'project')}
@@ -666,7 +681,7 @@ export function SkillsEditor({ lines, actions }) {
   return (
     <SectionShell
       kicker="Skills"
-      title="Technical skills"
+      title="Skills"
       description="Group by category. Applicant systems match these keywords first, so use the words in the job posting."
     >
       <div className="space-y-2">
@@ -715,7 +730,7 @@ export function AwardsEditor({ blocks, actions }) {
   return (
     <SectionShell
       kicker="Awards"
-      title="Awards and honors"
+      title="Awards & Certifications"
       description="Optional: scholarships, dean’s list, competition placements."
     >
       <div className="space-y-2">
@@ -774,7 +789,7 @@ export function PublicationsEditor({ lines, actions }) {
   return (
     <SectionShell
       kicker="Publications"
-      title="Papers and write-ups"
+      title="Publications"
       description="One citation per entry. Add a DOI or URL link when there is one."
     >
       <div className="space-y-2">
@@ -821,7 +836,7 @@ export function InterestsEditor({ value, onChange }) {
   return (
     <SectionShell
       kicker="Interests"
-      title="Outside work"
+      title="Interests"
       description="A line or two of real interests. Optional."
     >
       <textarea
