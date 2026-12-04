@@ -125,8 +125,10 @@ function newLineId() {
   return `line-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-export function createLine(text = '', kind = 'bullet') {
-  return { id: newLineId(), text, kind };
+export function createLine(text = '', kind = 'bullet', links = []) {
+  const line = { id: newLineId(), text, kind };
+  if (Array.isArray(links) && links.length > 0) line.links = links;
+  return line;
 }
 
 export function createSection(heading = 'New section', lines = []) {
@@ -148,7 +150,7 @@ export function emptyResume() {
   return {
     version: 2,
     template: 'classic',
-    contact: { name: '', email: '', phone: '', location: '', links: [] },
+    contact: { name: '', email: '', phone: '', location: '', availability: '', links: [] },
     sections: [
       createSection('Summary', [createLine('', 'plain')]),
       createSection('Education', [createLine('', 'entry')]),
@@ -212,6 +214,17 @@ function normalizeTemplate(value) {
   return TEMPLATE_STYLES[value] ? value : 'classic';
 }
 
+function normalizeLinks(value) {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter((link) => link && typeof link === 'object')
+    .map((link) => ({
+      label: typeof link.label === 'string' ? link.label : '',
+      url: typeof link.url === 'string' ? link.url : '',
+    }))
+    .filter((link) => link.label || link.url);
+}
+
 export function normalizeResumeContent(value) {
   const base = emptyResume();
   if (!value || typeof value !== 'object') return base;
@@ -230,6 +243,7 @@ export function normalizeResumeContent(value) {
                     kind: ['entry', 'bullet', 'plain'].includes(line.kind)
                       ? line.kind
                       : defaultKind(heading, line.text, index),
+                    links: normalizeLinks(line.links),
                   };
                 }
                 const text = String(line || '');
@@ -252,6 +266,7 @@ export function normalizeResumeContent(value) {
       email: typeof contact.email === 'string' ? contact.email : '',
       phone: typeof contact.phone === 'string' ? contact.phone : '',
       location: typeof contact.location === 'string' ? contact.location : '',
+      availability: typeof contact.availability === 'string' ? contact.availability : '',
       links: Array.isArray(contact.links)
         ? contact.links.map((link) => String(link || '')).filter(Boolean)
         : [],
@@ -397,9 +412,9 @@ export function isResumeEmpty(content) {
 // The student can still edit the generated .tex in Overleaf.
 
 const MONTH =
-  '(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)';
+  '(?:Jan(?:uary)?\\.?|Feb(?:ruary)?\\.?|Mar(?:ch)?\\.?|Apr(?:il)?\\.?|May\\.?|Jun(?:e)?\\.?|Jul(?:y)?\\.?|Aug(?:ust)?\\.?|Sep(?:tember)?\\.?|Oct(?:ober)?\\.?|Nov(?:ember)?\\.?|Dec(?:ember)?\\.?|Summer|Fall|Spring|Winter)';
 const DATE_RE = new RegExp(
-  `(Expected\\s+(?:19|20)\\d{2}|(?:(?:${MONTH}|Summer|Fall|Spring|Winter)\\s*)?(?:19|20)\\d{2}(?:\\s*(?:-|–|—|to)\\s*(?:(?:${MONTH}|Summer|Fall|Spring|Winter)\\s*)?(?:(?:19|20)\\d{2}|Present|Current))?)`,
+  `(Expected\\s+(?:19|20)\\d{2}|(?:(?:${MONTH}\\s*)?(?:19|20)\\d{2}(?:\\s*(?:-{1,2}|–|—|to)\\s*(?:(?:${MONTH}\\s*)?(?:(?:19|20)\\d{2}|Present\\.?|Current)))?))`,
   'i',
 );
 
@@ -614,6 +629,9 @@ export function resumeToLatexPayload(content) {
   const links = contact.links || [];
   const linkedin = withScheme(links.find((link) => /linkedin\.com/i.test(link)) || '');
   const github = withScheme(links.find((link) => /github\.com/i.test(link)) || '');
+  const portfolio = withScheme(
+    links.find((link) => !/linkedin\.com/i.test(link) && !/github\.com/i.test(link)) || '',
+  );
 
   const summarySection = section(/^(summary|profile|objective)$/i);
   const summary = textLines(summarySection).join(' ');
@@ -653,9 +671,9 @@ export function resumeToLatexPayload(content) {
   if (projectsSection) {
     let current = null;
     for (const line of projectsSection.lines) {
-      if (!line.text) continue;
+      if (!line.text && !(line.links || []).length) continue;
       if (line.kind === 'entry' || !current) {
-        current = parseProjectLine(line.text);
+        current = { ...parseProjectLine(line.text), links: normalizeLinks(line.links) };
         projects.push(current);
       } else {
         current.bullets.push(line.text);
@@ -695,10 +713,13 @@ export function resumeToLatexPayload(content) {
 
   return {
     name: contact.name || '',
-    contact_line: [contact.phone, contact.location].filter(Boolean).join(' | '),
+    location: contact.location || '',
+    availability: contact.availability || '',
+    phone: contact.phone || '',
     email: contact.email || '',
     linkedin,
     github,
+    portfolio,
     summary,
     education: education.filter((entry) => entry.institution || entry.degree),
     experience: experience.filter((entry) => entry.company || entry.role),
@@ -767,65 +788,61 @@ function _linesToHtml(lines) {
 }
 
 export function resumeToHtml(content) {
-  // Print view matches the on-screen Jake's Resume document.
+  // Print view matches the student's Jake's Resume document.
   const data = resumeToLatexPayload(content);
-  const linkedin = (data.linkedin || '').replace(/^https?:\/\//, '');
-  const github = (data.github || '').replace(/^https?:\/\//, '');
-  const contactLine = escapeHtml(data.contact_line);
-  const links = [
+  const stripScheme = (url) => String(url || '').replace(/^https?:\/\//, '').replace(/\/$/, '');
+  const contactBits = [
+    data.phone ? escapeHtml(data.phone) : '',
     data.email ? escapeHtml(data.email) : '',
-    linkedin ? escapeHtml(linkedin) : '',
-    github ? escapeHtml(github) : '',
+    stripScheme(data.linkedin) ? escapeHtml(stripScheme(data.linkedin)) : '',
+    stripScheme(data.github) ? escapeHtml(stripScheme(data.github)) : '',
+    stripScheme(data.portfolio) ? escapeHtml(stripScheme(data.portfolio)) : '',
   ].filter(Boolean);
+  const line1 = [data.location, data.availability].filter(Boolean).map(escapeHtml).join(' | ');
 
-  const row = (left, right, strong = false) => {
-    if (!left && !right) return '';
-    const tag = strong ? 'strong' : 'span';
-    return `<div class="row"><${tag} class="left">${escapeHtml(left)}</${tag}><span class="right">${escapeHtml(right)}</span></div>`;
+  const entry = (left, right, subLeft, subRight) => {
+    if (!left && !right && !subLeft && !subRight) return '';
+    return `<div class="entry"><div class="row"><strong class="left">${escapeHtml(left)}</strong><strong class="right">${escapeHtml(right)}</strong></div><div class="row sub"><span class="left">${escapeHtml(subLeft)}</span><span class="right">${escapeHtml(subRight)}</span></div></div>`;
   };
   const bullets = (items) =>
     (items || []).filter(Boolean).length
       ? `<ul>${(items || []).filter(Boolean).map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul>`
       : '';
 
-  const education = (data.education || [])
-    .map(
-      (entry) =>
-        `<div class="entry">${row(entry.institution, entry.location, true)}${row(entry.degree, entry.dates)}${bullets(entry.details)}</div>`,
-    )
-    .join('');
   const experience = (data.experience || [])
-    .map(
-      (entry) =>
-        `<div class="entry">${row(entry.company, entry.dates, true)}${row(entry.role, entry.location)}${bullets(entry.bullets)}</div>`,
-    )
+    .map((item) => `${entry(item.company, item.dates, item.role, item.location)}${bullets(item.bullets)}`)
     .join('');
   const projects = (data.projects || [])
-    .map(
-      (entry) =>
-        `<div class="entry">${row(entry.context ? `${entry.name} | ${entry.context}` : entry.name, entry.dates, true)}${bullets(entry.bullets)}</div>`,
-    )
+    .map((item) => {
+      const title = [item.name, item.context].filter(Boolean).join(' -- ');
+      const links = (item.links || [])
+        .filter((link) => link.url)
+        .map((link) => ` | <span class="link">${escapeHtml(link.label || stripScheme(link.url))}</span>`)
+        .join('');
+      return `<div class="entry"><div class="row"><strong class="left">${escapeHtml(title)}${links}</strong><strong class="right">${escapeHtml(item.dates)}</strong></div></div>${bullets(item.bullets)}`;
+    })
+    .join('');
+  const education = (data.education || [])
+    .map((item) => `${entry(item.institution, item.dates, item.degree, item.location)}${bullets(item.details)}`)
     .join('');
   const awards = (data.awards || [])
     .map(
-      (entry) =>
-        `<div class="entry">${row(entry.org ? `${entry.title} | ${entry.org}` : entry.title, entry.year, true)}</div>`,
+      (item) =>
+        `<div class="entry"><div class="row"><strong class="left">${escapeHtml(item.title)}${item.org ? ` | <em>${escapeHtml(item.org)}</em>` : ''}</strong><strong class="right">${escapeHtml(item.year)}</strong></div></div>`,
     )
     .join('');
   const skills = (data.skills || [])
     .map(
       (skill) =>
-        `<p class="skills">${skill.category ? `<strong>${escapeHtml(skill.category)}: </strong>` : ''}${escapeHtml(skill.items)}</p>`,
+        `<p class="skills">${skill.category ? `<strong>${escapeHtml(skill.category)}:</strong> ` : ''}${escapeHtml(skill.items)}</p>`,
     )
     .join('');
   const extra = (data.extra_sections || [])
     .map(
-      (section) =>
-        `<section><h2>${escapeHtml(section.heading)}</h2>${bullets(section.items)}</section>`,
+      (section) => `<section><h2>${escapeHtml(section.heading)}</h2>${bullets(section.items)}</section>`,
     )
     .join('');
-  const section = (title, body) =>
-    body ? `<section><h2>${title}</h2>${body}</section>` : '';
+  const section = (title, body) => (body ? `<section><h2>${title}</h2>${body}</section>` : '');
 
   return `<!doctype html>
 <html>
@@ -834,17 +851,19 @@ export function resumeToHtml(content) {
 <title>${escapeHtml(data.name || 'Resume')}</title>
 <style>
   * { box-sizing: border-box; }
-  body { margin: 0; background: #fff; color: #111; font-family: 'Times New Roman', Georgia, serif; }
-  .page { max-width: 8.5in; margin: 0 auto; padding: 0.6in 0.65in; }
-  h1 { font-size: 28pt; line-height: 1.05; margin: 0; text-align: center; font-variant: small-caps; }
-  .contact { font-size: 10pt; color: #333; line-height: 1.5; margin: 4pt 0 0; text-align: center; }
-  section { margin-top: 10pt; }
-  h2 { font-size: 10pt; font-variant: small-caps; margin: 0 0 4pt; padding-bottom: 2pt; border-bottom: 1px solid #8b8b8b; }
-  .row { display: flex; justify-content: space-between; gap: 12pt; font-size: 10.5pt; }
+  body { margin: 0; background: #fff; color: #111; font-family: 'Source Sans Pro', 'Segoe UI', Helvetica, Arial, sans-serif; }
+  .page { max-width: 8.5in; margin: 0 auto; padding: 0.53in 0.62in 0.5in; }
+  h1 { font-size: 26pt; line-height: 1.05; margin: 0; text-align: center; font-variant: small-caps; font-weight: 700; }
+  .contact { font-size: 10pt; color: #333; line-height: 1.5; margin: 2pt 0 0; text-align: center; }
+  .contact .link { color: #2F80ED; }
+  section { margin-top: 7pt; }
+  h2 { font-size: 14pt; font-weight: 700; margin: 0 0 5pt; padding-bottom: 1pt; border-bottom: 1px solid #333; }
+  .row { display: flex; justify-content: space-between; gap: 12pt; font-size: 11pt; }
+  .row.sub { font-size: 10pt; }
   .row .right { white-space: nowrap; }
-  .entry { margin-top: 5pt; }
-  ul { margin: 2pt 0 0; padding-left: 16pt; }
-  li { font-size: 10pt; line-height: 1.35; margin: 0 0 1pt; }
+  .entry { margin-top: 3pt; }
+  ul { margin: 2pt 0 0; padding-left: 0.19in; font-size: 10pt; }
+  li { line-height: 1.35; margin: 0 0 1pt; }
   p { margin: 0; }
   p.skills { font-size: 10pt; line-height: 1.4; margin: 0 0 1pt; }
   @media print { @page { margin: 0.5in; } .page { padding: 0; max-width: none; } }
@@ -854,14 +873,14 @@ export function resumeToHtml(content) {
   <main class="page">
     <h1>${escapeHtml(data.name || 'Your name')}</h1>
     <div class="contact">
-      ${contactLine ? `<div>${contactLine}</div>` : ''}
-      ${links.length ? `<div>${links.join(' &nbsp;·&nbsp; ')}</div>` : ''}
+      ${line1 ? `<div>${line1}</div>` : ''}
+      ${contactBits.length ? `<div>${contactBits.join(' | ')}</div>` : ''}
     </div>
     ${section('Summary', data.summary ? `<p class="skills">${escapeHtml(data.summary)}</p>` : '')}
+    ${section('Experience', experience)}
+    ${section('Projects', projects)}
     ${section('Education', education)}
-    ${section('Work Experience', experience)}
-    ${section('Personal Projects', projects)}
-    ${section('Awards & Honors', awards)}
+    ${section('Awards', awards)}
     ${section('Technical Skills', skills)}
     ${extra || '<p class="skills">Add your experience to build this resume.</p>'}
   </main>

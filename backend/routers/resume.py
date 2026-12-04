@@ -44,10 +44,16 @@ class ExperienceEntry(BaseModel):
     bullets: list[str] = Field(default_factory=list)
 
 
+class ProjectLink(BaseModel):
+    label: str = ""
+    url: str = ""
+
+
 class ProjectEntry(BaseModel):
     name: str = ""
     context: str = ""
     dates: str = ""
+    links: list[ProjectLink] = Field(default_factory=list)
     bullets: list[str] = Field(default_factory=list)
 
 
@@ -70,10 +76,13 @@ class ExtraSection(BaseModel):
 class ResumeExportRequest(BaseModel):
     format: Literal["pdf", "tex"] = "pdf"
     name: str = ""
-    contact_line: str = ""
+    location: str = ""
+    availability: str = ""
+    phone: str = ""
     email: str = ""
     linkedin: str = ""
     github: str = ""
+    portfolio: str = ""
     summary: str = ""
     education: list[EducationEntry] = Field(default_factory=list)
     experience: list[ExperienceEntry] = Field(default_factory=list)

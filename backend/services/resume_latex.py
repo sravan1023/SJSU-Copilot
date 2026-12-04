@@ -1,9 +1,9 @@
-"""Jake's Resume LaTeX export.
+"""Jake's Resume LaTeX export — the student's own template.
 
-The template is the standard Jake Gutierrez / sb2nov resume (MIT). User text is
-always escaped before it reaches LaTeX; raw TeX is never accepted from the
-client. The PDF path strips the two pdfTeX-only ATS lines before invoking
-tectonic, whose engine is XeTeX.
+The layout, macros, fonts and spacing below mirror the .tex source the
+student pastes into Overleaf. User text is always escaped before it reaches
+LaTeX; raw TeX is never accepted from the client. The PDF path strips the two
+pdfTeX-only ATS lines before invoking tectonic, whose engine is XeTeX.
 """
 
 from __future__ import annotations
@@ -56,6 +56,12 @@ def _text(value) -> str:
     return escape_latex(value).strip()
 
 
+def _display_url(value: str) -> str:
+    """Short link text: strip the scheme and any trailing slash."""
+    text = re.sub(r"^https?://", "", str(value or "").strip())
+    return escape_latex(text.rstrip("/"))
+
+
 def _clean_items(items) -> list[str]:
     if not isinstance(items, list):
         return []
@@ -63,46 +69,41 @@ def _clean_items(items) -> list[str]:
 
 
 def _header(data: dict) -> str:
-    name = _text(data.get("name"))
-    contact = _text(data.get("contact_line"))
+    name = _text(data.get("name")) or "Your Name"
+    location = _text(data.get("location"))
+    availability = _text(data.get("availability"))
+    phone = _text(data.get("phone"))
     email = str(data.get("email") or "").strip()
     linkedin = str(data.get("linkedin") or "").strip()
     github = str(data.get("github") or "").strip()
+    portfolio = str(data.get("portfolio") or "").strip()
 
-    links = []
+    line1 = " $|$ ".join(part for part in (location, availability) if part)
+
+    items = []
+    if phone:
+        items.append(phone)
     if email:
-        links.append(
-            r"\href{"
-            + _url(email, email=True)
-            + r"}{\raisebox{-0.2\height}\faEnvelope\ \underline{"
-            + _text(email)
-            + r"}}"
-        )
+        items.append(r"\href{" + _url(email, email=True) + "}{" + _text(email) + "}")
     if linkedin:
-        display = re.sub(r"^https?://", "", linkedin)
-        links.append(
-            r"\href{"
-            + _url(linkedin)
-            + r"}{\raisebox{-0.2\height}\faLinkedin\ \underline{"
-            + _text(display)
-            + r"}}"
-        )
+        items.append(r"\href{" + _url(linkedin) + "}{" + _display_url(linkedin) + "}")
     if github:
-        display = re.sub(r"^https?://", "", github)
-        links.append(
-            r"\href{"
-            + _url(github)
-            + r"}{\raisebox{-0.2\height}\faGithub\ \underline{"
-            + _text(display)
-            + r"}}"
-        )
+        items.append(r"\href{" + _url(github) + "}{" + _display_url(github) + "}")
+    if portfolio:
+        items.append(r"\href{" + _url(portfolio) + "}{" + _display_url(portfolio) + "}")
 
-    lines = [r"\begin{center}", r"    {\Huge\scshape " + (name or "Your Name") + r"} \\[2pt]"]
-    if contact:
-        lines.append(r"    \small " + contact + r" \\[1pt]")
-    if links:
-        lines.append(r"    \small " + " ~ ".join(links))
+    lines = [
+        r"\begin{center}",
+        r"    \vspace{-10pt}",
+        r"    {\Huge \scshape " + name + r"} \\ \vspace{1pt}",
+    ]
+    if line1:
+        lines.append("    " + line1 + r" \\ \vspace{1pt}")
+    if items:
+        lines.append(r"    \small ")
+        lines.append("    \\ " + " $|$\n    ".join(items))
     lines.append(r"\end{center}")
+    lines.append(r"\vspace{-10pt}")
     return "\n".join(lines)
 
 
@@ -110,36 +111,24 @@ def _summary(data: dict) -> str:
     summary = _text(data.get("summary"))
     if not summary:
         return ""
-    return "\\section{Summary}\n\\small{" + summary + "}\n"
+    return "\\section{Summary}\n\n{\\small\n" + summary + "\n}\n"
 
 
-def _education(entries) -> str:
-    blocks = []
-    for entry in entries or []:
-        if not isinstance(entry, dict):
-            continue
-        institution = _text(entry.get("institution"))
-        degree = _text(entry.get("degree"))
-        if not institution and not degree:
-            continue
-        block = (
-            "    \\resumeSubheading\n"
-            f"      {{{institution}}}{{{_text(entry.get('location'))}}}\n"
-            f"      {{{degree}}}{{{_text(entry.get('dates'))}}}"
-        )
-        details = _clean_items(entry.get("details"))
-        if details:
-            block += "\n      \\resumeItemListStart\n"
-            block += "\n".join(f"        \\resumeItem{{{_text(item)}}}" for item in details)
-            block += "\n      \\resumeItemListEnd"
-        blocks.append(block)
-    if not blocks:
+def _bullets(items) -> str:
+    clean = [_text(item) for item in _clean_items(items)]
+    if not clean:
         return ""
+    body = "\n".join(f"  \\item {item}" for item in clean)
+    return "\\begin{resumeBullets}\n" + body + "\n\\end{resumeBullets}\n"
+
+
+def _entry(company: str, dates: str, role: str, location: str) -> str:
     return (
-        "\\section{Education}\n"
-        "  \\resumeSubHeadingListStart\n"
-        + "\n\n".join(blocks)
-        + "\n  \\resumeSubHeadingListEnd\n"
+        "\\resumeEntry\n"
+        f"  {{{company}}}\n"
+        f"  {{{dates}}}\n"
+        f"  {{{role}}}\n"
+        f"  {{{location}}}\n"
     )
 
 
@@ -152,25 +141,31 @@ def _experience(entries) -> str:
         role = _text(entry.get("role"))
         if not company and not role:
             continue
-        block = (
-            "    \\resumeSubheading\n"
-            f"      {{{company or role}}}{{{_text(entry.get('dates'))}}}\n"
-            f"      {{{role if company else ''}}}{{{_text(entry.get('location'))}}}"
-        )
-        bullets = _clean_items(entry.get("bullets"))
+        block = _entry(company or role, _text(entry.get("dates")), role if company else "", _text(entry.get("location")))
+        bullets = _bullets(entry.get("bullets"))
         if bullets:
-            block += "\n      \\resumeItemListStart\n"
-            block += "\n".join(f"        \\resumeItem{{{_text(bullet)}}}" for bullet in bullets)
-            block += "\n      \\resumeItemListEnd"
-        blocks.append(block)
+            block += "\n" + bullets
+        blocks.append(block.rstrip())
     if not blocks:
         return ""
-    return (
-        "\\section{Work Experience}\n"
-        "  \\resumeSubHeadingListStart\n"
-        + "\n\n".join(blocks)
-        + "\n  \\resumeSubHeadingListEnd\n"
-    )
+    return "\\section{Experience}\n\n" + "\n\n".join(blocks) + "\n"
+
+
+def _project_links(links) -> str:
+    parts = []
+    for link in links or []:
+        if not isinstance(link, dict):
+            continue
+        url = str(link.get("url") or "").strip()
+        if not url:
+            continue
+        label = _text(link.get("label")) or _display_url(url)
+        parts.append(
+            "$|$\n"
+            r"\href{" + _url(url) + "}\n"
+            r"  {\textcolor{linkblue}{" + label + "}}"
+        )
+    return "\n".join(parts)
 
 
 def _projects(entries) -> str:
@@ -182,27 +177,43 @@ def _projects(entries) -> str:
         if not name:
             continue
         context = _text(entry.get("context"))
-        label = f"\\textbf{{{name}}}"
-        if context:
-            label += f" $|$ \\emph{{{context}}}"
-        block = (
-            "    \\resumeProjectHeading\n"
-            f"      {{{label}}}{{{_text(entry.get('dates'))}}}"
-        )
-        bullets = _clean_items(entry.get("bullets"))
+        title = name if not context else name + " -- " + context
+        head = "\\textbf{" + title + "}\n" + _project_links(entry.get("links"))
+        dates = _text(entry.get("dates"))
+        if dates:
+            head += "\n" + r"\hfill\textbf{" + dates + "}"
+        bullets = _bullets(entry.get("bullets"))
+        block = head.strip()
         if bullets:
-            block += "\n      \\resumeItemListStart\n"
-            block += "\n".join(f"        \\resumeItem{{{_text(bullet)}}}" for bullet in bullets)
-            block += "\n      \\resumeItemListEnd"
+            block += "\n\n" + bullets.rstrip()
         blocks.append(block)
     if not blocks:
         return ""
-    return (
-        "\\section{Personal Projects}\n"
-        "  \\resumeSubHeadingListStart\n"
-        + "\n\n".join(blocks)
-        + "\n  \\resumeSubHeadingListEnd\n"
-    )
+    return "\\section{Projects}\n\n" + "\n\n".join(blocks) + "\n"
+
+
+def _education(entries) -> str:
+    blocks = []
+    for entry in entries or []:
+        if not isinstance(entry, dict):
+            continue
+        institution = _text(entry.get("institution"))
+        degree = _text(entry.get("degree"))
+        if not institution and not degree:
+            continue
+        block = _entry(
+            institution or degree,
+            _text(entry.get("dates")),
+            degree if institution else "",
+            _text(entry.get("location")),
+        )
+        details = _bullets(entry.get("details"))
+        if details:
+            block += "\n" + details
+        blocks.append(block.rstrip())
+    if not blocks:
+        return ""
+    return "\\section{Education}\n\n" + "\n\n".join(blocks) + "\n"
 
 
 def _awards(entries) -> str:
@@ -214,25 +225,20 @@ def _awards(entries) -> str:
         if not title:
             continue
         org = _text(entry.get("org"))
-        label = f"\\textbf{{{title}}}"
+        year = _text(entry.get("year"))
+        head = "\\textbf{" + title + "}"
         if org:
-            label += f" $|$ \\emph{{{org}}}"
-        blocks.append(
-            "    \\resumeProjectHeading\n"
-            f"      {{{label}}}{{{_text(entry.get('year'))}}}"
-        )
+            head += " $|$ \\emph{" + org + "}"
+        if year:
+            head += "\n" + r"\hfill\textbf{" + year + "}"
+        blocks.append(head)
     if not blocks:
         return ""
-    return (
-        "\\section{Awards \\& Honors}\n"
-        "  \\resumeSubHeadingListStart\n"
-        + "\n\n".join(blocks)
-        + "\n  \\resumeSubHeadingListEnd\n"
-    )
+    return "\\section{Awards}\n\n" + "\n\n".join(blocks) + "\n"
 
 
 def _skills(entries) -> str:
-    lines = []
+    rows = []
     for entry in entries or []:
         if not isinstance(entry, dict):
             continue
@@ -240,18 +246,17 @@ def _skills(entries) -> str:
         if not items:
             continue
         category = _text(entry.get("category"))
-        prefix = f"\\textbf{{{category}}}{{: }}" if category else ""
-        lines.append(f"        {prefix}{{{items}}} \\\\")
-    if not lines:
+        if category:
+            rows.append("\\textbf{" + category + ":}\n" + items)
+        else:
+            rows.append(items)
+    if not rows:
         return ""
     return (
-        "\\section{Technical Skills}\n"
-        "\\vspace{-7pt}\n"
-        "\\begin{itemize}[leftmargin=0.15in, label={}]\n"
-        "\\small{\\item{\n"
-        + "\n".join(lines)
-        + "\n}}\n"
-        "\\end{itemize}\n"
+        "\\section{Technical Skills}\n\n"
+        "{\\small\n"
+        + "\\\\\n\n".join(rows)
+        + "\n}\n"
     )
 
 
@@ -261,80 +266,77 @@ def _extra_sections(sections) -> str:
         if not isinstance(section, dict):
             continue
         heading = _text(section.get("heading"))
-        items = _clean_items(section.get("items"))
+        items = [_text(item) for item in _clean_items(section.get("items"))]
         if not heading or not items:
             continue
         blocks.append(
-            f"\\section{{{heading}}}\n"
-            "  \\resumeSubHeadingListStart\n"
-            + "\n".join(f"    \\resumeItem{{{_text(item)}}}" for item in items)
-            + "\n  \\resumeSubHeadingListEnd\n"
+            f"\\section{{{heading}}}\n\n"
+            + "\\begin{resumeBullets}\n"
+            + "\n".join(f"  \\item {item}" for item in items)
+            + "\n\\end{resumeBullets}\n"
         )
-    return "\n".join(blocks)
+    return "\n".join(block.rstrip() for block in blocks)
 
 
 PREAMBLE = r"""
-%-------------------------
-% Jake's Resume — based on Jake Gutierrez / sb2nov resume
-% License: MIT
-%------------------------
 \documentclass[letterpaper,11pt]{article}
+
+\usepackage[
+  margin=0.62in,
+  top=0.53in,
+  bottom=0.50in
+]{geometry}
+
+\IfFileExists{sourcesanspro.sty}
+  {\usepackage[sfdefault]{sourcesanspro}}
+  {\usepackage[scaled=0.95]{helvet}
+   \renewcommand{\familydefault}{\sfdefault}}
+
 \usepackage[T1]{fontenc}
-\usepackage{lmodern}
-\usepackage{latexsym}
-\usepackage[empty]{fullpage}
-\usepackage{titlesec}
-\usepackage{marvosym}
-\usepackage[usenames,dvipsnames]{color}
-\usepackage{verbatim}
-\usepackage{enumitem}
-\usepackage[hidelinks]{hyperref}
-\usepackage{fancyhdr}
 \usepackage[english]{babel}
-\usepackage{tabularx}
-\usepackage{fontawesome}
-\usepackage{multicol}
-\setlength{\multicolsep}{-3.0pt}
-\setlength{\columnsep}{-1pt}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage[hidelinks]{hyperref}
+\usepackage{xcolor}
+
 \input{glyphtounicode}
-\pagestyle{fancy}
-\fancyhf{}
-\fancyfoot{}
-\renewcommand{\headrulewidth}{0pt}
-\renewcommand{\footrulewidth}{0pt}
-\addtolength{\oddsidemargin}{-0.6in}
-\addtolength{\evensidemargin}{-0.5in}
-\addtolength{\textwidth}{1.19in}
-\addtolength{\topmargin}{-.7in}
-\addtolength{\textheight}{1.4in}
-\urlstyle{same}
-\raggedbottom
-\raggedright
-\setlength{\tabcolsep}{0in}
-\titleformat{\section}{
-  \vspace{-7pt}\scshape\raggedright\large\bfseries
-}{}{0em}{}[\color{black}\titlerule \vspace{0pt}]
 \pdfgentounicode=1
-\newcommand{\resumeItem}[1]{\item\small{{#1 \vspace{-3pt}}}}
-\newcommand{\resumeSubheading}[4]{
-  \vspace{-3pt}\item
-    \begin{tabular*}{1.0\textwidth}[t]{l@{\extracolsep{\fill}}r}
-      \textbf{#1} & \textbf{\small #2} \\
-      \textit{\small#3} & \textit{\small #4} \\
-    \end{tabular*}\vspace{-7pt}
+
+\definecolor{linkblue}{HTML}{2F80ED}
+
+\pagestyle{empty}
+\raggedright
+\setlength{\parindent}{0pt}
+\urlstyle{same}
+
+\titleformat{\section}
+  {\large\bfseries}
+  {}
+  {0pt}
+  {}
+  [\titlerule]
+
+\titlespacing*{\section}{0pt}{7pt}{5pt}
+
+\newcommand{\resumeEntry}[4]{%
+  \textbf{#1}\hfill\textbf{#2}\\[-1pt]
+  {\small #3}\hfill{\small #4}\par
 }
-\newcommand{\resumeProjectHeading}[2]{
-  \vspace{-3pt}\item
-    \begin{tabular*}{1.0\textwidth}[t]{l@{\extracolsep{\fill}}r}
-      \textbf{#1} & \textbf{\small #2} \\
-    \end{tabular*}\vspace{-7pt}
+
+\newenvironment{resumeBullets}{%
+  \begin{itemize}[
+    leftmargin=0.19in,
+    topsep=2pt,
+    itemsep=1pt,
+    parsep=0pt,
+    partopsep=0pt
+  ]
+  \small
+}{%
+  \end{itemize}
+  \vspace{1pt}
 }
-\renewcommand\labelitemi{$\vcenter{\hbox{\tiny$\bullet$}}$}
-\renewcommand\labelitemii{$\vcenter{\hbox{\tiny$\bullet$}}$}
-\newcommand{\resumeSubHeadingListStart}{\begin{itemize}[leftmargin=0.0in, label={}]}
-\newcommand{\resumeSubHeadingListEnd}{\end{itemize}}
-\newcommand{\resumeItemListStart}{\begin{itemize}}
-\newcommand{\resumeItemListEnd}{\end{itemize}\vspace{0pt}}
+
 \begin{document}
 """
 
@@ -342,13 +344,13 @@ FOOTER = "\n\\end{document}\n"
 
 
 def build_jake_tex(data: dict) -> str:
-    """Build a complete Jake's Resume document from escaped, structured data."""
+    """Build the student's Jake's Resume document from escaped, structured data."""
     body = [
         _header(data),
         _summary(data),
-        _education(data.get("education")),
         _experience(data.get("experience")),
         _projects(data.get("projects")),
+        _education(data.get("education")),
         _awards(data.get("awards")),
         _skills(data.get("skills")),
         _extra_sections(data.get("extra_sections")),

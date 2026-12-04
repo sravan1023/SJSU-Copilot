@@ -112,12 +112,9 @@ function LineInput({
 
 function JakeSection({ title, onAdd, addLabel, children }) {
   return (
-    <section className="group/jsection mt-4">
-      <div className="flex items-center gap-2 border-b border-[#8b8b8b] pb-0.5">
-        <h2
-          className="min-w-0 flex-1 text-[11px] font-bold text-[#111]"
-          style={{ fontVariantCaps: 'small-caps' }}
-        >
+    <section className="group/jsection mt-[7pt]">
+      <div className="flex items-center gap-2 border-b border-[#333] pb-[1pt]">
+        <h2 className="min-w-0 flex-1 text-[17px] font-bold leading-tight text-[#111]">
           {title}
         </h2>
         {onAdd && (
@@ -558,6 +555,55 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
     removeEntryBlock(/^(awards?|honors?)$/i, blockIndex);
   };
 
+  const setProjectLinks = (blockIndex, links) => {
+    setContent((current) => {
+      const section = (current.sections || []).find((item) =>
+        /^(projects?|project experience)$/i.test(item.heading),
+      );
+      if (!section) return current;
+      const blocks = splitBlocks(section);
+      const block = blocks[blockIndex];
+      if (!block) return current;
+      return {
+        ...current,
+        sections: current.sections.map((item) =>
+          item.id === section.id
+            ? {
+                ...item,
+                lines: item.lines.map((line) =>
+                  line.id === block.entryLine.id ? { ...line, links } : line,
+                ),
+              }
+            : item,
+        ),
+      };
+    });
+    markDirty();
+  };
+
+  const updateProjectLink = (blockIndex, linkIndex, field, value) => {
+    const section = sections.find((item) => /^(projects?|project experience)$/i.test(item.heading));
+    const block = splitBlocks(section)[blockIndex];
+    const links = [...(block?.entryLine.links || [])];
+    links[linkIndex] = { ...(links[linkIndex] || { label: '', url: '' }), [field]: value };
+    setProjectLinks(blockIndex, links.filter((link) => link.label || link.url));
+  };
+
+  const addProjectLink = (blockIndex) => {
+    const section = sections.find((item) => /^(projects?|project experience)$/i.test(item.heading));
+    const block = splitBlocks(section)[blockIndex];
+    setProjectLinks(blockIndex, [...(block?.entryLine.links || []), { label: '', url: '' }]);
+  };
+
+  const removeProjectLink = (blockIndex, linkIndex) => {
+    const section = sections.find((item) => /^(projects?|project experience)$/i.test(item.heading));
+    const block = splitBlocks(section)[blockIndex];
+    setProjectLinks(
+      blockIndex,
+      (block?.entryLine.links || []).filter((_, i) => i !== linkIndex),
+    );
+  };
+
   const updateExtraHeading = (sectionId, heading) => {
     setContent((current) => ({
       ...current,
@@ -790,6 +836,31 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
 
   const linkedin = (contact.links || []).find((link) => /linkedin\.com/i.test(link)) || '';
   const github = (contact.links || []).find((link) => /github\.com/i.test(link)) || '';
+  const portfolio =
+    (contact.links || []).find(
+      (link) => !/linkedin\.com/i.test(link) && !/github\.com/i.test(link),
+    ) || '';
+
+  // First non-LinkedIn/GitHub link slot is the portfolio/website link.
+  const setPortfolio = (value) => {
+    const clean = String(value || '').trim();
+    setContent((current) => {
+      const links = [...(current.contact?.links || [])];
+      const isPortfolio = (link) => !/linkedin\.com/i.test(link) && !/github\.com/i.test(link);
+      const index = links.findIndex(isPortfolio);
+      const normalized =
+        clean && !/^(?:https?:\/\/|mailto:)/i.test(clean) ? `https://${clean}` : clean;
+      if (!normalized) {
+        if (index >= 0) links.splice(index, 1);
+      } else if (index >= 0) {
+        links[index] = normalized;
+      } else {
+        links.push(normalized);
+      }
+      return { ...current, contact: { ...current.contact, links } };
+    });
+    markDirty();
+  };
 
   const detailPlaceholder = (heading) => {
     const h = String(heading || '').toLowerCase();
@@ -930,8 +1001,11 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
 
                 <div className="overflow-x-auto pb-2">
                   <article
-                    className="resume-paper mx-auto w-full max-w-[8.5in] bg-white px-10 py-10 text-[#111] shadow-[0_1px_3px_rgba(16,24,40,0.08),0_18px_40px_-24px_rgba(16,24,40,0.28)]"
-                    style={{ fontFamily: "'Times New Roman', Georgia, serif" }}
+                    className="resume-paper mx-auto w-full max-w-[8.5in] bg-white px-10 py-8 text-[#111] shadow-[0_1px_3px_rgba(16,24,40,0.08),0_18px_40px_-24px_rgba(16,24,40,0.28)]"
+                    style={{
+                      fontFamily:
+                        "'Source Sans Pro', 'Segoe UI', Helvetica, Arial, sans-serif",
+                    }}
                     aria-label="Jake's Resume document. Click any field to edit."
                   >
                     {/* ── Header ─────────────────────────────────────────── */}
@@ -944,7 +1018,26 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
                         className={`${PAPER_INPUT} w-full text-center text-[30px] font-bold leading-tight`}
                         style={{ fontVariantCaps: 'small-caps' }}
                       />
-                      <div className="mt-1 flex flex-wrap items-center justify-center gap-x-1 gap-y-0.5 text-[11px] text-[#333]">
+                      <div className="mt-[1pt] flex flex-wrap items-center justify-center gap-x-1 gap-y-0.5 text-[11px] text-[#333]">
+                        <input
+                          value={contact.location || ''}
+                          onChange={(event) => setContactField('location', event.target.value)}
+                          placeholder="City, ST"
+                          aria-label="Location"
+                          size={Math.max(10, (contact.location || 'City, ST').length)}
+                          className={`${PAPER_INPUT} min-w-[10ch] text-center`}
+                        />
+                        <span aria-hidden="true">|</span>
+                        <input
+                          value={contact.availability || ''}
+                          onChange={(event) => setContactField('availability', event.target.value)}
+                          placeholder="Available Jan. 2027"
+                          aria-label="Availability"
+                          size={Math.max(14, (contact.availability || 'Available Jan. 2027').length)}
+                          className={`${PAPER_INPUT} min-w-[14ch] text-center`}
+                        />
+                      </div>
+                      <div className="mt-[1pt] flex flex-wrap items-center justify-center gap-x-1 gap-y-0.5 text-[11px] text-[#333]">
                         <input
                           value={contact.phone || ''}
                           onChange={(event) => setContactField('phone', event.target.value)}
@@ -955,16 +1048,6 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
                         />
                         <span aria-hidden="true">|</span>
                         <input
-                          value={contact.location || ''}
-                          onChange={(event) => setContactField('location', event.target.value)}
-                          placeholder="location"
-                          aria-label="Location"
-                          size={Math.max(10, (contact.location || 'location').length)}
-                          className={`${PAPER_INPUT} min-w-[10ch] text-center`}
-                        />
-                      </div>
-                      <div className="mt-0.5 flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[11px] text-[#333]">
-                        <input
                           value={contact.email || ''}
                           onChange={(event) => setContactField('email', event.target.value)}
                           placeholder="email"
@@ -972,21 +1055,32 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
                           size={Math.max(14, (contact.email || 'email').length)}
                           className={`${PAPER_INPUT} min-w-[14ch] text-center`}
                         />
+                        <span aria-hidden="true">|</span>
                         <input
                           value={linkedin}
                           onChange={(event) => setLinkFor(/linkedin\.com/i, event.target.value)}
                           placeholder="linkedin.com/in/you"
                           aria-label="LinkedIn URL"
                           size={Math.max(16, (linkedin || 'linkedin.com/in/you').length)}
-                          className={`${PAPER_INPUT} min-w-[16ch] text-center`}
+                          className={`${PAPER_INPUT} min-w-[16ch] text-center text-[#2F80ED]`}
                         />
+                        <span aria-hidden="true">|</span>
                         <input
                           value={github}
                           onChange={(event) => setLinkFor(/github\.com/i, event.target.value)}
                           placeholder="github.com/you"
                           aria-label="GitHub URL"
                           size={Math.max(14, (github || 'github.com/you').length)}
-                          className={`${PAPER_INPUT} min-w-[14ch] text-center`}
+                          className={`${PAPER_INPUT} min-w-[14ch] text-center text-[#2F80ED]`}
+                        />
+                        <span aria-hidden="true">|</span>
+                        <input
+                          value={portfolio}
+                          onChange={(event) => setPortfolio(event.target.value)}
+                          placeholder="your-site.com"
+                          aria-label="Portfolio or website URL"
+                          size={Math.max(12, (portfolio || 'your-site.com').length)}
+                          className={`${PAPER_INPUT} min-w-[12ch] text-center text-[#2F80ED]`}
                         />
                       </div>
                     </header>
@@ -998,155 +1092,16 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
                         onChange={(event) => updateSummary(event.target.value)}
                         placeholder="One or two lines: year, major, what you build, what you want next…"
                         ariaLabel="Summary"
-                        className="mt-1 w-full text-[11.5px] leading-relaxed"
-                        style={{ fontSize: '11.5px', lineHeight: 1.5 }}
+                        className="mt-1 w-full text-[11px] leading-relaxed"
+                        style={{ fontSize: '11px', lineHeight: 1.45 }}
                       />
                     </JakeSection>
 
                     {/* ── Education ──────────────────────────────────────── */}
-                    <JakeSection
-                      title="Education"
-                      onAdd={() => addEntryBlock(/^education$/i, 'Education')}
-                      addLabel="Add school"
-                    >
-                      {educationBlocks.length === 0 && (
-                        <button
-                          type="button"
-                          onClick={() => addEntryBlock(/^education$/i, 'Education')}
-                          className="mt-2 inline-flex items-center gap-1 text-[11px] text-[#777] hover:text-[#111]"
-                        >
-                          <Plus size={11} aria-hidden="true" /> Add your school
-                        </button>
-                      )}
-                      {educationBlocks.map((block, blockIndex) => {
-                        const parsed = parseEducationLine(block.entryLine.text || '');
-                        return (
-                          <div key={block.entryLine.id} className="group mt-2">
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="flex min-w-0 flex-1 items-start justify-between gap-4">
-                                <input
-                                  value={parsed.institution}
-                                  onChange={(event) =>
-                                    updateEntryField(
-                                      /^education$/i,
-                                      blockIndex,
-                                      'institution',
-                                      event.target.value,
-                                      parseEducationLine,
-                                      formatEducationEntry,
-                                    )
-                                  }
-                                  placeholder="School"
-                                  aria-label="School"
-                                  className={`${PAPER_INPUT} min-w-0 flex-1 text-[12px] font-bold`}
-                                />
-                                <input
-                                  value={parsed.location}
-                                  onChange={(event) =>
-                                    updateEntryField(
-                                      /^education$/i,
-                                      blockIndex,
-                                      'location',
-                                      event.target.value,
-                                      parseEducationLine,
-                                      formatEducationEntry,
-                                    )
-                                  }
-                                  placeholder="Location"
-                                  aria-label="School location"
-                                  className={`${PAPER_INPUT} w-32 shrink-0 text-right text-[11px] font-semibold`}
-                                />
-                              </div>
-                              <EntryControls
-                                label="school"
-                                upDisabled={blockIndex === 0}
-                                downDisabled={blockIndex === educationBlocks.length - 1}
-                                onUp={() => moveEntryBlock(/^education$/i, blockIndex, -1)}
-                                onDown={() => moveEntryBlock(/^education$/i, blockIndex, 1)}
-                                onRemove={() => removeEntryBlock(/^education$/i, blockIndex)}
-                              />
-                            </div>
-                            <div className="flex min-w-0 items-start justify-between gap-4">
-                              <input
-                                value={parsed.degree}
-                                onChange={(event) =>
-                                  updateEntryField(
-                                    /^education$/i,
-                                    blockIndex,
-                                    'degree',
-                                    event.target.value,
-                                    parseEducationLine,
-                                    formatEducationEntry,
-                                  )
-                                }
-                                placeholder="Degree, major"
-                                aria-label="Degree"
-                                className={`${PAPER_INPUT} min-w-0 flex-1 text-[11.5px] italic`}
-                              />
-                              <input
-                                value={parsed.dates}
-                                onChange={(event) =>
-                                  updateEntryField(
-                                    /^education$/i,
-                                    blockIndex,
-                                    'dates',
-                                    event.target.value,
-                                    parseEducationLine,
-                                    formatEducationEntry,
-                                  )
-                                }
-                                placeholder="Dates"
-                                aria-label="Education dates"
-                                className={`${PAPER_INPUT} w-32 shrink-0 text-right text-[11px] italic`}
-                              />
-                            </div>
-                            <ul className="ml-4 mt-0.5 list-disc space-y-0.5">
-                              {block.details.map((line) => (
-                                <li key={line.id} className="text-[11.5px] leading-snug">
-                                  <span className="flex items-start gap-1">
-                                    <LineInput
-                                      value={line.text}
-                                      onChange={(event) =>
-                                        updateLine(educationSection.id, line.id, {
-                                          text: event.target.value,
-                                          kind: 'bullet',
-                                        })
-                                      }
-                                      onEnter={() => addDetailLine(/^education$/i, 'Education', blockIndex)}
-                                      onBackspaceEmpty={() =>
-                                        removeDetailLine(/^education$/i, line.id)
-                                      }
-                                      placeholder={detailPlaceholder('education')}
-                                      ariaLabel="Education detail"
-                                      style={{ fontSize: '11.5px', lineHeight: 1.45 }}
-                                    />
-                                    <button
-                                      type="button"
-                                      onClick={() => removeDetailLine(/^education$/i, line.id)}
-                                      aria-label="Remove education detail"
-                                      className="shrink-0 rounded p-0.5 text-[#bbb] hover:bg-[#fdecec] hover:text-[#a3261a]"
-                                    >
-                                      <Trash2 size={10} aria-hidden="true" />
-                                    </button>
-                                  </span>
-                                </li>
-                              ))}
-                            </ul>
-                            <button
-                              type="button"
-                              onClick={() => addDetailLine(/^education$/i, 'Education', blockIndex)}
-                              className="ml-1 mt-0.5 inline-flex items-center gap-1 text-[10px] text-[#999] hover:text-[#111]"
-                            >
-                              <Plus size={10} aria-hidden="true" /> Add detail
-                            </button>
-                          </div>
-                        );
-                      })}
-                    </JakeSection>
 
                     {/* ── Work Experience ────────────────────────────────── */}
                     <JakeSection
-                      title="Work Experience"
+                      title="Experience"
                       onAdd={() =>
                         addEntryBlock(
                           /^(experience|work experience|professional experience|employment)$/i,
@@ -1191,7 +1146,7 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
                                   }
                                   placeholder="Company"
                                   aria-label="Company"
-                                  className={`${PAPER_INPUT} min-w-0 flex-1 text-[12px] font-bold`}
+                                  className={`${PAPER_INPUT} min-w-0 flex-1 text-[13px] font-bold`}
                                 />
                                 <input
                                   value={parsed.dates}
@@ -1234,7 +1189,7 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
                                 }
                                 placeholder="Role"
                                 aria-label="Role"
-                                className={`${PAPER_INPUT} min-w-0 flex-1 text-[11.5px] italic`}
+                                className={`${PAPER_INPUT} min-w-0 flex-1 text-[11px] italic`}
                               />
                               <input
                                 value={parsed.location}
@@ -1253,9 +1208,9 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
                                 className={`${PAPER_INPUT} w-32 shrink-0 text-right text-[11px] italic`}
                               />
                             </div>
-                            <ul className="ml-4 mt-0.5 list-disc space-y-0.5">
+                            <ul className="ml-[0.19in] mt-0.5 list-disc space-y-[1pt] text-[11px]">
                               {block.details.map((line) => (
-                                <li key={line.id} className="text-[11.5px] leading-snug">
+                                <li key={line.id} className="text-[11px] leading-snug">
                                   <span className="flex items-start gap-1">
                                     <LineInput
                                       value={line.text}
@@ -1269,7 +1224,7 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
                                       onBackspaceEmpty={() => removeDetailLine(pattern, line.id)}
                                       placeholder="What did you build, measure, or improve? Start with a verb…"
                                       ariaLabel="Role achievement"
-                                      style={{ fontSize: '11.5px', lineHeight: 1.45 }}
+                                      style={{ fontSize: '11px', lineHeight: 1.4 }}
                                     />
                                     <button
                                       type="button"
@@ -1297,7 +1252,7 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
 
                     {/* ── Projects ───────────────────────────────────────── */}
                     <JakeSection
-                      title="Personal Projects"
+                      title="Projects"
                       onAdd={() =>
                         addEntryBlock(/^(projects?|project experience)$/i, 'Projects')
                       }
@@ -1381,9 +1336,55 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
                                 onRemove={() => removeEntryBlock(pattern, blockIndex)}
                               />
                             </div>
-                            <ul className="ml-4 mt-0.5 list-disc space-y-0.5">
+                            {(block.entryLine.links || []).length > 0 && (
+                              <div className="mt-0.5 flex flex-wrap items-center gap-x-1 gap-y-0.5 text-[11px]">
+                                {(block.entryLine.links || []).map((link, linkIndex) => (
+                                  <span key={linkIndex} className="inline-flex items-center gap-0.5">
+                                    <span aria-hidden="true" className="text-[#999]">|</span>
+                                    <input
+                                      value={link.label || ''}
+                                      onChange={(event) =>
+                                        updateProjectLink(blockIndex, linkIndex, 'label', event.target.value)
+                                      }
+                                      placeholder="Live Demo"
+                                      aria-label="Project link label"
+                                      size={Math.max(8, ((link.label || 'Live Demo').length))}
+                                      className={`${PAPER_INPUT} min-w-[8ch] text-[#2F80ED]`}
+                                    />
+                                    <input
+                                      value={link.url || ''}
+                                      onChange={(event) =>
+                                        updateProjectLink(blockIndex, linkIndex, 'url', event.target.value)
+                                      }
+                                      placeholder="https://…"
+                                      aria-label="Project link URL"
+                                      size={Math.max(10, ((link.url || 'https://…').length))}
+                                      className={`${PAPER_INPUT} min-w-[10ch] text-[#777]`}
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => removeProjectLink(blockIndex, linkIndex)}
+                                      aria-label="Remove project link"
+                                      className="rounded p-0.5 text-[#bbb] hover:bg-[#fdecec] hover:text-[#a3261a]"
+                                    >
+                                      <Trash2 size={10} aria-hidden="true" />
+                                    </button>
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                            <div className="ml-1 mt-0.5 flex items-center gap-3">
+                              <button
+                                type="button"
+                                onClick={() => addProjectLink(blockIndex)}
+                                className="inline-flex items-center gap-1 text-[10px] text-[#999] hover:text-[#111]"
+                              >
+                                <Plus size={10} aria-hidden="true" /> Add link
+                              </button>
+                            </div>
+                            <ul className="ml-[0.19in] mt-0.5 list-disc space-y-[1pt] text-[11px]">
                               {block.details.map((line) => (
-                                <li key={line.id} className="text-[11.5px] leading-snug">
+                                <li key={line.id} className="text-[11px] leading-snug">
                                   <span className="flex items-start gap-1">
                                     <LineInput
                                       value={line.text}
@@ -1397,7 +1398,7 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
                                       onBackspaceEmpty={() => removeDetailLine(pattern, line.id)}
                                       placeholder="What does it do, and what did you use to build it?…"
                                       ariaLabel="Project bullet"
-                                      style={{ fontSize: '11.5px', lineHeight: 1.45 }}
+                                      style={{ fontSize: '11px', lineHeight: 1.4 }}
                                     />
                                     <button
                                       type="button"
@@ -1422,10 +1423,149 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
                         );
                       })}
                     </JakeSection>
+                    <JakeSection
+                      title="Education"
+                      onAdd={() => addEntryBlock(/^education$/i, 'Education')}
+                      addLabel="Add school"
+                    >
+                      {educationBlocks.length === 0 && (
+                        <button
+                          type="button"
+                          onClick={() => addEntryBlock(/^education$/i, 'Education')}
+                          className="mt-2 inline-flex items-center gap-1 text-[11px] text-[#777] hover:text-[#111]"
+                        >
+                          <Plus size={11} aria-hidden="true" /> Add your school
+                        </button>
+                      )}
+                      {educationBlocks.map((block, blockIndex) => {
+                        const parsed = parseEducationLine(block.entryLine.text || '');
+                        return (
+                          <div key={block.entryLine.id} className="group mt-2">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="flex min-w-0 flex-1 items-start justify-between gap-4">
+                                <input
+                                  value={parsed.institution}
+                                  onChange={(event) =>
+                                    updateEntryField(
+                                      /^education$/i,
+                                      blockIndex,
+                                      'institution',
+                                      event.target.value,
+                                      parseEducationLine,
+                                      formatEducationEntry,
+                                    )
+                                  }
+                                  placeholder="School"
+                                  aria-label="School"
+                                  className={`${PAPER_INPUT} min-w-0 flex-1 text-[13px] font-bold`}
+                                />
+                                <input
+                                  value={parsed.location}
+                                  onChange={(event) =>
+                                    updateEntryField(
+                                      /^education$/i,
+                                      blockIndex,
+                                      'location',
+                                      event.target.value,
+                                      parseEducationLine,
+                                      formatEducationEntry,
+                                    )
+                                  }
+                                  placeholder="Location"
+                                  aria-label="School location"
+                                  className={`${PAPER_INPUT} w-32 shrink-0 text-right text-[11px] font-semibold`}
+                                />
+                              </div>
+                              <EntryControls
+                                label="school"
+                                upDisabled={blockIndex === 0}
+                                downDisabled={blockIndex === educationBlocks.length - 1}
+                                onUp={() => moveEntryBlock(/^education$/i, blockIndex, -1)}
+                                onDown={() => moveEntryBlock(/^education$/i, blockIndex, 1)}
+                                onRemove={() => removeEntryBlock(/^education$/i, blockIndex)}
+                              />
+                            </div>
+                            <div className="flex min-w-0 items-start justify-between gap-4">
+                              <input
+                                value={parsed.degree}
+                                onChange={(event) =>
+                                  updateEntryField(
+                                    /^education$/i,
+                                    blockIndex,
+                                    'degree',
+                                    event.target.value,
+                                    parseEducationLine,
+                                    formatEducationEntry,
+                                  )
+                                }
+                                placeholder="Degree, major"
+                                aria-label="Degree"
+                                className={`${PAPER_INPUT} min-w-0 flex-1 text-[11px] italic`}
+                              />
+                              <input
+                                value={parsed.dates}
+                                onChange={(event) =>
+                                  updateEntryField(
+                                    /^education$/i,
+                                    blockIndex,
+                                    'dates',
+                                    event.target.value,
+                                    parseEducationLine,
+                                    formatEducationEntry,
+                                  )
+                                }
+                                placeholder="Dates"
+                                aria-label="Education dates"
+                                className={`${PAPER_INPUT} w-32 shrink-0 text-right text-[11px] italic`}
+                              />
+                            </div>
+                            <ul className="ml-[0.19in] mt-0.5 list-disc space-y-[1pt] text-[11px]">
+                              {block.details.map((line) => (
+                                <li key={line.id} className="text-[11px] leading-snug">
+                                  <span className="flex items-start gap-1">
+                                    <LineInput
+                                      value={line.text}
+                                      onChange={(event) =>
+                                        updateLine(educationSection.id, line.id, {
+                                          text: event.target.value,
+                                          kind: 'bullet',
+                                        })
+                                      }
+                                      onEnter={() => addDetailLine(/^education$/i, 'Education', blockIndex)}
+                                      onBackspaceEmpty={() =>
+                                        removeDetailLine(/^education$/i, line.id)
+                                      }
+                                      placeholder={detailPlaceholder('education')}
+                                      ariaLabel="Education detail"
+                                      style={{ fontSize: '11px', lineHeight: 1.4 }}
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => removeDetailLine(/^education$/i, line.id)}
+                                      aria-label="Remove education detail"
+                                      className="shrink-0 rounded p-0.5 text-[#bbb] hover:bg-[#fdecec] hover:text-[#a3261a]"
+                                    >
+                                      <Trash2 size={10} aria-hidden="true" />
+                                    </button>
+                                  </span>
+                                </li>
+                              ))}
+                            </ul>
+                            <button
+                              type="button"
+                              onClick={() => addDetailLine(/^education$/i, 'Education', blockIndex)}
+                              className="ml-1 mt-0.5 inline-flex items-center gap-1 text-[10px] text-[#999] hover:text-[#111]"
+                            >
+                              <Plus size={10} aria-hidden="true" /> Add detail
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </JakeSection>
 
                     {/* ── Awards ─────────────────────────────────────────── */}
                     <JakeSection
-                      title="Awards & Honors"
+                      title="Awards"
                       onAdd={addAward}
                       addLabel="Add award"
                     >
@@ -1519,7 +1659,7 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
                                 }
                                 placeholder="Python, JavaScript, React, SQL, Git"
                                 ariaLabel="Skills"
-                                style={{ fontSize: '11.5px', lineHeight: 1.45 }}
+                                style={{ fontSize: '11px', lineHeight: 1.4 }}
                               />
                               <button
                                 type="button"
@@ -1567,9 +1707,9 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
                             <Trash2 size={10} aria-hidden="true" /> Remove section
                           </button>
                         </div>
-                        <ul className="ml-4 mt-0.5 list-disc space-y-0.5">
+                        <ul className="ml-[0.19in] mt-0.5 list-disc space-y-[1pt] text-[11px]">
                           {(section.lines || []).map((line) => (
-                            <li key={line.id} className="text-[11.5px] leading-snug">
+                            <li key={line.id} className="text-[11px] leading-snug">
                               <span className="flex items-start gap-1">
                                 <LineInput
                                   value={line.text}
@@ -1581,7 +1721,7 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
                                   }
                                   placeholder="Write here…"
                                   ariaLabel={`${section.heading} line`}
-                                  style={{ fontSize: '11.5px', lineHeight: 1.45 }}
+                                  style={{ fontSize: '11px', lineHeight: 1.4 }}
                                 />
                                 <button
                                   type="button"
