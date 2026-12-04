@@ -390,9 +390,7 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
   const wrap = 'mx-auto w-full max-w-6xl px-5 md:px-10';
   const statusLabel = saving
     ? 'Saving…'
-    : dirty
-      ? 'Unsaved changes'
-      : status || (resumeRow ? 'Saved' : '');
+    : status || (dirty ? 'Unsaved changes' : resumeRow ? 'Saved' : '');
 
   return (
     <section

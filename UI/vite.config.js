@@ -13,6 +13,10 @@ export default defineConfig({
       '@blocknote/core',
       '@blocknote/react',
       '@blocknote/shadcn',
+      // Loaded lazily by the PDF importers (Degree Progress and Resume).
+      // Without pre-bundling, the first resume upload can hit a stale
+      // optimizer hash and fail with 504 "Outdated Optimize Dep".
+      'pdfjs-dist',
     ],
   },
 })
