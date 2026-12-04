@@ -1072,6 +1072,17 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
     (section) => section.heading && !KNOWN_HEADINGS.test(section.heading),
   );
 
+  const needsRepair =
+    /@|linkedin\.com|github\.com/i.test(summaryText) ||
+    educationBlocks.some((block) => {
+      const parsed = parseEducationLine(block.entryLine.text || '');
+      return parsed.institution && !parsed.degree;
+    }) ||
+    experienceBlocks.some((block) => {
+      const parsed = parseExperienceLine(block.entryLine.text || '');
+      return Boolean(parsed.company) && !parsed.role;
+    });
+
   const linkedin = (contact.links || []).find((link) => /linkedin\.com/i.test(link)) || '';
   const github = (contact.links || []).find((link) => /github\.com/i.test(link)) || '';
   const portfolio =
@@ -1176,6 +1187,8 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
           linkedin={linkedin}
           github={github}
           portfolio={portfolio}
+          summary={summaryText}
+          onSummaryChange={updateSummary}
           actions={actions}
         />
       );
@@ -1374,29 +1387,16 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
             </div>
             <button
               type="button"
-              onClick={() => save()}
-              disabled={saving || !dirty || isResumeEmpty(content)}
-              className="inline-flex h-9 items-center gap-1.5 rounded-md bg-brand px-3.5 text-[12px] font-medium text-on-brand transition-colors hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-            >
-              {saving ? (
-                <Loader2 size={14} className="animate-spin" aria-hidden="true" />
-              ) : (
-                <Save size={14} aria-hidden="true" />
-              )}
-              {saving ? 'Saving…' : 'Save'}
-            </button>
-            <button
-              type="button"
               onClick={() => exportResume('pdf')}
               disabled={Boolean(exporting) || isResumeEmpty(content)}
-              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border-color bg-bg-surface px-3 text-[12px] font-medium text-text-primary transition-colors hover:border-text-secondary disabled:opacity-50"
+              className="inline-flex h-9 items-center gap-1.5 rounded-md bg-brand px-3.5 text-[12px] font-medium text-on-brand transition-colors hover:bg-brand-hover disabled:opacity-50"
             >
               {exporting === 'pdf' ? (
                 <Loader2 size={14} className="animate-spin" aria-hidden="true" />
               ) : (
                 <Download size={14} aria-hidden="true" />
               )}
-              PDF
+              Download PDF
             </button>
             <button
               type="button"
@@ -1428,13 +1428,13 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
           )}
 
           {loading ? (
-            <div className="grid animate-pulse gap-4 xl:grid-cols-[11rem_minmax(0,1fr)_30rem]">
+            <div className="grid animate-pulse gap-4 xl:grid-cols-[14rem_minmax(0,1fr)_minmax(26rem,34rem)]">
               <div className="hidden h-96 rounded-2xl bg-bg-hover xl:block" />
               <div className="h-[70vh] rounded-2xl bg-bg-hover" />
               <div className="hidden h-[70vh] rounded-2xl bg-bg-hover xl:block" />
             </div>
           ) : (
-            <div className="grid gap-4 xl:grid-cols-[11rem_minmax(0,1fr)_30rem] 2xl:grid-cols-[12rem_minmax(0,1fr)_34rem]">
+            <div className="grid gap-4 xl:grid-cols-[14rem_minmax(0,1fr)_minmax(26rem,34rem)] 2xl:grid-cols-[12rem_minmax(0,1fr)_34rem]">
               <SectionRail
                 items={railItems}
                 active={activeKey}
@@ -1449,13 +1449,31 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
                 tailorBusy={tailorBusy}
               />
 
-              <main className={`min-w-0 ${effectiveMode === 'preview' ? 'hidden xl:block' : ''}`}>
+              <main className={`@container min-w-0 ${effectiveMode === 'preview' ? 'hidden xl:block' : ''}`}>
                 <MobileSectionBar
                   items={railItems}
                   active={activeKey}
                   onSelect={setActiveSection}
                   onAdd={addExtraSection}
                 />
+                {needsRepair && effectiveMode !== 'check' && (
+                  <div className="mb-3 rounded-xl border border-sjsu-gold/50 bg-sjsu-gold/10 px-3 py-2.5">
+                    <p className="text-[12px] font-medium text-text-primary">
+                      This resume was imported before the parser fix.
+                    </p>
+                    <p className="mt-0.5 text-[11px] leading-relaxed text-text-secondary">
+                      Contact details sit inside Summary, and some degrees or roles are missing.
+                      Re-import your LaTeX source to rebuild every field.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setPasteOpen(true)}
+                      className="mt-2 inline-flex h-7 items-center rounded-md bg-brand px-2.5 text-[11px] font-medium text-on-brand hover:bg-brand-hover"
+                    >
+                      Re-import .tex
+                    </button>
+                  </div>
+                )}
                 {effectiveMode === 'check' ? (
                   <>
                     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">

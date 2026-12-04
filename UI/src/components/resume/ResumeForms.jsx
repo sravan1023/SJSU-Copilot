@@ -2,12 +2,11 @@ import { useEffect, useRef } from 'react';
 import { ChevronDown, ChevronUp, FileText, Plus, Sparkles, Trash2 } from 'lucide-react';
 
 const INPUT =
-  'h-9 w-full rounded-md border border-border-color bg-bg-main px-3 text-[13px] text-text-primary placeholder:text-text-secondary transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary';
+  'h-11 w-full border-0 border-b border-border-color bg-transparent px-0 text-[15px] text-text-primary placeholder:text-text-secondary transition-colors focus:border-primary focus:outline-none';
 const TEXTAREA =
-  'w-full resize-y rounded-md border border-border-color bg-bg-main px-3 py-2 text-[13px] leading-relaxed text-text-primary placeholder:text-text-secondary transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary';
+  'w-full resize-y border-0 border-b border-border-color bg-transparent px-0 py-2 text-[14px] leading-relaxed text-text-primary placeholder:text-text-secondary transition-colors focus:border-primary focus:outline-none';
 
-const CARD = 'rounded-2xl border border-border-color bg-bg-surface p-5';
-const ENTRY = 'rounded-xl border border-border-color bg-bg-main p-4';
+const ENTRY = 'rounded-lg border border-border-color bg-bg-surface p-4';
 const SMALL_ACTION =
   'inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11px] font-medium text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary';
 const ADD_BUTTON =
@@ -16,7 +15,7 @@ const ADD_BUTTON =
 function Field({ label, children, className = '' }) {
   return (
     <label className={`block ${className}`}>
-      <span className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.12em] text-text-secondary">
+      <span className="mb-2 block text-[10px] font-semibold uppercase tracking-[0.14em] text-text-secondary">
         {label}
       </span>
       {children}
@@ -89,16 +88,13 @@ function EntryHeader({ title, subtitle, children }) {
   );
 }
 
-function SectionShell({ kicker, title, description, children }) {
+function SectionShell({ title, children }) {
   return (
-    <section className={CARD}>
-      <p className="kicker">{kicker}</p>
-      <h3 className="mt-1 font-display text-[19px] font-semibold tracking-tight">{title}</h3>
-      {description && <p className="mt-1 text-[12px] leading-relaxed text-text-secondary">{description}</p>}
-      <p className="mt-1.5 text-[10px] text-text-secondary">
-        Marks: **bold** · *italic* · __underline__
-      </p>
-      <div className="mt-3">{children}</div>
+    <section className="pb-10">
+      <h3 className="font-display text-[34px] font-normal leading-none tracking-tight text-text-primary">
+        {title}
+      </h3>
+      <div className="mt-8">{children}</div>
     </section>
   );
 }
@@ -107,11 +103,8 @@ function SectionShell({ kicker, title, description, children }) {
 
 export function SectionRail({ items, active, onSelect, onAdd, onUpload, onPaste, onBlank, onTailor, tailorLabel, uploading, tailorBusy }) {
   return (
-    <aside className="hidden xl:flex xl:flex-col xl:gap-3">
-      <nav aria-label="Resume sections" className={`${CARD} sticky top-4 p-2`}>
-        <p className="px-2 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-text-secondary">
-          Sections
-        </p>
+    <aside className="hidden xl:flex xl:flex-col xl:gap-4">
+      <nav aria-label="Resume sections" className="sticky top-4">
         <ul className="space-y-0.5">
           {items.map((item) => {
             const Icon = item.icon;
@@ -122,16 +115,16 @@ export function SectionRail({ items, active, onSelect, onAdd, onUpload, onPaste,
                   type="button"
                   onClick={() => onSelect(item.key)}
                   aria-current={selected ? 'true' : undefined}
-                  className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[12px] transition-colors ${
+                  className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[14px] transition-colors ${
                     selected
                       ? 'bg-primary-soft/60 font-medium text-primary'
                       : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary'
                   }`}
                 >
-                  <Icon size={14} aria-hidden="true" className="shrink-0" />
+                  <Icon size={18} aria-hidden="true" className="shrink-0" />
                   <span className="min-w-0 flex-1 truncate">{item.label}</span>
                   {item.count > 0 && (
-                    <span className="shrink-0 rounded-full bg-bg-hover px-1.5 py-px text-[10px] font-semibold text-text-secondary">
+                    <span className="shrink-0 text-[12px] font-medium text-text-secondary">
                       {item.count}
                     </span>
                   )}
@@ -140,14 +133,17 @@ export function SectionRail({ items, active, onSelect, onAdd, onUpload, onPaste,
             );
           })}
         </ul>
-        <button type="button" onClick={onAdd} className={`${ADD_BUTTON} mt-2 w-full justify-center`}>
-          <Plus size={12} aria-hidden="true" /> Add section
+        <button type="button" onClick={onAdd} className="mt-3 inline-flex items-center gap-2 rounded-lg px-3 py-2 text-[14px] font-medium text-primary hover:bg-primary-soft/40">
+          <Plus size={16} aria-hidden="true" /> Add section
         </button>
+        <p className="mt-4 px-3 text-[12px] leading-relaxed text-text-secondary">
+          Pick a section to edit it. Changes save automatically.
+        </p>
       </nav>
 
-      <div className={`${CARD} p-3`}>
-        <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-text-secondary">Source</p>
-        <div className="mt-2 grid gap-1.5">
+      <div className="border-t border-border-color pt-3">
+        <p className="px-3 text-[10px] font-semibold uppercase tracking-[0.12em] text-text-secondary">Source</p>
+        <div className="mt-2 grid gap-1">
           <button
             type="button"
             onClick={onUpload}
@@ -220,15 +216,15 @@ export function MobileSectionBar({ items, active, onSelect, onAdd }) {
 
 // ── Profile ──────────────────────────────────────────────────────────────────
 
-export function ProfileEditor({ contact, linkedin, github, portfolio, actions }) {
+export function ProfileEditor({ contact, linkedin, github, portfolio, summary, onSummaryChange, actions }) {
   return (
     <SectionShell
       kicker="Profile"
-      title="Contact details"
+      title="Profile"
       description="The header line of the compiled PDF. Recruiters and applicant systems read this first."
     >
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Full name" className="sm:col-span-2">
+      <div className="grid gap-5 2xl:grid-cols-2">
+        <Field label="Full name" className="2xl:col-span-2">
           <input
             value={contact.name || ''}
             onChange={(event) => actions.setContactField('name', event.target.value)}
@@ -302,6 +298,18 @@ export function ProfileEditor({ contact, linkedin, github, portfolio, actions })
           />
         </Field>
       </div>
+      <div className="mt-8">
+        <Field label="Summary">
+          <textarea
+            value={summary}
+            onChange={(event) => onSummaryChange(event.target.value)}
+            rows={3}
+            placeholder="Software engineer who builds fast, reliable web apps."
+            className={TEXTAREA}
+          />
+        </Field>
+      </div>
+      <p className="mt-8 text-[11px] text-text-secondary">**bold** · *italic* · __underline__</p>
     </SectionShell>
   );
 }
@@ -356,7 +364,7 @@ export function EducationEditor({ blocks, sectionId, actions }) {
                   onRemove={() => actions.removeEntryBlock(pattern, index)}
                 />
               </EntryHeader>
-              <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
+              <div className="mt-3 grid gap-2.5 2xl:grid-cols-2">
                 <Field label="School">
                   <input
                     value={parsed.institution}
@@ -467,7 +475,7 @@ export function ExperienceEditor({
                   onRemove={() => actions.removeEntryBlock(pattern, index)}
                 />
               </EntryHeader>
-              <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
+              <div className="mt-3 grid gap-2.5 2xl:grid-cols-2">
                 <Field label={companyLabel}>
                   <input
                     value={parsed.company}
@@ -564,7 +572,7 @@ export function ProjectsEditor({ blocks, sectionId, actions }) {
                   onRemove={() => actions.removeEntryBlock(pattern, index)}
                 />
               </EntryHeader>
-              <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
+              <div className="mt-3 grid gap-2.5 2xl:grid-cols-2">
                 <Field label="Name">
                   <input
                     value={parsed.name}
