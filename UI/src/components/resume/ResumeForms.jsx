@@ -501,7 +501,7 @@ export function ExperienceEditor({
   actions,
   pattern = /^(experience|work experience|professional experience|employment)$/i,
   kicker = 'Experience',
-  title = 'Roles and impact',
+  title = 'Experience',
   description = 'Company, role, dates, then 2–4 bullets. Start every bullet with a verb and put the number where you can.',
   addLabel = 'Add role',
   companyLabel = 'Company',

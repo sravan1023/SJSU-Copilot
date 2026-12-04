@@ -1509,13 +1509,13 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
           )}
 
           {loading ? (
-            <div className="grid animate-pulse gap-4 xl:grid-cols-[12rem_minmax(0,1fr)_27rem] 2xl:grid-cols-[13rem_minmax(0,1fr)_30rem]">
+            <div className="grid animate-pulse gap-4 xl:grid-cols-[12rem_minmax(0,34rem)_minmax(30rem,1fr)]">
               <div className="hidden h-96 rounded-2xl bg-bg-hover xl:block" />
               <div className="h-[70vh] rounded-2xl bg-bg-hover" />
               <div className="hidden h-[70vh] rounded-2xl bg-bg-hover xl:block" />
             </div>
           ) : (
-            <div className="grid gap-4 xl:grid-cols-[12rem_minmax(0,1fr)_27rem] 2xl:grid-cols-[13rem_minmax(0,1fr)_30rem] 2xl:grid-cols-[12rem_minmax(0,1fr)_34rem]">
+            <div className="grid gap-4 xl:grid-cols-[12rem_minmax(0,34rem)_minmax(30rem,1fr)]">
               <SectionRail
                 items={railItems}
                 active={activeKey}
