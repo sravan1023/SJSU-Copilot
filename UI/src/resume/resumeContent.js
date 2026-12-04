@@ -143,6 +143,10 @@ function cleanProjectContext(context) {
 // (email/phone/links) always stand alone.
 const HAS_CONTACT_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}|(?:\+?1[\s.-]?)?(?:\(\d{3}\)|\d{3})[\s.-]?\d{3}[\s.-]?\d{4}|(?:https?:\/\/|www\.|linkedin\.com|github\.com)/i;
 
+// A bullet item starts with one of these markers (dash requires a space so
+// hyphenated words like "dead-letter" never count).
+const BULLET_START_RE = /^(?:[•●▪◦·]|-\s)/;
+
 function joinWrappedLines(lines) {
   const out = [];
   for (const rawLine of lines) {
@@ -157,7 +161,11 @@ function joinWrappedLines(lines) {
       !HAS_CONTACT_RE.test(line)
     ) {
       const prevEndsJoiner = /[,\-–—]$/.test(prev);
-      if (/^[a-z]/.test(line) || prevEndsJoiner) {
+      // A marker-less line continuing a bullet joins it: wrapped PDF lines
+      // keep their "•" only on the first visual line.
+      const bulletContinuation =
+        BULLET_START_RE.test(prev) && !BULLET_START_RE.test(line);
+      if (/^[a-z]/.test(line) || prevEndsJoiner || bulletContinuation) {
         const hyphenWrap =
           prev.endsWith('-') && !prev.endsWith(' -') && !prev.endsWith('--');
         const sep = hyphenWrap ? '' : ' ';
