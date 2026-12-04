@@ -191,6 +191,78 @@ function findSection(sections, pattern) {
 const KNOWN_HEADINGS =
   /^(summary|profile|objective|education|experience|work experience|professional experience|employment|projects?|project experience|skills|technical skills|technologies|awards?|honors?)$/i;
 
+/** Render compiled PDF bytes as page images. This is the resume itself —
+ *  byte-identical to the downloaded PDF, not an approximation of it. */
+function PdfPreview({ bytes }) {
+  const containerRef = useRef(null);
+  const [failed, setFailed] = useState('');
+  const [pageCount, setPageCount] = useState(0);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    let cancelled = false;
+    setFailed('');
+    setPageCount(0);
+    if (container) container.innerHTML = '';
+    (async () => {
+      try {
+        const pdfjs = await import('pdfjs-dist');
+        const workerUrl = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
+        pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
+        const doc = await pdfjs.getDocument({ data: bytes.slice(0) }).promise;
+        if (cancelled) {
+          return;
+        }
+        setPageCount(doc.numPages);
+        for (let p = 1; p <= doc.numPages; p += 1) {
+          if (cancelled) break;
+          const page = await doc.getPage(p);
+          const viewport = page.getViewport({ scale: 1.75 });
+          const wrapper = document.createElement('div');
+          wrapper.className =
+            'mx-auto w-full max-w-[8.5in] overflow-hidden bg-white shadow-[0_1px_3px_rgba(16,24,40,0.08),0_18px_40px_-24px_rgba(16,24,40,0.28)]';
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.floor(viewport.width);
+          canvas.height = Math.floor(viewport.height);
+          canvas.style.width = '100%';
+          canvas.style.height = 'auto';
+          canvas.style.display = 'block';
+          canvas.setAttribute('aria-label', `Resume page ${p} of ${doc.numPages}`);
+          wrapper.appendChild(canvas);
+          container?.appendChild(wrapper);
+          await page.render({
+            canvasContext: canvas.getContext('2d'),
+            viewport,
+          }).promise;
+        }
+      } catch (renderError) {
+        if (!cancelled) setFailed(renderError?.message || 'Could not render the PDF preview.');
+      }
+    })();
+    return () => {
+      cancelled = true;
+      if (container) container.innerHTML = '';
+    };
+  }, [bytes]);
+
+  if (failed) {
+    return (
+      <div className="rounded-xl border border-border-color bg-bg-surface px-4 py-6 text-center">
+        <p className="text-[13px] font-medium text-text-primary">The preview could not be rendered.</p>
+        <p className="mx-auto mt-1 max-w-md text-[12px] text-text-secondary">{failed}</p>
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-4" aria-label={pageCount ? `Compiled resume, ${pageCount} page(s)` : 'Compiled resume'}>
+      <div ref={containerRef} className="space-y-4" />
+      {pageCount === 0 && (
+        <div className="mx-auto w-full max-w-[8.5in] animate-pulse rounded-sm bg-bg-hover" style={{ height: '11in', maxHeight: '70vh' }} />
+      )}
+    </div>
+  );
+}
+
 export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
   const [resumeRow, setResumeRow] = useState(null);
   const [content, setContent] = useState(() => emptyResume());
@@ -205,6 +277,13 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
   const [tailorKey, setTailorKey] = useState('');
   const [tailorBusy, setTailorBusy] = useState(false);
   const [exporting, setExporting] = useState(null);
+  // Preview shows the compiled PDF (byte-identical to the download); Edit
+  // shows the field editor. pdfBytes is fresh only when pdfFresh is true.
+  const [view, setView] = useState('preview');
+  const [pdfBytes, setPdfBytes] = useState(null);
+  const [pdfLoading, setPdfLoading] = useState(false);
+  const [pdfError, setPdfError] = useState('');
+  const [pdfFresh, setPdfFresh] = useState(false);
   const fileRef = useRef(null);
 
   const trackedRoles = useMemo(() => {
@@ -244,7 +323,10 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
         setContent(emptyResume());
       } else if (data) {
         setResumeRow(data);
-        setContent(normalizeResumeContent(data.content));
+        const normalized = normalizeResumeContent(data.content);
+        setContent(normalized);
+        setView('preview');
+        void compilePreview(normalized);
       } else {
         setContent(emptyResume());
       }
@@ -253,6 +335,8 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
     return () => {
       active = false;
     };
+    // Compiles the just-loaded content; intentionally runs once per login.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
 
   useEffect(() => {
@@ -267,8 +351,44 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
 
   const markDirty = () => {
     setDirty(true);
+    setPdfFresh(false);
     setStatus('');
     setError('');
+  };
+
+  // Compile the given content to PDF bytes for the preview. Errors surface
+  // in the preview pane with a retry action; the editor is unaffected.
+  const compilePreview = async (source) => {
+    const snapshot = source || content;
+    if (!user?.id || isResumeEmpty(snapshot)) return;
+    setPdfLoading(true);
+    setPdfError('');
+    try {
+      const payload = resumeToLatexPayload(snapshot);
+      const response = await fetch(`${API_BASE}/api/resume/export`, {
+        method: 'POST',
+        headers: await authedJsonHeaders(),
+        body: JSON.stringify({ ...payload, format: 'pdf' }),
+      });
+      if (!response.ok) {
+        let detail = '';
+        try {
+          const body = await response.json();
+          detail = body?.detail || '';
+        } catch {
+          // Keep the status-based fallback.
+        }
+        throw new Error(detail || `Compile failed (${response.status})`);
+      }
+      const buffer = new Uint8Array(await response.arrayBuffer());
+      setPdfBytes(buffer);
+      setPdfFresh(true);
+    } catch (compileError) {
+      setPdfError(compileError?.message || 'Could not compile the preview.');
+      setPdfFresh(false);
+    } finally {
+      setPdfLoading(false);
+    }
   };
 
   const setContactField = (field, value) => {
@@ -674,7 +794,10 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
             if (retry.error) throw retry.error;
             setResumeRow(retry.data);
             setDirty(false);
+            setPdfFresh(false);
             setStatus('Saved just now');
+            setView('preview');
+            void compilePreview(content);
             return;
           }
         }
@@ -683,7 +806,10 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
 
       setResumeRow(result.data);
       setDirty(false);
+      setPdfFresh(false);
       setStatus('Saved just now');
+      setView('preview');
+      void compilePreview(content);
     } catch (saveError) {
       setError(saveError?.message || 'Could not save your resume.');
       setStatus('Not saved');
@@ -708,7 +834,9 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
       if (!text) throw new Error('No text found. The PDF may be a scan; paste the text instead.');
       setContent(parseResumeText(text));
       setDirty(true);
-      setStatus('Parsed. Review the sections, then save.');
+      setPdfFresh(false);
+      setStatus('Parsed. Review the fields, then save.');
+      setView('edit');
     } catch (uploadError) {
       setError(uploadError?.message || 'Could not read that PDF. Paste the text instead.');
     } finally {
@@ -729,19 +857,40 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
     setPasteText('');
     setPasteOpen(false);
     setDirty(true);
-    setStatus('Parsed. Review the sections, then save.');
+    setPdfFresh(false);
+    setStatus('Parsed. Review the fields, then save.');
+    setView('edit');
   };
 
   const startBlank = () => {
     setContent(emptyResume());
     setDirty(true);
+    setPdfFresh(false);
     setStatus('Blank resume ready.');
+    setView('edit');
+  };
+
+  const downloadBlob = (blob, filename) => {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
   };
 
   const exportResume = async (format) => {
     if (!user?.id || exporting) return;
     if (isResumeEmpty(content)) {
       setError('Add something to your resume before exporting it.');
+      return;
+    }
+    // The preview already holds these exact bytes: no need to compile twice.
+    if (format === 'pdf' && pdfFresh && pdfBytes) {
+      downloadBlob(new Blob([pdfBytes], { type: 'application/pdf' }), 'jakes-resume.pdf');
+      setStatus('Jake’s Resume PDF downloaded');
       return;
     }
     setExporting(format);
@@ -765,14 +914,15 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
         throw new Error(detail || `Export failed (${response.status})`);
       }
       const blob = await response.blob();
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = format === 'pdf' ? 'jakes-resume.pdf' : 'jakes-resume.tex';
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      URL.revokeObjectURL(url);
+      downloadBlob(blob, format === 'pdf' ? 'jakes-resume.pdf' : 'jakes-resume.tex');
+      if (format === 'pdf') {
+        try {
+          setPdfBytes(new Uint8Array(await blob.arrayBuffer()));
+          setPdfFresh(true);
+        } catch {
+          // Download succeeded; the preview cache is a nice-to-have.
+        }
+      }
       setStatus(format === 'pdf' ? 'Jake’s Resume PDF downloaded' : 'LaTeX file downloaded');
     } catch (exportError) {
       setStatus('');
@@ -900,8 +1050,8 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
                 Resume
               </h2>
               <p className="mt-2 max-w-2xl text-[14px] leading-relaxed text-text-secondary">
-                A real, ATS-safe resume in Jake&apos;s Resume format. Click any field on the page
-                to edit it, then export the matching PDF or LaTeX source.
+                Your resume, compiled from Jake&apos;s Resume LaTeX — the same PDF
+                employers see. Edit the fields any time; saving recompiles this page.
               </p>
               {statusLabel && (
                 <p
@@ -914,19 +1064,36 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => exportResume('pdf')}
-                disabled={Boolean(exporting) || isResumeEmpty(content)}
-                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border-color bg-bg-surface px-3 text-[12px] font-medium text-text-primary transition-colors hover:border-text-secondary disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              <div
+                role="group"
+                aria-label="Resume view"
+                className="inline-flex h-9 items-center rounded-md border border-border-color bg-bg-surface p-1"
               >
-                {exporting === 'pdf' ? (
-                  <Loader2 size={14} className="animate-spin" aria-hidden="true" />
-                ) : (
-                  <Download size={14} aria-hidden="true" />
-                )}
-                {exporting === 'pdf' ? 'Compiling…' : 'Download PDF'}
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setView('preview')}
+                  aria-pressed={view === 'preview'}
+                  className={`inline-flex h-7 items-center rounded px-3 text-[12px] font-medium transition-colors ${
+                    view === 'preview'
+                      ? 'bg-brand text-on-brand'
+                      : 'text-text-secondary hover:text-text-primary'
+                  }`}
+                >
+                  Preview
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setView('edit')}
+                  aria-pressed={view === 'edit'}
+                  className={`inline-flex h-7 items-center rounded px-3 text-[12px] font-medium transition-colors ${
+                    view === 'edit'
+                      ? 'bg-brand text-on-brand'
+                      : 'text-text-secondary hover:text-text-primary'
+                  }`}
+                >
+                  Edit
+                </button>
+              </div>
               <button
                 type="button"
                 onClick={save}
@@ -972,7 +1139,11 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
                     Jake&apos;s Resume · ATS-safe
                   </p>
                   <p className="text-[11px] text-text-secondary">
-                    Click any field to edit · what you see matches the PDF
+                    {view === 'preview'
+                      ? dirty
+                        ? 'Unsaved edits — save to refresh this page'
+                        : 'Compiled PDF · identical to the download'
+                      : 'Click any field to edit · Save to recompile'}
                   </p>
                 </div>
 
@@ -1005,6 +1176,89 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
                   </div>
                 )}
 
+                {view === 'preview' ? (
+                  <div className="pb-2">
+                    {isResumeEmpty(content) ? (
+                      <div className="mx-auto w-full max-w-[8.5in] rounded-sm border border-dashed border-border-color bg-white px-10 py-16 text-center shadow-[0_1px_3px_rgba(16,24,40,0.08),0_18px_40px_-24px_rgba(16,24,40,0.28)]">
+                        <p className="font-display text-[20px] font-semibold text-text-primary">
+                          No resume yet
+                        </p>
+                        <p className="mx-auto mt-1 max-w-sm text-[13px] text-text-secondary">
+                          Upload your PDF or paste your resume text, then save — this
+                          page becomes the compiled PDF.
+                        </p>
+                        <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => fileRef.current?.click()}
+                            className="inline-flex h-9 items-center gap-1.5 rounded-md bg-brand px-3.5 text-[12px] font-medium text-on-brand hover:bg-brand-hover"
+                          >
+                            <Upload size={14} aria-hidden="true" /> Upload PDF
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setPasteOpen(true)}
+                            className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border-color px-3.5 text-[12px] font-medium text-text-primary hover:border-text-secondary"
+                          >
+                            <FileText size={14} aria-hidden="true" /> Paste text
+                          </button>
+                          <button
+                            type="button"
+                            onClick={startBlank}
+                            className="text-[12px] font-medium text-text-secondary hover:text-text-primary"
+                          >
+                            Start blank
+                          </button>
+                        </div>
+                      </div>
+                    ) : pdfLoading && !pdfBytes ? (
+                      <div
+                        className="mx-auto w-full max-w-[8.5in] animate-pulse rounded-sm bg-bg-hover"
+                        style={{ height: '11in', maxHeight: '70vh' }}
+                        aria-label="Compiling resume preview"
+                      />
+                    ) : pdfBytes ? (
+                      <>
+                        {dirty && (
+                          <p className="mx-auto mb-3 w-full max-w-[8.5in] rounded-md border border-sjsu-gold/40 bg-sjsu-gold/10 px-3 py-2 text-center text-[12px] text-text-secondary">
+                            You have unsaved edits — this page shows the last saved version.
+                          </p>
+                        )}
+                        <PdfPreview bytes={pdfBytes} />
+                      </>
+                    ) : (
+                      <div className="mx-auto w-full max-w-[8.5in] rounded-sm border border-border-color bg-white px-10 py-16 text-center shadow-[0_1px_3px_rgba(16,24,40,0.08),0_18px_40px_-24px_rgba(16,24,40,0.28)]">
+                        <p className="font-display text-[20px] font-semibold text-text-primary">
+                          Preview unavailable
+                        </p>
+                        <p className="mx-auto mt-1 max-w-md text-[13px] text-text-secondary">
+                          {pdfError ||
+                            'The PDF could not be compiled. You can still edit your details or download the .tex source.'}
+                        </p>
+                        <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => compilePreview()}
+                            disabled={pdfLoading}
+                            className="inline-flex h-9 items-center gap-1.5 rounded-md bg-brand px-3.5 text-[12px] font-medium text-on-brand hover:bg-brand-hover disabled:opacity-50"
+                          >
+                            {pdfLoading ? (
+                              <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+                            ) : null}
+                            {pdfLoading ? 'Compiling…' : 'Retry compile'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => exportResume('tex')}
+                            className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border-color px-3.5 text-[12px] font-medium text-text-primary hover:border-text-secondary"
+                          >
+                            <FileCode size={14} aria-hidden="true" /> Download .tex
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ) : (
                 <div className="overflow-x-auto pb-2">
                   <article
                     className="resume-paper mx-auto w-full max-w-[8.5in] bg-white px-10 py-8 text-[#111] shadow-[0_1px_3px_rgba(16,24,40,0.08),0_18px_40px_-24px_rgba(16,24,40,0.28)]"
@@ -1766,6 +2020,7 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
                     </button>
                   </article>
                 </div>
+                )}
               </div>
 
               <aside className="space-y-4 xl:sticky xl:top-6 xl:self-start">
@@ -1866,9 +2121,9 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
                     Jake&apos;s Resume
                   </h3>
                   <p className="mt-1 text-[12px] leading-relaxed text-text-secondary">
-                    A single-column, ATS-friendly LaTeX resume. Every field on the page edits in
-                    place — company, role, dates, bullets — so what you see is what you apply
-                    with.
+                    A single-column, ATS-friendly LaTeX resume. Preview shows the
+                    compiled PDF itself; switch to Edit to change any field, then
+                    save to recompile.
                   </p>
                 </section>
 
