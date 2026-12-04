@@ -37,6 +37,7 @@ interface JobDetailPanelProps {
   totalJobs: number;
   resumeReady: boolean;
   resumeBrief: string;
+  autoAnalyze: boolean;
   onClose: () => void;
   onSetStatus: (status: TrackStatus | null) => void;
   onPrep: (mode: PrepMode) => void;
@@ -66,6 +67,7 @@ export default function JobDetailPanel({
   totalJobs,
   resumeReady,
   resumeBrief,
+  autoAnalyze,
   onClose,
   onSetStatus,
   onPrep,
@@ -237,6 +239,7 @@ export default function JobDetailPanel({
             job={job}
             resumeReady={resumeReady}
             resumeBrief={resumeBrief}
+            autoAnalyze={autoAnalyze}
           />
 
           <section

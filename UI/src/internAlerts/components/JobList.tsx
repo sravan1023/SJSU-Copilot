@@ -1,4 +1,4 @@
-import { ArrowUpRight, Bookmark, BookmarkCheck } from 'lucide-react';
+import { ArrowUpRight, Bookmark, BookmarkCheck, Sparkles } from 'lucide-react';
 import type { BoardJob } from '../types/jobs';
 import CompanyLogo from './CompanyLogo';
 import {
@@ -9,11 +9,14 @@ import {
   statusLabel,
   type TrackMap,
 } from '../lib/jobDisplay';
+import { scoreJob, type ResumeProfile } from '../lib/resumeMatch';
 
 interface JobListProps {
   jobs: BoardJob[];
   tracked: TrackMap;
+  resumeProfile: ResumeProfile | null;
   onOpen: (job: BoardJob) => void;
+  onOpenAi: (job: BoardJob) => void;
   onToggleSaved: (job: BoardJob) => void;
 }
 
@@ -35,7 +38,14 @@ function StatusBadge({ status }: { status: 'applied' | 'interviewing' | 'offer' 
 }
 
 /** The live feed as a shortlist: company tile, role, place, age, save, apply. */
-export default function JobList({ jobs, tracked, onOpen, onToggleSaved }: JobListProps) {
+export default function JobList({
+  jobs,
+  tracked,
+  resumeProfile,
+  onOpen,
+  onOpenAi,
+  onToggleSaved,
+}: JobListProps) {
   if (jobs.length === 0) {
     return (
       <p className="py-14 text-center font-display text-lg italic text-text-secondary">
@@ -55,6 +65,15 @@ export default function JobList({ jobs, tracked, onOpen, onToggleSaved }: JobLis
         const workplace = remoteLabel(job.remote_status);
         const showWorkplace =
           workplace && !(job.location || '').toLowerCase().includes(workplace.toLowerCase());
+        const match = scoreJob(job, resumeProfile);
+        const matchTone =
+          match === null
+            ? ''
+            : match >= 85
+              ? 'bg-success-soft text-success'
+              : match >= 72
+                ? 'bg-primary-soft text-primary'
+                : 'bg-gold-soft text-text-primary';
 
         return (
           <li key={job.id} className="border-b border-border-color">
@@ -94,6 +113,17 @@ export default function JobList({ jobs, tracked, onOpen, onToggleSaved }: JobLis
                         </span>
                       </>
                     )}
+                    {match !== null && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span
+                          className={`rounded-full px-1.5 py-px text-[10px] font-semibold ${matchTone}`}
+                          title="Resume match"
+                        >
+                          {match}% match
+                        </span>
+                      </>
+                    )}
                   </span>
                   {posted && (
                     <span className="mt-0.5 block text-[11px] text-text-secondary sm:hidden">
@@ -106,6 +136,17 @@ export default function JobList({ jobs, tracked, onOpen, onToggleSaved }: JobLis
               <span className="hidden w-24 shrink-0 pt-2 text-right text-[13px] text-text-secondary sm:block">
                 {posted ? postedText(posted) : ''}
               </span>
+
+              <button
+                type="button"
+                onClick={() => onOpenAi(job)}
+                aria-label={`AI fit read for ${job.title}`}
+                title="Open AI fit read"
+                className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center gap-1 rounded-full border border-primary/30 bg-primary-soft/40 text-[10.5px] font-medium text-primary transition-colors hover:bg-primary-soft focus:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:w-auto sm:px-2.5"
+              >
+                <Sparkles size={12} aria-hidden="true" />
+                <span className="hidden sm:inline">AI fit</span>
+              </button>
 
               <button
                 type="button"

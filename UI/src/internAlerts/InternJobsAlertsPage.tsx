@@ -294,6 +294,7 @@ export default function InternJobsAlertsPage({
   const [remoteOnly, setRemoteOnly] = useState(false);
   const [tracked, setTracked] = useState<TrackMap>(() => loadTracked());
   const [activeJob, setActiveJob] = useState<BoardJob | null>(null);
+  const [autoAnalyzeJobId, setAutoAnalyzeJobId] = useState<string | null>(null);
   const [detail, setDetail] = useState<JobDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState('');
@@ -723,11 +724,14 @@ export default function InternJobsAlertsPage({
     });
   };
 
-  const openJob = (job: BoardJob) => {
+  const openJob = (job: BoardJob, autoAnalyze = false) => {
+    setAutoAnalyzeJobId(autoAnalyze ? job.id : null);
     setActiveJob(job);
     setDetail(null);
     setDetailError('');
   };
+
+  const openJobWithAi = (job: BoardJob) => openJob(job, true);
 
   const checkForNewRoles = async () => {
     if (checking) return;
@@ -1051,7 +1055,9 @@ export default function InternJobsAlertsPage({
                         <JobList
                           jobs={newJobs}
                           tracked={tracked}
+                          resumeProfile={resumeProfile}
                           onOpen={openJob}
+                          onOpenAi={openJobWithAi}
                           onToggleSaved={toggleSaved}
                         />
                       </div>
@@ -1207,7 +1213,9 @@ export default function InternJobsAlertsPage({
                     <JobList
                       jobs={visibleJobs}
                       tracked={tracked}
+                      resumeProfile={resumeProfile}
                       onOpen={openJob}
+                      onOpenAi={openJobWithAi}
                       onToggleSaved={toggleSaved}
                     />
                     {filteredJobs.length > visibleCount && (
@@ -1274,7 +1282,11 @@ export default function InternJobsAlertsPage({
           totalJobs={jobs.length}
           resumeReady={resumeReady}
           resumeBrief={resumeProfile?.brief || ''}
-          onClose={() => setActiveJob(null)}
+          autoAnalyze={autoAnalyzeJobId === activeJob.id}
+          onClose={() => {
+            setActiveJob(null);
+            setAutoAnalyzeJobId(null);
+          }}
           onSetStatus={(status) => setStatus(activeJob, status)}
           onPrep={(mode) => {
             if (onPrepJob) onPrepJob(buildPrepPrompt(activeJob, detail, mode));

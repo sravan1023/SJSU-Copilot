@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowRight,
@@ -17,6 +17,7 @@ interface JobFitReadProps {
   job: BoardJob;
   resumeReady: boolean;
   resumeBrief: string;
+  autoAnalyze?: boolean;
 }
 
 function briefHash(value: string): string {
@@ -102,7 +103,12 @@ function FitList({
 }
 
 /** On-demand AI fit read for one role, cached per resume version. */
-export default function JobFitRead({ job, resumeReady, resumeBrief }: JobFitReadProps) {
+export default function JobFitRead({
+  job,
+  resumeReady,
+  resumeBrief,
+  autoAnalyze = false,
+}: JobFitReadProps) {
   const resumeKey = briefHash(resumeBrief);
   const hasResume = resumeReady && resumeBrief.trim().length >= 20;
   const [fit, setFit] = useState<JobFitResult | null>(() =>
@@ -110,8 +116,9 @@ export default function JobFitRead({ job, resumeReady, resumeBrief }: JobFitRead
   );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const autoRan = useRef(false);
 
-  async function run() {
+  const run = useCallback(async () => {
     if (!hasResume || loading) return;
     setLoading(true);
     setError('');
@@ -130,7 +137,13 @@ export default function JobFitRead({ job, resumeReady, resumeBrief }: JobFitRead
     } finally {
       setLoading(false);
     }
-  }
+  }, [hasResume, job, loading, resumeBrief, resumeKey]);
+
+  useEffect(() => {
+    if (!autoAnalyze || autoRan.current || !hasResume || fit) return;
+    autoRan.current = true;
+    void run();
+  }, [autoAnalyze, fit, hasResume, run]);
 
   if (!hasResume) {
     return (
