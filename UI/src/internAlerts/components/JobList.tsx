@@ -118,7 +118,7 @@ export default function JobList({
                         <span aria-hidden="true">·</span>
                         <span
                           className={`rounded-full px-1.5 py-px text-[10px] font-semibold ${matchTone}`}
-                          title="Resume match"
+                          title="Weighted resume keyword match"
                         >
                           {match}% match
                         </span>

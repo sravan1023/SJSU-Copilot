@@ -59,7 +59,7 @@ export default function JobMatchCard({
           className={`relative flex h-[46px] w-[46px] shrink-0 items-center justify-center rounded-full ${
             match === null ? 'text-border-color' : ring
           }`}
-          aria-label={match === null ? 'Add a resume for a match score' : `${match}% resume match`}
+          aria-label={match === null ? 'Add a resume for a match score' : `${match}% resume keyword match`}
           style={{
             background: `conic-gradient(currentColor ${score}%, var(--color-bg-hover) ${score}%)`,
           }}

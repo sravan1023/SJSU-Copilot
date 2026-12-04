@@ -970,6 +970,10 @@ export default function InternJobsAlertsPage({
                     >
                       Top job matches
                     </h3>
+                    <p className="mt-1 max-w-2xl text-[11.5px] leading-relaxed text-text-secondary">
+                      Ranked by weighted keyword overlap with your resume. AI fit reads run only
+                      when you ask.
+                    </p>
                   </div>
                   <button
                     type="button"
