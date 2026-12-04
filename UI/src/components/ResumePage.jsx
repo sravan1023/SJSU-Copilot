@@ -1,17 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
-  ChevronDown,
-  ChevronUp,
   Download,
   FileCode,
   FileText,
   Loader2,
-  Plus,
   RefreshCw,
   Save,
-  Sparkles,
-  Trash2,
   Upload,
   X,
 } from 'lucide-react';
@@ -40,134 +35,25 @@ import {
 } from '../resume/resumeContent';
 import { checkResume } from '../resume/resumeCheck';
 import ResumeCheckPanel from './ResumeCheckPanel';
+import {
+  AwardsEditor,
+  EducationEditor,
+  ExperienceEditor,
+  ExtraEditor,
+  MobileSectionBar,
+  ProfileEditor,
+  ProjectsEditor,
+  SectionRail,
+  SkillsEditor,
+  SummaryEditor,
+} from './resume/ResumeForms';
+import { STANDARD_SECTIONS } from './resume/sections';
 import { supabase } from '../supabaseClient';
 
 const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8000';
 
-const INPUT =
-  'h-9 w-full rounded-md border border-border-color bg-bg-main px-3 text-[13px] text-text-primary placeholder:text-text-secondary transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary';
 const TEXTAREA =
   'w-full resize-y rounded-md border border-border-color bg-bg-main px-3 py-2 text-[13px] leading-relaxed text-text-primary placeholder:text-text-secondary transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary';
-
-// Inline paper inputs: transparent until hovered or focused, so the page reads
-// as Jake's Resume while every field stays editable.
-const PAPER_INPUT =
-  'min-w-0 bg-transparent outline-none placeholder:text-[#b5b5b5] hover:bg-[#f7faff] focus:bg-[#eef4fb] rounded-sm px-1 -mx-1 transition-colors';
-
-function Field({ label, children, className = '' }) {
-  return (
-    <label className={`block ${className}`}>
-      <span className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.12em] text-text-secondary">
-        {label}
-      </span>
-      {children}
-    </label>
-  );
-}
-
-function LineInput({
-  value,
-  onChange,
-  onEnter,
-  onBackspaceEmpty,
-  placeholder,
-  ariaLabel,
-  className = '',
-  style,
-}) {
-  const ref = useRef(null);
-
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return undefined;
-    const resize = () => {
-      el.style.height = 'auto';
-      el.style.height = `${el.scrollHeight}px`;
-    };
-    resize();
-    window.addEventListener('resize', resize);
-    return () => window.removeEventListener('resize', resize);
-  }, [value, style?.fontSize, style?.lineHeight]);
-
-  return (
-    <textarea
-      ref={ref}
-      rows={1}
-      value={value}
-      onChange={onChange}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter') {
-          event.preventDefault();
-          onEnter?.();
-        }
-        if (event.key === 'Backspace' && !value) {
-          event.preventDefault();
-          onBackspaceEmpty?.();
-        }
-      }}
-      placeholder={placeholder}
-      aria-label={ariaLabel}
-      className={`m-0 min-w-0 flex-1 resize-none overflow-hidden border-0 bg-transparent p-0 outline-none placeholder:text-[#a3a3a3] ${className}`}
-      style={style}
-    />
-  );
-}
-
-function JakeSection({ title, onAdd, addLabel, children }) {
-  return (
-    <section className="group/jsection mt-[7pt]">
-      <div className="flex items-center gap-2 border-b border-[#333] pb-[1pt]">
-        <h2 className="min-w-0 flex-1 text-[17px] font-bold leading-tight text-[#111]">
-          {title}
-        </h2>
-        {onAdd && (
-          <button
-            type="button"
-            onClick={onAdd}
-            className="inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-0.5 text-[10px] font-medium text-[#777] hover:bg-[#eef4fb] hover:text-[#111]"
-          >
-            <Plus size={10} aria-hidden="true" />
-            {addLabel || 'Add'}
-          </button>
-        )}
-      </div>
-      {children}
-    </section>
-  );
-}
-
-function EntryControls({ onUp, onDown, upDisabled, downDisabled, onRemove, label }) {
-  return (
-    <span className="inline-flex shrink-0 items-center gap-0.5">
-      <button
-        type="button"
-        onClick={onUp}
-        disabled={upDisabled}
-        aria-label={`Move ${label} up`}
-        className="rounded p-0.5 text-[#999] hover:bg-[#eef4fb] hover:text-[#111] disabled:opacity-25"
-      >
-        <ChevronUp size={11} aria-hidden="true" />
-      </button>
-      <button
-        type="button"
-        onClick={onDown}
-        disabled={downDisabled}
-        aria-label={`Move ${label} down`}
-        className="rounded p-0.5 text-[#999] hover:bg-[#eef4fb] hover:text-[#111] disabled:opacity-25"
-      >
-        <ChevronDown size={11} aria-hidden="true" />
-      </button>
-      <button
-        type="button"
-        onClick={onRemove}
-        aria-label={`Remove ${label}`}
-        className="rounded p-0.5 text-[#999] hover:bg-[#fdecec] hover:text-[#a3261a]"
-      >
-        <Trash2 size={11} aria-hidden="true" />
-      </button>
-    </span>
-  );
-}
 
 // ── Block helpers ────────────────────────────────────────────────────────────
 // The stored document stays line-based (entry + bullets), so uploads, tailoring
@@ -266,6 +152,21 @@ function PdfPreview({ bytes }) {
   );
 }
 
+/** Wide layout (xl): the form and the PDF sit side by side. */
+function useWideScreen() {
+  const [wide, setWide] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 1280px)').matches : false,
+  );
+  useEffect(() => {
+    const query = window.matchMedia('(min-width: 1280px)');
+    const update = () => setWide(query.matches);
+    update();
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+  return wide;
+}
+
 export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
   const [resumeRow, setResumeRow] = useState(null);
   const [content, setContent] = useState(() => emptyResume());
@@ -273,21 +174,28 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [dirty, setDirty] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pasteText, setPasteText] = useState('');
-  const [tailorKey, setTailorKey] = useState('');
   const [tailorBusy, setTailorBusy] = useState(false);
   const [exporting, setExporting] = useState(null);
-  // Preview shows the compiled PDF (byte-identical to the download); Edit
-  // shows the field editor. pdfBytes is fresh only when pdfFresh is true.
-  const [view, setView] = useState('preview');
+  // Workspace mode: Write and Check on wide screens (the PDF always sits
+  // beside them), plus Preview on narrow screens. activeSection is a rail key
+  // ('profile', 'education', …) or a custom section id.
+  const [mode, setMode] = useState('write');
+  const [activeSection, setActiveSection] = useState('profile');
   const [pdfBytes, setPdfBytes] = useState(null);
   const [pdfLoading, setPdfLoading] = useState(false);
   const [pdfError, setPdfError] = useState('');
   const [pdfFresh, setPdfFresh] = useState(false);
+  const compileSeq = useRef(0);
+  const compiledHash = useRef('');
   const fileRef = useRef(null);
+  // Latest content, for save results that arrive after newer edits.
+  const contentRef = useRef(content);
+  contentRef.current = content;
 
   const trackedRoles = useMemo(() => {
     const tracked = loadTracked();
@@ -302,10 +210,11 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
     return roles;
   }, []);
 
-  const selectedRole =
-    trackedRoles.find((job) => job.apply_url === tailorKey) || trackedRoles[0] || null;
+  const selectedRole = trackedRoles[0] || null;
 
   const contact = content.contact || {};
+  const wide = useWideScreen();
+  const effectiveMode = wide && mode === 'preview' ? 'write' : mode;
 
   const check = useMemo(() => checkResume(content), [content]);
 
@@ -330,8 +239,9 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
         setResumeRow(data);
         const normalized = normalizeResumeContent(data.content);
         setContent(normalized);
-        setView('preview');
-        void compilePreview(normalized);
+        setMode('write');
+        setActiveSection('profile');
+        void compilePreview(normalized, { force: true });
       } else {
         setContent(emptyResume());
       }
@@ -356,20 +266,26 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
 
   const markDirty = () => {
     setDirty(true);
+    setSaveFailed(false);
     setPdfFresh(false);
     setStatus('');
     setError('');
   };
 
-  // Compile the given content to PDF bytes for the preview. Errors surface
-  // in the preview pane with a retry action; the editor is unaffected.
-  const compilePreview = async (source) => {
+  // Compile the given content to PDF bytes for the preview. A newer compile
+  // supersedes an older one, identical payloads are skipped, and the last good
+  // PDF stays on screen while a new one builds.
+  const compilePreview = async (source, { force = false } = {}) => {
     const snapshot = source || content;
     if (!user?.id || isResumeEmpty(snapshot)) return;
+    const payload = resumeToLatexPayload(snapshot);
+    const hash = JSON.stringify(payload);
+    if (!force && hash === compiledHash.current && pdfBytes) return;
+    const seq = compileSeq.current + 1;
+    compileSeq.current = seq;
     setPdfLoading(true);
     setPdfError('');
     try {
-      const payload = resumeToLatexPayload(snapshot);
       const response = await fetch(`${API_BASE}/api/resume/export`, {
         method: 'POST',
         headers: await authedJsonHeaders(),
@@ -386,13 +302,16 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
         throw new Error(detail || `Compile failed (${response.status})`);
       }
       const buffer = new Uint8Array(await response.arrayBuffer());
+      if (seq !== compileSeq.current) return;
+      compiledHash.current = hash;
       setPdfBytes(buffer);
       setPdfFresh(true);
     } catch (compileError) {
+      if (seq !== compileSeq.current) return;
       setPdfError(compileError?.message || 'Could not compile the preview.');
       setPdfFresh(false);
     } finally {
-      setPdfLoading(false);
+      if (seq === compileSeq.current) setPdfLoading(false);
     }
   };
 
@@ -457,8 +376,16 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
     markDirty();
   };
 
-  // Update one Jake field by rebuilding that block's entry line.
-  const updateEntryField = (pattern, blockIndex, field, value, parse, format) => {
+  // Update one Jake field by rebuilding that block's entry line. `kind`
+  // selects the parser/serializer pair: education, experience, project, award.
+  const FIELD_PARTS = {
+    education: [parseEducationLine, formatEducationEntry],
+    experience: [parseExperienceLine, formatExperienceEntry],
+    project: [parseProjectLine, formatProjectEntry],
+    award: [parseAwardLine, formatAwardEntry],
+  };
+  const updateEntryField = (pattern, blockIndex, field, value, kind) => {
+    const [parse, format] = FIELD_PARTS[kind] || FIELD_PARTS.experience;
     setContent((current) => {
       const section = (current.sections || []).find((item) => pattern.test(item.heading));
       if (!section) return current;
@@ -740,9 +667,35 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
   };
 
   const addExtraSection = () => {
+    const section = createSection('New section', [createLine('', 'bullet')]);
     setContent((current) => ({
       ...current,
-      sections: [...current.sections, createSection('New section', [createLine('', 'bullet')])],
+      sections: [...current.sections, section],
+    }));
+    setActiveSection(section.id);
+    markDirty();
+  };
+
+  const addExtraLine = (sectionId) => {
+    setContent((current) => ({
+      ...current,
+      sections: current.sections.map((section) =>
+        section.id === sectionId
+          ? { ...section, lines: [...section.lines, createLine('', 'bullet')] }
+          : section,
+      ),
+    }));
+    markDirty();
+  };
+
+  const removeExtraLine = (sectionId, lineId) => {
+    setContent((current) => ({
+      ...current,
+      sections: current.sections.map((section) =>
+        section.id === sectionId
+          ? { ...section, lines: section.lines.filter((line) => line.id !== lineId) }
+          : section,
+      ),
     }));
     markDirty();
   };
@@ -753,6 +706,7 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
       ...current,
       sections: current.sections.filter((section) => section.id !== sectionId),
     }));
+    if (activeSection === sectionId) setActiveSection('profile');
     markDirty();
   };
 
@@ -762,10 +716,25 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
       setError('Add your name or some experience before saving.');
       return;
     }
+    const snapshot = content;
     setSaving(true);
+    setSaveFailed(false);
     setError('');
     const name = (content.contact?.name || 'My resume').slice(0, 120);
     const payload = { user_id: user.id, name, content, is_master: true };
+    // A save that finishes after newer edits must not mark those edits saved.
+    const settle = (row) => {
+      setResumeRow(row);
+      if (contentRef.current === snapshot) {
+        setDirty(false);
+        setSaveFailed(false);
+        setPdfFresh(false);
+        setStatus('Saved just now');
+        void compilePreview(snapshot);
+      } else {
+        setStatus('Unsaved changes');
+      }
+    };
     try {
       let result;
       if (resumeRow?.id) {
@@ -797,29 +766,50 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
               .select()
               .single();
             if (retry.error) throw retry.error;
-            setResumeRow(retry.data);
-            setDirty(false);
-            setPdfFresh(false);
-            setStatus('Saved just now');
-            setView('preview');
-            void compilePreview(content);
+            settle(retry.data);
             return;
           }
         }
         throw result.error;
       }
 
-      setResumeRow(result.data);
-      setDirty(false);
-      setPdfFresh(false);
-      setStatus('Saved just now');
-      setView('preview');
-      void compilePreview(content);
+      settle(result.data);
     } catch (saveError) {
+      setSaveFailed(true);
       setError(saveError?.message || 'Could not save your resume.');
       setStatus('Not saved');
     } finally {
       setSaving(false);
+    }
+  };
+
+  // Autosave: 900ms after typing stops. Manual Save stays as a fallback.
+  useEffect(() => {
+    if (!dirty || saving || saveFailed || loading || !user?.id || isResumeEmpty(content)) return undefined;
+    const timer = window.setTimeout(() => {
+      void save({ auto: true });
+    }, 900);
+    return () => window.clearTimeout(timer);
+    // save is recreated each render; the timer must restart only on edits.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [content, dirty, saving, saveFailed, loading, user?.id]);
+
+  // Debounced preview compile: 1.2s after edits settle. Save also compiles;
+  // identical payloads are skipped by compilePreview's hash check.
+  useEffect(() => {
+    if (!dirty || isResumeEmpty(content) || !user?.id) return undefined;
+    const timer = window.setTimeout(() => {
+      void compilePreview(content);
+    }, 1200);
+    return () => window.clearTimeout(timer);
+    // compilePreview is recreated each render; restart only on edits.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [content, dirty, user?.id]);
+
+  const chooseMode = (next) => {
+    setMode(next);
+    if (next !== 'write' && !pdfFresh && !isResumeEmpty(content)) {
+      void compilePreview(content);
     }
   };
 
@@ -841,7 +831,6 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
       setDirty(true);
       setPdfFresh(false);
       setStatus('Parsed. Review the fields, then save.');
-      setView('edit');
     } catch (uploadError) {
       setError(uploadError?.message || 'Could not read that PDF. Paste the text instead.');
     } finally {
@@ -864,7 +853,6 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
     setDirty(true);
     setPdfFresh(false);
     setStatus('Parsed. Review the fields, then save.');
-    setView('edit');
   };
 
   const startBlank = () => {
@@ -872,7 +860,6 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
     setDirty(true);
     setPdfFresh(false);
     setStatus('Blank resume ready.');
-    setView('edit');
   };
 
   const downloadBlob = (blob, filename) => {
@@ -975,9 +962,6 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
   };
 
   const wrap = 'mx-auto w-full max-w-7xl px-5 md:px-10';
-  const statusLabel = saving
-    ? 'Saving…'
-    : status || (dirty ? 'Unsaved changes' : resumeRow ? 'Saved' : '');
 
   const sections = content.sections || [];
   const summarySection = findSection(sections, /^(summary|profile|objective)$/i);
@@ -1023,10 +1007,117 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
     markDirty();
   };
 
-  const detailPlaceholder = (heading) => {
-    const h = String(heading || '').toLowerCase();
-    if (h.includes('education')) return 'GPA, coursework, honors…';
-    return 'Achievement or responsibility…';
+  const railItems = [
+    ...STANDARD_SECTIONS.map((item) => {
+      let count = 0;
+      if (item.key === 'summary') count = (summarySection?.lines || []).filter((line) => line.text).length;
+      if (item.key === 'education') count = educationBlocks.length;
+      if (item.key === 'experience') count = experienceBlocks.length;
+      if (item.key === 'projects') count = projectsBlocks.length;
+      if (item.key === 'skills') count = (skillsSection?.lines || []).filter((line) => line.text).length;
+      if (item.key === 'awards') count = awardsBlocks.length;
+      return { ...item, count };
+    }),
+    ...extraSections.map((section) => ({
+      key: section.id,
+      label: section.heading || 'Section',
+      icon: FileText,
+      count: (section.lines || []).filter((line) => line.text).length,
+    })),
+  ];
+  const activeKey = railItems.some((item) => item.key === activeSection)
+    ? activeSection
+    : 'profile';
+  const activeExtra = extraSections.find((section) => section.id === activeKey) || null;
+
+  const actions = {
+    setContactField,
+    setLinkFor,
+    setPortfolio,
+    parseEducationLine,
+    parseExperienceLine,
+    parseProjectLine,
+    parseAwardLine,
+    updateEntryField,
+    addEntryBlock,
+    removeEntryBlock,
+    moveEntryBlock,
+    updateLine,
+    addDetailLine,
+    removeDetailLine,
+    updateSummary,
+    addSkillRow,
+    updateSkillRow,
+    removeSkillRow,
+    updateAwardField,
+    addAward,
+    removeAward,
+    updateExtraHeading,
+    removeExtraSection,
+    addExtraLine,
+    removeExtraLine,
+    updateProjectLink,
+    addProjectLink,
+    removeProjectLink,
+  };
+
+  const tailorLabel = trackedRoles.length
+    ? `Tailor for ${trackedRoles[0].company}`
+    : 'Tailor with Copilot';
+  const onTailorClick = trackedRoles.length ? tailor : onOpenJobBoard;
+
+  const renderEditor = () => {
+    if (activeKey === 'profile') {
+      return (
+        <ProfileEditor
+          contact={content.contact || {}}
+          linkedin={linkedin}
+          github={github}
+          portfolio={portfolio}
+          actions={actions}
+        />
+      );
+    }
+    if (activeKey === 'summary') {
+      return <SummaryEditor value={summaryText} onChange={updateSummary} />;
+    }
+    if (activeKey === 'education') {
+      return (
+        <EducationEditor
+          blocks={educationBlocks}
+          sectionId={educationSection?.id}
+          actions={actions}
+        />
+      );
+    }
+    if (activeKey === 'experience') {
+      return (
+        <ExperienceEditor
+          blocks={experienceBlocks}
+          sectionId={experienceSection?.id}
+          actions={actions}
+        />
+      );
+    }
+    if (activeKey === 'projects') {
+      return (
+        <ProjectsEditor
+          blocks={projectsBlocks}
+          sectionId={projectsSection?.id}
+          actions={actions}
+        />
+      );
+    }
+    if (activeKey === 'skills') {
+      return <SkillsEditor lines={skillsSection?.lines || []} actions={actions} />;
+    }
+    if (activeKey === 'awards') {
+      return <AwardsEditor blocks={awardsBlocks} actions={actions} />;
+    }
+    if (activeExtra) {
+      return <ExtraEditor section={activeExtra} actions={actions} />;
+    }
+    return null;
   };
 
   return (
@@ -1035,7 +1126,7 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
       className="flex h-full min-h-0 min-w-0 w-full flex-col bg-bg-main text-text-primary transition-colors duration-300"
     >
       <header className="border-b border-border-color">
-        <div className={`${wrap} flex flex-wrap items-center gap-x-4 gap-y-3 py-3.5`}>
+        <div className={`${wrap} flex flex-wrap items-center gap-x-4 gap-y-3 py-3`}>
           <button
             type="button"
             onClick={onBack}
@@ -1077,11 +1168,7 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
                           : 'bg-text-secondary'
                   }`}
                 />
-                {saving
-                  ? 'Saving…'
-                  : pdfLoading
-                    ? 'Compiling…'
-                    : statusLabel || (resumeRow ? 'Saved' : 'New')}
+                {saving ? 'Saving…' : pdfLoading ? 'Compiling…' : status || (dirty ? 'Unsaved changes' : resumeRow ? 'Saved' : 'New')}
               </span>
             </div>
             <p className="mt-0.5 truncate text-[12px] text-text-secondary">
@@ -1090,99 +1177,146 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
           </div>
 
           <div className="flex shrink-0 flex-wrap items-center gap-2">
-              <div
-                role="group"
-                aria-label="Resume view"
-                className="inline-flex h-9 items-center rounded-md border border-border-color bg-bg-surface p-1"
-              >
-                <button
-                  type="button"
-                  onClick={() => setView('preview')}
-                  aria-pressed={view === 'preview'}
-                  className={`inline-flex h-7 items-center rounded px-3 text-[12px] font-medium transition-colors ${
-                    view === 'preview'
-                      ? 'bg-brand text-on-brand'
-                      : 'text-text-secondary hover:text-text-primary'
-                  }`}
-                >
-                  Preview
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setView('edit')}
-                  aria-pressed={view === 'edit'}
-                  className={`inline-flex h-7 items-center rounded px-3 text-[12px] font-medium transition-colors ${
-                    view === 'edit'
-                      ? 'bg-brand text-on-brand'
-                      : 'text-text-secondary hover:text-text-primary'
-                  }`}
-                >
-                  Edit
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setView('check')}
-                  aria-pressed={view === 'check'}
-                  className={`inline-flex h-7 items-center gap-1 rounded px-3 text-[12px] font-medium transition-colors ${
-                    view === 'check'
-                      ? 'bg-brand text-on-brand'
-                      : 'text-text-secondary hover:text-text-primary'
-                  }`}
-                >
-                  Check
-                  {check.score !== null && (
-                    <span
-                      className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[10px] font-bold ${
-                        view === 'check' ? 'bg-white/25 text-on-brand' : 'bg-bg-hover text-text-secondary'
-                      }`}
-                    >
-                      {check.score}
-                    </span>
-                  )}
-                </button>
-              </div>
+            <div
+              role="group"
+              aria-label="Resume view"
+              className="inline-flex h-9 items-center rounded-md border border-border-color bg-bg-surface p-1"
+            >
               <button
                 type="button"
-                onClick={save}
-                disabled={saving || !dirty || isResumeEmpty(content)}
-                className="inline-flex h-9 items-center gap-1.5 rounded-md bg-brand px-3.5 text-[12px] font-medium text-on-brand transition-colors hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                onClick={() => chooseMode('write')}
+                aria-pressed={effectiveMode === 'write'}
+                className={`inline-flex h-7 items-center rounded px-3 text-[12px] font-medium transition-colors ${
+                  effectiveMode === 'write'
+                    ? 'bg-brand text-on-brand'
+                    : 'text-text-secondary hover:text-text-primary'
+                }`}
               >
-                {saving ? (
-                  <Loader2 size={14} className="animate-spin" aria-hidden="true" />
-                ) : (
-                  <Save size={14} aria-hidden="true" />
+                Write
+              </button>
+              <button
+                type="button"
+                onClick={() => chooseMode('preview')}
+                aria-pressed={mode === 'preview'}
+                className={`inline-flex h-7 items-center rounded px-3 text-[12px] font-medium transition-colors xl:hidden ${
+                  mode === 'preview'
+                    ? 'bg-brand text-on-brand'
+                    : 'text-text-secondary hover:text-text-primary'
+                }`}
+              >
+                Preview
+              </button>
+              <button
+                type="button"
+                onClick={() => chooseMode('check')}
+                aria-pressed={effectiveMode === 'check'}
+                className={`inline-flex h-7 items-center gap-1 rounded px-3 text-[12px] font-medium transition-colors ${
+                  effectiveMode === 'check'
+                    ? 'bg-brand text-on-brand'
+                    : 'text-text-secondary hover:text-text-primary'
+                }`}
+              >
+                Check
+                {check.score !== null && (
+                  <span
+                    className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[10px] font-bold ${
+                      effectiveMode === 'check'
+                        ? 'bg-white/25 text-on-brand'
+                        : 'bg-bg-hover text-text-secondary'
+                    }`}
+                  >
+                    {check.score}
+                  </span>
                 )}
-                {saving ? 'Saving…' : 'Save resume'}
               </button>
             </div>
+            <button
+              type="button"
+              onClick={() => save()}
+              disabled={saving || !dirty || isResumeEmpty(content)}
+              className="inline-flex h-9 items-center gap-1.5 rounded-md bg-brand px-3.5 text-[12px] font-medium text-on-brand transition-colors hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              {saving ? (
+                <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+              ) : (
+                <Save size={14} aria-hidden="true" />
+              )}
+              {saving ? 'Saving…' : 'Save'}
+            </button>
+            <button
+              type="button"
+              onClick={() => exportResume('pdf')}
+              disabled={Boolean(exporting) || isResumeEmpty(content)}
+              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border-color bg-bg-surface px-3 text-[12px] font-medium text-text-primary transition-colors hover:border-text-secondary disabled:opacity-50"
+            >
+              {exporting === 'pdf' ? (
+                <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+              ) : (
+                <Download size={14} aria-hidden="true" />
+              )}
+              PDF
+            </button>
+            <button
+              type="button"
+              onClick={() => exportResume('tex')}
+              disabled={Boolean(exporting) || isResumeEmpty(content)}
+              aria-label="Download LaTeX source"
+              title="Download .tex"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-border-color bg-bg-surface text-text-primary transition-colors hover:border-text-secondary disabled:opacity-50"
+            >
+              {exporting === 'tex' ? (
+                <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+              ) : (
+                <FileCode size={14} aria-hidden="true" />
+              )}
+            </button>
+          </div>
         </div>
       </header>
 
       <div className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
-        <div className={`${wrap} py-8`}>
+        <div className={`${wrap} py-5`}>
           {error && (
             <div
               role="alert"
-              className="mb-6 border-l-2 border-danger bg-danger-soft px-4 py-3 text-sm text-danger"
+              className="mb-4 border-l-2 border-danger bg-danger-soft px-4 py-3 text-sm text-danger"
             >
               {error}
             </div>
           )}
 
           {loading ? (
-            <div className="animate-pulse space-y-4" aria-label="Loading resume">
-              <div className="h-24 rounded-2xl bg-bg-hover" />
-              <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
-                <div className="h-[70vh] rounded-2xl bg-bg-hover" />
-                <div className="h-96 rounded-2xl bg-bg-hover" />
-              </div>
+            <div className="grid animate-pulse gap-4 xl:grid-cols-[11rem_minmax(0,1fr)_30rem]">
+              <div className="hidden h-96 rounded-2xl bg-bg-hover xl:block" />
+              <div className="h-[70vh] rounded-2xl bg-bg-hover" />
+              <div className="hidden h-[70vh] rounded-2xl bg-bg-hover xl:block" />
             </div>
           ) : (
-            <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
-              <div className="min-w-0">
-                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                  {view === 'check' ? (
-                    <>
+            <div className="grid gap-4 xl:grid-cols-[11rem_minmax(0,1fr)_30rem] 2xl:grid-cols-[12rem_minmax(0,1fr)_34rem]">
+              <SectionRail
+                items={railItems}
+                active={activeKey}
+                onSelect={setActiveSection}
+                onAdd={addExtraSection}
+                onUpload={() => fileRef.current?.click()}
+                onPaste={() => setPasteOpen(true)}
+                onBlank={startBlank}
+                onTailor={onTailorClick}
+                tailorLabel={tailorLabel}
+                uploading={uploading}
+                tailorBusy={tailorBusy}
+              />
+
+              <main className={`min-w-0 ${effectiveMode === 'preview' ? 'hidden xl:block' : ''}`}>
+                <MobileSectionBar
+                  items={railItems}
+                  active={activeKey}
+                  onSelect={setActiveSection}
+                  onAdd={addExtraSection}
+                />
+                {effectiveMode === 'check' ? (
+                  <>
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                       <p className="text-[12px] font-medium text-text-secondary">
                         ATS check
                         <span className="font-normal">
@@ -1194,1097 +1328,132 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
                       <p className="text-[11px] text-text-secondary">
                         Updates as you edit · nothing leaves your browser
                       </p>
-                    </>
-                  ) : view === 'preview' ? (
-                    <>
-                      <p className="text-[12px] font-medium text-text-secondary">
-                        Compiled PDF
-                        <span className="font-normal">
-                          {dirty
-                            ? ' · showing the last saved version'
-                            : ' · identical to the download'}
-                        </span>
-                      </p>
+                    </div>
+                    <ResumeCheckPanel report={check} onFix={() => chooseMode('write')} />
+                  </>
+                ) : (
+                  renderEditor()
+                )}
+              </main>
+
+              <aside
+                className={`${effectiveMode === 'preview' ? 'block' : 'hidden'} xl:block xl:sticky xl:top-4 xl:self-start`}
+                aria-label="Compiled resume preview"
+              >
+                <div className="rounded-2xl border border-border-color bg-bg-surface p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-1 pb-2">
+                    <p className="text-[11px] font-medium text-text-secondary">
+                      Compiled PDF
+                      <span className="font-normal">
+                        {pdfLoading
+                          ? ' · compiling…'
+                          : dirty
+                            ? ' · updating'
+                            : ' · up to date'}
+                      </span>
+                    </p>
+                    <div className="flex items-center gap-1">
                       {!isResumeEmpty(content) && (
                         <button
                           type="button"
-                          onClick={() => compilePreview()}
+                          onClick={() => compilePreview(content, { force: true })}
                           disabled={pdfLoading}
-                          className="inline-flex h-7 items-center gap-1.5 rounded-md border border-border-color bg-bg-surface px-2.5 text-[11px] font-medium text-text-primary transition-colors hover:border-text-secondary disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                          aria-label="Recompile preview"
+                          title="Recompile"
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary disabled:opacity-50"
                         >
-                          <RefreshCw
-                            size={12}
-                            aria-hidden="true"
-                            className={pdfLoading ? 'animate-spin' : undefined}
-                          />
-                          {pdfLoading ? 'Compiling…' : 'Refresh'}
+                          <RefreshCw size={12} aria-hidden="true" className={pdfLoading ? 'animate-spin' : undefined} />
                         </button>
                       )}
+                      <button
+                        type="button"
+                        onClick={() => exportResume('pdf')}
+                        disabled={Boolean(exporting) || isResumeEmpty(content)}
+                        aria-label="Download PDF"
+                        title="Download PDF"
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary disabled:opacity-50"
+                      >
+                        <Download size={12} aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {isResumeEmpty(content) ? (
+                    <div className="rounded-xl border border-dashed border-border-color bg-bg-main px-5 py-12 text-center">
+                      <p className="font-display text-[17px] font-semibold text-text-primary">No resume yet</p>
+                      <p className="mx-auto mt-1 max-w-xs text-[12px] leading-relaxed text-text-secondary">
+                        Upload a PDF, paste your resume text, or start from the Profile section.
+                      </p>
+                      <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => fileRef.current?.click()}
+                          className="inline-flex h-8 items-center gap-1.5 rounded-md bg-brand px-3 text-[11px] font-medium text-on-brand hover:bg-brand-hover"
+                        >
+                          <Upload size={12} aria-hidden="true" /> Upload
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPasteOpen(true)}
+                          className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border-color px-3 text-[11px] font-medium text-text-primary hover:border-text-secondary"
+                        >
+                          <FileText size={12} aria-hidden="true" /> Paste
+                        </button>
+                      </div>
+                    </div>
+                  ) : pdfLoading && !pdfBytes ? (
+                    <div
+                      className="w-full animate-pulse rounded-sm bg-bg-hover"
+                      style={{ height: '11in', maxHeight: '70vh' }}
+                      aria-label="Compiling resume preview"
+                    />
+                  ) : pdfBytes ? (
+                    <>
+                      {pdfError && (
+                        <p className="mb-2 rounded-md border border-danger/30 bg-danger-soft px-2.5 py-1.5 text-[11px] text-danger">
+                          {pdfError}
+                        </p>
+                      )}
+                      <PdfPreview bytes={pdfBytes} />
                     </>
                   ) : (
-                    <>
-                      <p className="text-[12px] font-medium text-text-secondary">
-                        Edit mode
+                    <div className="rounded-xl border border-border-color bg-bg-main px-5 py-10 text-center">
+                      <p className="font-display text-[16px] font-semibold text-text-primary">Preview unavailable</p>
+                      <p className="mx-auto mt-1 max-w-xs text-[12px] leading-relaxed text-text-secondary">
+                        {pdfError || 'The PDF could not be compiled. You can still download the .tex source.'}
                       </p>
-                      <p className="text-[11px] text-text-secondary">
-                        Click any field to edit · Wrap text in ** to bold it in the PDF ·
-                        Save to recompile
-                      </p>
-                    </>
+                      <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => compilePreview(content, { force: true })}
+                          disabled={pdfLoading}
+                          className="inline-flex h-8 items-center gap-1.5 rounded-md bg-brand px-3 text-[11px] font-medium text-on-brand hover:bg-brand-hover disabled:opacity-50"
+                        >
+                          {pdfLoading && <Loader2 size={12} className="animate-spin" aria-hidden="true" />}
+                          {pdfLoading ? 'Compiling…' : 'Retry'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => exportResume('tex')}
+                          className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border-color px-3 text-[11px] font-medium text-text-primary hover:border-text-secondary"
+                        >
+                          <FileCode size={12} aria-hidden="true" /> Download .tex
+                        </button>
+                      </div>
+                    </div>
                   )}
-                </div>
 
-                {!resumeRow && isResumeEmpty(content) && (
-                  <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-border-color bg-bg-surface px-3 py-2.5">
-                    <p className="mr-auto text-[12px] text-text-secondary">
-                      Start from your current resume, or type directly on the page.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => fileRef.current?.click()}
-                      className="inline-flex h-7 items-center gap-1 rounded-md bg-brand px-2.5 text-[11px] font-medium text-on-brand hover:bg-brand-hover"
-                    >
-                      <Upload size={11} aria-hidden="true" /> Upload
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPasteOpen(true)}
-                      className="inline-flex h-7 items-center gap-1 rounded-md border border-border-color px-2.5 text-[11px] font-medium text-text-primary hover:border-text-secondary"
-                    >
-                      <FileText size={11} aria-hidden="true" /> Paste
-                    </button>
-                    <button
-                      type="button"
-                      onClick={startBlank}
-                      className="text-[11px] font-medium text-text-secondary hover:text-text-primary"
-                    >
-                      Start blank
-                    </button>
-                  </div>
-                )}
-
-                {view === 'check' ? (
-                  <ResumeCheckPanel report={check} onFix={() => setView('edit')} />
-                ) : view === 'preview' ? (
-                  <div className="pb-2">
-                    {isResumeEmpty(content) ? (
-                      <div className="mx-auto w-full max-w-[8.5in] rounded-sm border border-dashed border-border-color bg-white px-10 py-16 text-center shadow-[0_1px_3px_rgba(16,24,40,0.08),0_18px_40px_-24px_rgba(16,24,40,0.28)]">
-                        <p className="font-display text-[20px] font-semibold text-text-primary">
-                          No resume yet
-                        </p>
-                        <p className="mx-auto mt-1 max-w-sm text-[13px] text-text-secondary">
-                          Upload your PDF or paste your resume text, then save — this
-                          page becomes the compiled PDF.
-                        </p>
-                        <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => fileRef.current?.click()}
-                            className="inline-flex h-9 items-center gap-1.5 rounded-md bg-brand px-3.5 text-[12px] font-medium text-on-brand hover:bg-brand-hover"
-                          >
-                            <Upload size={14} aria-hidden="true" /> Upload PDF
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setPasteOpen(true)}
-                            className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border-color px-3.5 text-[12px] font-medium text-text-primary hover:border-text-secondary"
-                          >
-                            <FileText size={14} aria-hidden="true" /> Paste text
-                          </button>
-                          <button
-                            type="button"
-                            onClick={startBlank}
-                            className="text-[12px] font-medium text-text-secondary hover:text-text-primary"
-                          >
-                            Start blank
-                          </button>
-                        </div>
-                      </div>
-                    ) : pdfLoading && !pdfBytes ? (
-                      <div
-                        className="mx-auto w-full max-w-[8.5in] animate-pulse rounded-sm bg-bg-hover"
-                        style={{ height: '11in', maxHeight: '70vh' }}
-                        aria-label="Compiling resume preview"
-                      />
-                    ) : pdfBytes ? (
-                      <>
-                        {dirty && (
-                          <p className="mx-auto mb-3 w-full max-w-[8.5in] rounded-md border border-sjsu-gold/40 bg-sjsu-gold/10 px-3 py-2 text-center text-[12px] text-text-secondary">
-                            You have unsaved edits — this page shows the last saved version.
-                          </p>
-                        )}
-                        <PdfPreview bytes={pdfBytes} />
-                      </>
-                    ) : (
-                      <div className="mx-auto w-full max-w-[8.5in] rounded-sm border border-border-color bg-white px-10 py-16 text-center shadow-[0_1px_3px_rgba(16,24,40,0.08),0_18px_40px_-24px_rgba(16,24,40,0.28)]">
-                        <p className="font-display text-[20px] font-semibold text-text-primary">
-                          Preview unavailable
-                        </p>
-                        <p className="mx-auto mt-1 max-w-md text-[13px] text-text-secondary">
-                          {pdfError ||
-                            'The PDF could not be compiled. You can still edit your details or download the .tex source.'}
-                        </p>
-                        <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => compilePreview()}
-                            disabled={pdfLoading}
-                            className="inline-flex h-9 items-center gap-1.5 rounded-md bg-brand px-3.5 text-[12px] font-medium text-on-brand hover:bg-brand-hover disabled:opacity-50"
-                          >
-                            {pdfLoading ? (
-                              <Loader2 size={14} className="animate-spin" aria-hidden="true" />
-                            ) : null}
-                            {pdfLoading ? 'Compiling…' : 'Retry compile'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => exportResume('tex')}
-                            className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border-color px-3.5 text-[12px] font-medium text-text-primary hover:border-text-secondary"
-                          >
-                            <FileCode size={14} aria-hidden="true" /> Download .tex
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                <div className="overflow-x-auto pb-2">
-                  <article
-                    className="resume-paper mx-auto w-full max-w-[8.5in] bg-white px-10 py-8 text-[#111] shadow-[0_1px_3px_rgba(16,24,40,0.08),0_18px_40px_-24px_rgba(16,24,40,0.28)]"
-                    style={{
-                      fontFamily:
-                        "'Source Sans Pro', 'Segoe UI', Helvetica, Arial, sans-serif",
-                    }}
-                    aria-label="Jake's Resume document. Click any field to edit."
-                  >
-                    {/* ── Header ─────────────────────────────────────────── */}
-                    <header className="text-center">
-                      <input
-                        value={contact.name || ''}
-                        onChange={(event) => setContactField('name', event.target.value)}
-                        placeholder="Your Name"
-                        aria-label="Full name"
-                        className={`${PAPER_INPUT} w-full text-center text-[30px] font-bold leading-tight`}
-                        style={{ fontVariantCaps: 'small-caps' }}
-                      />
-                      <div className="mt-[1pt] flex flex-wrap items-center justify-center gap-x-1 gap-y-0.5 text-[11px] text-[#333]">
-                        <input
-                          value={contact.location || ''}
-                          onChange={(event) => setContactField('location', event.target.value)}
-                          placeholder="City, ST"
-                          aria-label="Location"
-                          size={Math.max(10, (contact.location || 'City, ST').length)}
-                          className={`${PAPER_INPUT} min-w-[10ch] text-center`}
-                        />
-                        <span aria-hidden="true">|</span>
-                        <input
-                          value={contact.availability || ''}
-                          onChange={(event) => setContactField('availability', event.target.value)}
-                          placeholder="Available Jan. 2027"
-                          aria-label="Availability"
-                          size={Math.max(14, (contact.availability || 'Available Jan. 2027').length)}
-                          className={`${PAPER_INPUT} min-w-[14ch] text-center`}
-                        />
-                      </div>
-                      <div className="mt-[1pt] flex flex-wrap items-center justify-center gap-x-1 gap-y-0.5 text-[11px] text-[#333]">
-                        <input
-                          value={contact.phone || ''}
-                          onChange={(event) => setContactField('phone', event.target.value)}
-                          placeholder="phone"
-                          aria-label="Phone"
-                          size={Math.max(10, (contact.phone || 'phone').length)}
-                          className={`${PAPER_INPUT} min-w-[10ch] text-center`}
-                        />
-                        <span aria-hidden="true">|</span>
-                        <input
-                          value={contact.email || ''}
-                          onChange={(event) => setContactField('email', event.target.value)}
-                          placeholder="email"
-                          aria-label="Email"
-                          size={Math.max(14, (contact.email || 'email').length)}
-                          className={`${PAPER_INPUT} min-w-[14ch] text-center`}
-                        />
-                        <span aria-hidden="true">|</span>
-                        <input
-                          value={linkedin}
-                          onChange={(event) => setLinkFor(/linkedin\.com/i, event.target.value)}
-                          placeholder="linkedin.com/in/you"
-                          aria-label="LinkedIn URL"
-                          size={Math.max(16, (linkedin || 'linkedin.com/in/you').length)}
-                          className={`${PAPER_INPUT} min-w-[16ch] text-center text-[#2F80ED]`}
-                        />
-                        <span aria-hidden="true">|</span>
-                        <input
-                          value={github}
-                          onChange={(event) => setLinkFor(/github\.com/i, event.target.value)}
-                          placeholder="github.com/you"
-                          aria-label="GitHub URL"
-                          size={Math.max(14, (github || 'github.com/you').length)}
-                          className={`${PAPER_INPUT} min-w-[14ch] text-center text-[#2F80ED]`}
-                        />
-                        <span aria-hidden="true">|</span>
-                        <input
-                          value={portfolio}
-                          onChange={(event) => setPortfolio(event.target.value)}
-                          placeholder="your-site.com"
-                          aria-label="Portfolio or website URL"
-                          size={Math.max(12, (portfolio || 'your-site.com').length)}
-                          className={`${PAPER_INPUT} min-w-[12ch] text-center text-[#2F80ED]`}
-                        />
-                        <input
-                          value={contact.portfolio_label || ''}
-                          onChange={(event) => setContactField('portfolio_label', event.target.value)}
-                          placeholder="site label"
-                          aria-label="Portfolio link label shown in the PDF"
-                          title="Shown in place of the URL in the compiled PDF"
-                          size={Math.max(10, (contact.portfolio_label || 'site label').length)}
-                          className={`${PAPER_INPUT} min-w-[10ch] text-center text-[#777] italic`}
-                        />
-                      </div>
-                    </header>
-
-                    {/* ── Summary ────────────────────────────────────────── */}
-                    <JakeSection title="Summary">
-                      <LineInput
-                        value={summaryText}
-                        onChange={(event) => updateSummary(event.target.value)}
-                        placeholder="One or two lines: year, major, what you build, what you want next…"
-                        ariaLabel="Summary"
-                        className="mt-1 w-full text-[11px] leading-relaxed"
-                        style={{ fontSize: '11px', lineHeight: 1.45 }}
-                      />
-                    </JakeSection>
-
-                    {/* ── Education ──────────────────────────────────────── */}
-
-                    {/* ── Work Experience ────────────────────────────────── */}
-                    <JakeSection
-                      title="Experience"
-                      onAdd={() =>
-                        addEntryBlock(
-                          /^(experience|work experience|professional experience|employment)$/i,
-                          'Experience',
-                        )
-                      }
-                      addLabel="Add role"
-                    >
-                      {experienceBlocks.length === 0 && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            addEntryBlock(
-                              /^(experience|work experience|professional experience|employment)$/i,
-                              'Experience',
-                            )
-                          }
-                          className="mt-2 inline-flex items-center gap-1 text-[11px] text-[#777] hover:text-[#111]"
-                        >
-                          <Plus size={11} aria-hidden="true" /> Add your first role
-                        </button>
-                      )}
-                      {experienceBlocks.map((block, blockIndex) => {
-                        const parsed = parseExperienceLine(block.entryLine.text || '');
-                        const pattern =
-                          /^(experience|work experience|professional experience|employment)$/i;
-                        return (
-                          <div key={block.entryLine.id} className="group mt-2">
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="flex min-w-0 flex-1 items-start justify-between gap-4">
-                                <input
-                                  value={parsed.company}
-                                  onChange={(event) =>
-                                    updateEntryField(
-                                      pattern,
-                                      blockIndex,
-                                      'company',
-                                      event.target.value,
-                                      parseExperienceLine,
-                                      formatExperienceEntry,
-                                    )
-                                  }
-                                  placeholder="Company"
-                                  aria-label="Company"
-                                  className={`${PAPER_INPUT} min-w-0 flex-1 text-[13px] font-bold`}
-                                />
-                                <input
-                                  value={parsed.dates}
-                                  onChange={(event) =>
-                                    updateEntryField(
-                                      pattern,
-                                      blockIndex,
-                                      'dates',
-                                      event.target.value,
-                                      parseExperienceLine,
-                                      formatExperienceEntry,
-                                    )
-                                  }
-                                  placeholder="Dates"
-                                  aria-label="Role dates"
-                                  className={`${PAPER_INPUT} w-32 shrink-0 text-right text-[11px] font-semibold`}
-                                />
-                              </div>
-                              <EntryControls
-                                label="role"
-                                upDisabled={blockIndex === 0}
-                                downDisabled={blockIndex === experienceBlocks.length - 1}
-                                onUp={() => moveEntryBlock(pattern, blockIndex, -1)}
-                                onDown={() => moveEntryBlock(pattern, blockIndex, 1)}
-                                onRemove={() => removeEntryBlock(pattern, blockIndex)}
-                              />
-                            </div>
-                            <div className="flex min-w-0 items-start justify-between gap-4">
-                              <input
-                                value={parsed.role}
-                                onChange={(event) =>
-                                  updateEntryField(
-                                    pattern,
-                                    blockIndex,
-                                    'role',
-                                    event.target.value,
-                                    parseExperienceLine,
-                                    formatExperienceEntry,
-                                  )
-                                }
-                                placeholder="Role"
-                                aria-label="Role"
-                                className={`${PAPER_INPUT} min-w-0 flex-1 text-[11px] italic`}
-                              />
-                              <input
-                                value={parsed.location}
-                                onChange={(event) =>
-                                  updateEntryField(
-                                    pattern,
-                                    blockIndex,
-                                    'location',
-                                    event.target.value,
-                                    parseExperienceLine,
-                                    formatExperienceEntry,
-                                  )
-                                }
-                                placeholder="Location"
-                                aria-label="Role location"
-                                className={`${PAPER_INPUT} w-32 shrink-0 text-right text-[11px] italic`}
-                              />
-                            </div>
-                            <ul className="ml-[0.19in] mt-0.5 list-disc space-y-[1pt] text-[11px]">
-                              {block.details.map((line) => (
-                                <li key={line.id} className="text-[11px] leading-snug">
-                                  <span className="flex items-start gap-1">
-                                    <LineInput
-                                      value={line.text}
-                                      onChange={(event) =>
-                                        updateLine(experienceSection.id, line.id, {
-                                          text: event.target.value,
-                                          kind: 'bullet',
-                                        })
-                                      }
-                                      onEnter={() => addDetailLine(pattern, 'Experience', blockIndex)}
-                                      onBackspaceEmpty={() => removeDetailLine(pattern, line.id)}
-                                      placeholder="What did you build, measure, or improve? Start with a verb…"
-                                      ariaLabel="Role achievement"
-                                      style={{ fontSize: '11px', lineHeight: 1.4 }}
-                                    />
-                                    <button
-                                      type="button"
-                                      onClick={() => removeDetailLine(pattern, line.id)}
-                                      aria-label="Remove bullet"
-                                      className="shrink-0 rounded p-0.5 text-[#bbb] hover:bg-[#fdecec] hover:text-[#a3261a]"
-                                    >
-                                      <Trash2 size={10} aria-hidden="true" />
-                                    </button>
-                                  </span>
-                                </li>
-                              ))}
-                            </ul>
-                            <button
-                              type="button"
-                              onClick={() => addDetailLine(pattern, 'Experience', blockIndex)}
-                              className="ml-1 mt-0.5 inline-flex items-center gap-1 text-[10px] text-[#999] hover:text-[#111]"
-                            >
-                              <Plus size={10} aria-hidden="true" /> Add bullet
-                            </button>
-                          </div>
-                        );
-                      })}
-                    </JakeSection>
-
-                    {/* ── Projects ───────────────────────────────────────── */}
-                    <JakeSection
-                      title="Projects"
-                      onAdd={() =>
-                        addEntryBlock(/^(projects?|project experience)$/i, 'Projects')
-                      }
-                      addLabel="Add project"
-                    >
-                      {projectsBlocks.length === 0 && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            addEntryBlock(/^(projects?|project experience)$/i, 'Projects')
-                          }
-                          className="mt-2 inline-flex items-center gap-1 text-[11px] text-[#777] hover:text-[#111]"
-                        >
-                          <Plus size={11} aria-hidden="true" /> Add your first project
-                        </button>
-                      )}
-                      {projectsBlocks.map((block, blockIndex) => {
-                        const parsed = parseProjectLine(block.entryLine.text || '');
-                        const pattern = /^(projects?|project experience)$/i;
-                        return (
-                          <div key={block.entryLine.id} className="group mt-2">
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="flex min-w-0 flex-1 items-start justify-between gap-4">
-                                <span className="flex min-w-0 flex-1 items-baseline gap-1 text-[12px]">
-                                  <input
-                                    value={parsed.name}
-                                    onChange={(event) =>
-                                      updateEntryField(
-                                        pattern,
-                                        blockIndex,
-                                        'name',
-                                        event.target.value,
-                                        parseProjectLine,
-                                        formatProjectEntry,
-                                      )
-                                    }
-                                    placeholder="Project name"
-                                    aria-label="Project name"
-                                    className={`${PAPER_INPUT} min-w-[8ch] flex-1 font-bold`}
-                                  />
-                                  <input
-                                    value={parsed.context}
-                                    onChange={(event) =>
-                                      updateEntryField(
-                                        pattern,
-                                        blockIndex,
-                                        'context',
-                                        event.target.value,
-                                        parseProjectLine,
-                                        formatProjectEntry,
-                                      )
-                                    }
-                                    placeholder="stack"
-                                    aria-label="Project context"
-                                    className={`${PAPER_INPUT} min-w-[6ch] flex-1 font-normal italic`}
-                                  />
-                                </span>
-                                <input
-                                  value={parsed.dates}
-                                  onChange={(event) =>
-                                    updateEntryField(
-                                      pattern,
-                                      blockIndex,
-                                      'dates',
-                                      event.target.value,
-                                      parseProjectLine,
-                                      formatProjectEntry,
-                                    )
-                                  }
-                                  placeholder="Dates"
-                                  aria-label="Project dates"
-                                  className={`${PAPER_INPUT} w-32 shrink-0 text-right text-[11px] font-semibold`}
-                                />
-                              </div>
-                              <EntryControls
-                                label="project"
-                                upDisabled={blockIndex === 0}
-                                downDisabled={blockIndex === projectsBlocks.length - 1}
-                                onUp={() => moveEntryBlock(pattern, blockIndex, -1)}
-                                onDown={() => moveEntryBlock(pattern, blockIndex, 1)}
-                                onRemove={() => removeEntryBlock(pattern, blockIndex)}
-                              />
-                            </div>
-                            {(block.entryLine.links || []).length > 0 && (
-                              <div className="mt-0.5 flex flex-wrap items-center gap-x-1 gap-y-0.5 text-[11px]">
-                                {(block.entryLine.links || []).map((link, linkIndex) => (
-                                  <span key={linkIndex} className="inline-flex items-center gap-0.5">
-                                    <span aria-hidden="true" className="text-[#999]">|</span>
-                                    <input
-                                      value={link.label || ''}
-                                      onChange={(event) =>
-                                        updateProjectLink(blockIndex, linkIndex, 'label', event.target.value)
-                                      }
-                                      placeholder="Live Demo"
-                                      aria-label="Project link label"
-                                      size={Math.max(8, ((link.label || 'Live Demo').length))}
-                                      className={`${PAPER_INPUT} min-w-[8ch] text-[#2F80ED]`}
-                                    />
-                                    <input
-                                      value={link.url || ''}
-                                      onChange={(event) =>
-                                        updateProjectLink(blockIndex, linkIndex, 'url', event.target.value)
-                                      }
-                                      placeholder="https://…"
-                                      aria-label="Project link URL"
-                                      size={Math.max(10, ((link.url || 'https://…').length))}
-                                      className={`${PAPER_INPUT} min-w-[10ch] text-[#777]`}
-                                    />
-                                    <button
-                                      type="button"
-                                      onClick={() => removeProjectLink(blockIndex, linkIndex)}
-                                      aria-label="Remove project link"
-                                      className="rounded p-0.5 text-[#bbb] hover:bg-[#fdecec] hover:text-[#a3261a]"
-                                    >
-                                      <Trash2 size={10} aria-hidden="true" />
-                                    </button>
-                                  </span>
-                                ))}
-                              </div>
-                            )}
-                            <div className="ml-1 mt-0.5 flex items-center gap-3">
-                              <button
-                                type="button"
-                                onClick={() => addProjectLink(blockIndex)}
-                                className="inline-flex items-center gap-1 text-[10px] text-[#999] hover:text-[#111]"
-                              >
-                                <Plus size={10} aria-hidden="true" /> Add link
-                              </button>
-                            </div>
-                            <ul className="ml-[0.19in] mt-0.5 list-disc space-y-[1pt] text-[11px]">
-                              {block.details.map((line) => (
-                                <li key={line.id} className="text-[11px] leading-snug">
-                                  <span className="flex items-start gap-1">
-                                    <LineInput
-                                      value={line.text}
-                                      onChange={(event) =>
-                                        updateLine(projectsSection.id, line.id, {
-                                          text: event.target.value,
-                                          kind: 'bullet',
-                                        })
-                                      }
-                                      onEnter={() => addDetailLine(pattern, 'Projects', blockIndex)}
-                                      onBackspaceEmpty={() => removeDetailLine(pattern, line.id)}
-                                      placeholder="What does it do, and what did you use to build it?…"
-                                      ariaLabel="Project bullet"
-                                      style={{ fontSize: '11px', lineHeight: 1.4 }}
-                                    />
-                                    <button
-                                      type="button"
-                                      onClick={() => removeDetailLine(pattern, line.id)}
-                                      aria-label="Remove bullet"
-                                      className="shrink-0 rounded p-0.5 text-[#bbb] hover:bg-[#fdecec] hover:text-[#a3261a]"
-                                    >
-                                      <Trash2 size={10} aria-hidden="true" />
-                                    </button>
-                                  </span>
-                                </li>
-                              ))}
-                            </ul>
-                            <button
-                              type="button"
-                              onClick={() => addDetailLine(pattern, 'Projects', blockIndex)}
-                              className="ml-1 mt-0.5 inline-flex items-center gap-1 text-[10px] text-[#999] hover:text-[#111]"
-                            >
-                              <Plus size={10} aria-hidden="true" /> Add bullet
-                            </button>
-                          </div>
-                        );
-                      })}
-                    </JakeSection>
-                    <JakeSection
-                      title="Education"
-                      onAdd={() => addEntryBlock(/^education$/i, 'Education')}
-                      addLabel="Add school"
-                    >
-                      {educationBlocks.length === 0 && (
-                        <button
-                          type="button"
-                          onClick={() => addEntryBlock(/^education$/i, 'Education')}
-                          className="mt-2 inline-flex items-center gap-1 text-[11px] text-[#777] hover:text-[#111]"
-                        >
-                          <Plus size={11} aria-hidden="true" /> Add your school
-                        </button>
-                      )}
-                      {educationBlocks.map((block, blockIndex) => {
-                        const parsed = parseEducationLine(block.entryLine.text || '');
-                        return (
-                          <div key={block.entryLine.id} className="group mt-2">
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="flex min-w-0 flex-1 items-start justify-between gap-4">
-                                <input
-                                  value={parsed.institution}
-                                  onChange={(event) =>
-                                    updateEntryField(
-                                      /^education$/i,
-                                      blockIndex,
-                                      'institution',
-                                      event.target.value,
-                                      parseEducationLine,
-                                      formatEducationEntry,
-                                    )
-                                  }
-                                  placeholder="School"
-                                  aria-label="School"
-                                  className={`${PAPER_INPUT} min-w-0 flex-1 text-[13px] font-bold`}
-                                />
-                                <input
-                                  value={parsed.location}
-                                  onChange={(event) =>
-                                    updateEntryField(
-                                      /^education$/i,
-                                      blockIndex,
-                                      'location',
-                                      event.target.value,
-                                      parseEducationLine,
-                                      formatEducationEntry,
-                                    )
-                                  }
-                                  placeholder="Location"
-                                  aria-label="School location"
-                                  className={`${PAPER_INPUT} w-32 shrink-0 text-right text-[11px] font-semibold`}
-                                />
-                              </div>
-                              <EntryControls
-                                label="school"
-                                upDisabled={blockIndex === 0}
-                                downDisabled={blockIndex === educationBlocks.length - 1}
-                                onUp={() => moveEntryBlock(/^education$/i, blockIndex, -1)}
-                                onDown={() => moveEntryBlock(/^education$/i, blockIndex, 1)}
-                                onRemove={() => removeEntryBlock(/^education$/i, blockIndex)}
-                              />
-                            </div>
-                            <div className="flex min-w-0 items-start justify-between gap-4">
-                              <input
-                                value={parsed.degree}
-                                onChange={(event) =>
-                                  updateEntryField(
-                                    /^education$/i,
-                                    blockIndex,
-                                    'degree',
-                                    event.target.value,
-                                    parseEducationLine,
-                                    formatEducationEntry,
-                                  )
-                                }
-                                placeholder="Degree, major"
-                                aria-label="Degree"
-                                className={`${PAPER_INPUT} min-w-0 flex-1 text-[11px] italic`}
-                              />
-                              <input
-                                value={parsed.dates}
-                                onChange={(event) =>
-                                  updateEntryField(
-                                    /^education$/i,
-                                    blockIndex,
-                                    'dates',
-                                    event.target.value,
-                                    parseEducationLine,
-                                    formatEducationEntry,
-                                  )
-                                }
-                                placeholder="Dates"
-                                aria-label="Education dates"
-                                className={`${PAPER_INPUT} w-32 shrink-0 text-right text-[11px] italic`}
-                              />
-                            </div>
-                            <ul className="ml-[0.19in] mt-0.5 list-disc space-y-[1pt] text-[11px]">
-                              {block.details.map((line) => (
-                                <li key={line.id} className="text-[11px] leading-snug">
-                                  <span className="flex items-start gap-1">
-                                    <LineInput
-                                      value={line.text}
-                                      onChange={(event) =>
-                                        updateLine(educationSection.id, line.id, {
-                                          text: event.target.value,
-                                          kind: 'bullet',
-                                        })
-                                      }
-                                      onEnter={() => addDetailLine(/^education$/i, 'Education', blockIndex)}
-                                      onBackspaceEmpty={() =>
-                                        removeDetailLine(/^education$/i, line.id)
-                                      }
-                                      placeholder={detailPlaceholder('education')}
-                                      ariaLabel="Education detail"
-                                      style={{ fontSize: '11px', lineHeight: 1.4 }}
-                                    />
-                                    <button
-                                      type="button"
-                                      onClick={() => removeDetailLine(/^education$/i, line.id)}
-                                      aria-label="Remove education detail"
-                                      className="shrink-0 rounded p-0.5 text-[#bbb] hover:bg-[#fdecec] hover:text-[#a3261a]"
-                                    >
-                                      <Trash2 size={10} aria-hidden="true" />
-                                    </button>
-                                  </span>
-                                </li>
-                              ))}
-                            </ul>
-                            <button
-                              type="button"
-                              onClick={() => addDetailLine(/^education$/i, 'Education', blockIndex)}
-                              className="ml-1 mt-0.5 inline-flex items-center gap-1 text-[10px] text-[#999] hover:text-[#111]"
-                            >
-                              <Plus size={10} aria-hidden="true" /> Add detail
-                            </button>
-                          </div>
-                        );
-                      })}
-                    </JakeSection>
-
-                    {/* ── Awards ─────────────────────────────────────────── */}
-                    <JakeSection
-                      title="Awards"
-                      onAdd={addAward}
-                      addLabel="Add award"
-                    >
-                      {awardsBlocks.length > 0 &&
-                        awardsBlocks.map((block, blockIndex) => {
-                          if (!block.entryLine.text && awardsBlocks.length > 1) {
-                            // Still render empty rows so they can be filled in.
-                          }
-                          const parsed = parseAwardLine(block.entryLine.text || '');
-                          return (
-                            <div
-                              key={block.entryLine.id}
-                              className="mt-1 flex items-start justify-between gap-2"
-                            >
-                              <div className="flex min-w-0 flex-1 items-baseline justify-between gap-4">
-                                <span className="flex min-w-0 flex-1 items-baseline gap-1 text-[12px]">
-                                  <input
-                                    value={parsed.title}
-                                    onChange={(event) =>
-                                      updateAwardField(blockIndex, 'title', event.target.value)
-                                    }
-                                    placeholder="Award"
-                                    aria-label="Award title"
-                                    className={`${PAPER_INPUT} min-w-[8ch] flex-1 font-bold`}
-                                  />
-                                  <input
-                                    value={parsed.org}
-                                    onChange={(event) =>
-                                      updateAwardField(blockIndex, 'org', event.target.value)
-                                    }
-                                    placeholder="organization"
-                                    aria-label="Award organization"
-                                    className={`${PAPER_INPUT} min-w-[6ch] flex-1 font-normal italic`}
-                                  />
-                                </span>
-                                <input
-                                  value={parsed.year}
-                                  onChange={(event) =>
-                                    updateAwardField(blockIndex, 'year', event.target.value)
-                                  }
-                                  placeholder="Year"
-                                  aria-label="Award year"
-                                  className={`${PAPER_INPUT} w-24 shrink-0 text-right text-[11px] font-semibold`}
-                                />
-                              </div>
-                              <EntryControls
-                                label="award"
-                                upDisabled={blockIndex === 0}
-                                downDisabled={blockIndex === awardsBlocks.length - 1}
-                                onUp={() =>
-                                  moveEntryBlock(/^(awards?|honors?)$/i, blockIndex, -1)
-                                }
-                                onDown={() =>
-                                  moveEntryBlock(/^(awards?|honors?)$/i, blockIndex, 1)
-                                }
-                                onRemove={() => removeAward(blockIndex)}
-                              />
-                            </div>
-                          );
-                        })}
-                    </JakeSection>
-
-                    {/* ── Skills ─────────────────────────────────────────── */}
-                    <JakeSection title="Technical Skills" onAdd={addSkillRow} addLabel="Add row">
-                      {(skillsSection?.lines || []).map((line) => {
-                        const colon = line.text.indexOf(':');
-                        const category = colon > 0 ? line.text.slice(0, colon).trim() : '';
-                        const items = colon > 0 ? line.text.slice(colon + 1).trim() : line.text;
-                        return (
-                          <div key={line.id} className="mt-0.5 flex items-baseline gap-1 text-[11.5px]">
-                            <input
-                              value={category}
-                              onChange={(event) =>
-                                updateSkillRow(line.id, 'category', event.target.value)
-                              }
-                              placeholder="Category"
-                              aria-label="Skill category"
-                              className={`${PAPER_INPUT} w-32 shrink-0 font-bold`}
-                            />
-                            {category && <span aria-hidden="true" className="shrink-0">:</span>}
-                            <span className="flex min-w-0 flex-1 items-start gap-1">
-                              <LineInput
-                                value={items}
-                                onChange={(event) =>
-                                  updateSkillRow(line.id, 'items', event.target.value)
-                                }
-                                onEnter={addSkillRow}
-                                onBackspaceEmpty={() =>
-                                  (skillsSection?.lines || []).length > 1 &&
-                                  removeSkillRow(line.id)
-                                }
-                                placeholder="Python, JavaScript, React, SQL, Git"
-                                ariaLabel="Skills"
-                                style={{ fontSize: '11px', lineHeight: 1.4 }}
-                              />
-                              <button
-                                type="button"
-                                onClick={() => removeSkillRow(line.id)}
-                                aria-label="Remove skill row"
-                                className="shrink-0 rounded p-0.5 text-[#bbb] hover:bg-[#fdecec] hover:text-[#a3261a]"
-                              >
-                                <Trash2 size={10} aria-hidden="true" />
-                              </button>
-                            </span>
-                          </div>
-                        );
-                      })}
-                    </JakeSection>
-
-                    {/* ── Extra sections ─────────────────────────────────── */}
-                    {extraSections.map((section) => (
-                      <JakeSection
-                        key={section.id}
-                        title={
-                          <input
-                            value={section.heading}
-                            onChange={(event) =>
-                              updateExtraHeading(section.id, event.target.value)
-                            }
-                            aria-label="Section heading"
-                            className={`${PAPER_INPUT} min-w-0 flex-1 font-bold`}
-                          />
-                        }
-                        onAdd={() =>
-                          mutateSectionLines(
-                            new RegExp(`^${section.heading.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'),
-                            section.heading,
-                            (lines) => [...lines, createLine('', 'bullet')],
-                          )
-                        }
-                        addLabel="Add line"
-                      >
-                        <div className="mb-1 flex justify-end">
-                          <button
-                            type="button"
-                            onClick={() => removeExtraSection(section.id)}
-                            className="inline-flex items-center gap-1 text-[10px] text-[#999] hover:text-[#a3261a]"
-                          >
-                            <Trash2 size={10} aria-hidden="true" /> Remove section
-                          </button>
-                        </div>
-                        <ul className="ml-[0.19in] mt-0.5 list-disc space-y-[1pt] text-[11px]">
-                          {(section.lines || []).map((line) => (
-                            <li key={line.id} className="text-[11px] leading-snug">
-                              <span className="flex items-start gap-1">
-                                <LineInput
-                                  value={line.text}
-                                  onChange={(event) =>
-                                    updateLine(section.id, line.id, {
-                                      text: event.target.value,
-                                      kind: 'bullet',
-                                    })
-                                  }
-                                  placeholder="Write here…"
-                                  ariaLabel={`${section.heading} line`}
-                                  style={{ fontSize: '11px', lineHeight: 1.4 }}
-                                />
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setContent((current) => ({
-                                      ...current,
-                                      sections: current.sections.map((item) =>
-                                        item.id === section.id
-                                          ? {
-                                              ...item,
-                                              lines: item.lines.filter((l) => l.id !== line.id),
-                                            }
-                                          : item,
-                                      ),
-                                    }))
-                                  }
-                                  aria-label="Remove line"
-                                  className="shrink-0 rounded p-0.5 text-[#bbb] hover:bg-[#fdecec] hover:text-[#a3261a]"
-                                >
-                                  <Trash2 size={10} aria-hidden="true" />
-                                </button>
-                              </span>
-                            </li>
-                          ))}
-                        </ul>
-                      </JakeSection>
-                    ))}
-
-                    <button
-                      type="button"
-                      onClick={addExtraSection}
-                      className="mt-5 inline-flex items-center gap-1 rounded border border-dashed border-[#c9c9c9] px-2.5 py-1 text-[10px] text-[#777] hover:border-[#888] hover:text-[#111]"
-                    >
-                      <Plus size={11} aria-hidden="true" />
-                      Add section
-                    </button>
-                  </article>
-                </div>
-                )}
-              </div>
-
-              <aside className="space-y-4 xl:sticky xl:top-6 xl:self-start">
-                <section className="rounded-2xl border border-border-color bg-bg-surface p-5">
-                  <p className="kicker">Source</p>
-                  <h3 className="mt-1 font-display text-[19px] font-semibold tracking-tight">
-                    Resume source
-                  </h3>
-                  <p className="mt-1 text-[12px] leading-relaxed text-text-secondary">
-                    {resumeRow
-                      ? 'Replace the saved resume with a new version. The browser extracts it locally; only the edited sections are saved.'
-                      : 'Start with your current resume. The browser extracts it locally; only the edited sections are saved.'}
-                  </p>
-                  <div className="mt-3 grid gap-2">
-                    <button
-                      type="button"
-                      onClick={() => fileRef.current?.click()}
-                      disabled={uploading}
-                      className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md bg-brand px-3 text-[12px] font-medium text-on-brand transition-colors hover:bg-brand-hover disabled:opacity-50"
-                    >
-                      {uploading ? (
-                        <Loader2 size={14} className="animate-spin" aria-hidden="true" />
-                      ) : (
-                        <Upload size={14} aria-hidden="true" />
-                      )}
-                      {uploading ? 'Reading PDF…' : 'Upload PDF'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPasteOpen(true)}
-                      className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md border border-border-color px-3 text-[12px] font-medium text-text-primary transition-colors hover:border-text-secondary"
-                    >
-                      <FileText size={14} aria-hidden="true" />
-                      Paste text
-                    </button>
-                    <button
-                      type="button"
-                      onClick={startBlank}
-                      className="text-[11px] font-medium text-text-secondary hover:text-text-primary"
-                    >
-                      Start blank
-                    </button>
-                  </div>
-                </section>
-
-                <section className="rounded-2xl border border-border-color bg-bg-surface p-5">
-                  <p className="kicker">Export</p>
-                  <h3 className="mt-1 font-display text-[19px] font-semibold tracking-tight">
-                    Jake&apos;s Resume (LaTeX)
-                  </h3>
-                  <p className="mt-1 text-[12px] leading-relaxed text-text-secondary">
-                    The PDF is compiled from Jake&apos;s Resume, an ATS-friendly LaTeX template.
-                    The .tex file opens directly in Overleaf.
-                  </p>
-                  <div className="mt-3 grid gap-2">
-                    <button
-                      type="button"
-                      onClick={() => exportResume('pdf')}
-                      disabled={Boolean(exporting) || isResumeEmpty(content)}
-                      className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md bg-brand px-3 text-[12px] font-medium text-on-brand transition-colors hover:bg-brand-hover disabled:opacity-45"
-                    >
-                      {exporting === 'pdf' ? (
-                        <Loader2 size={14} className="animate-spin" aria-hidden="true" />
-                      ) : (
-                        <Download size={14} aria-hidden="true" />
-                      )}
-                      {exporting === 'pdf' ? 'Compiling PDF…' : 'Download PDF'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => exportResume('tex')}
-                      disabled={Boolean(exporting) || isResumeEmpty(content)}
-                      className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md border border-border-color px-3 text-[12px] font-medium text-text-primary transition-colors hover:border-text-secondary disabled:opacity-45"
-                    >
-                      {exporting === 'tex' ? (
-                        <Loader2 size={14} className="animate-spin" aria-hidden="true" />
-                      ) : (
-                        <FileCode size={14} aria-hidden="true" />
-                      )}
-                      {exporting === 'tex' ? 'Preparing…' : 'Download .tex'}
-                    </button>
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-border-color px-1 pt-2">
                     <button
                       type="button"
                       onClick={downloadPdf}
-                      className="text-[11px] font-medium text-text-secondary hover:text-text-primary"
+                      className="text-[10px] font-medium text-text-secondary hover:text-text-primary"
                     >
-                      Print a simple copy instead
+                      Print copy
                     </button>
+                    <p className="text-[10px] text-text-secondary">Jake&apos;s Resume (MIT)</p>
                   </div>
-                  <p className="mt-3 text-[10px] leading-relaxed text-text-secondary">
-                    Single-column, ATS-friendly LaTeX (MIT). The preview is the
-                    compiled PDF itself; the .tex file opens in Overleaf.
-                  </p>
-                </section>
-
-                <section className="rounded-2xl border border-primary/20 bg-primary-soft/40 p-5">
-                  <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-text-secondary">
-                    <Sparkles size={12} aria-hidden="true" />
-                    Tailor with Copilot
-                  </p>
-                  <h3 className="mt-1 font-display text-[19px] font-semibold tracking-tight">
-                    Make this resume fit a role
-                  </h3>
-                  {trackedRoles.length === 0 ? (
-                    <>
-                      <p className="mt-1 text-[12px] leading-relaxed text-text-secondary">
-                        Save a role on the Job Board and it will appear here for tailoring.
-                      </p>
-                      <button
-                        type="button"
-                        onClick={onOpenJobBoard}
-                        className="mt-3 text-[13px] font-medium text-primary hover:underline"
-                      >
-                        Open Job Board →
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      <p className="mt-1 text-[12px] leading-relaxed text-text-secondary">
-                        Copilot suggests bullet rewrites, keywords and a cover-letter opening
-                        from the role description. It never edits or sends your resume.
-                      </p>
-                      <label className="mt-3 block">
-                        <span className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.12em] text-text-secondary">
-                          Role
-                        </span>
-                        <select
-                          value={tailorKey || trackedRoles[0]?.apply_url || ''}
-                          onChange={(event) => setTailorKey(event.target.value)}
-                          className={INPUT}
-                        >
-                          {trackedRoles.map((job) => (
-                            <option key={job.apply_url} value={job.apply_url}>
-                              {job.company} — {job.title}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <button
-                        type="button"
-                        onClick={tailor}
-                        disabled={tailorBusy || isResumeEmpty(content) || dirty}
-                        title={dirty ? 'Save your resume changes before tailoring.' : undefined}
-                        className="mt-3 inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-md bg-brand px-3 text-[12px] font-medium text-on-brand transition-colors hover:bg-brand-hover disabled:opacity-45"
-                      >
-                        {tailorBusy ? (
-                          <Loader2 size={14} className="animate-spin" aria-hidden="true" />
-                        ) : (
-                          <Sparkles size={14} aria-hidden="true" />
-                        )}
-                        {tailorBusy ? 'Loading role…' : 'Tailor this resume'}
-                      </button>
-                      {dirty && (
-                        <p className="mt-2 text-[10px] text-text-secondary">
-                          Save your changes before tailoring so the suggestions use the latest
-                          version.
-                        </p>
-                      )}
-                    </>
-                  )}
-                </section>
-
-                <p className="text-[10px] leading-relaxed text-text-secondary">
-                  Your resume is stored in your account. The uploaded PDF is parsed in this
-                  browser and is not retained. Copilot reads the text only when you ask it to.
-                </p>
+                </div>
               </aside>
             </div>
           )}

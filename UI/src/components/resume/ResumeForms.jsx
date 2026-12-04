@@ -1,0 +1,805 @@
+import { useEffect, useRef } from 'react';
+import { ChevronDown, ChevronUp, FileText, Plus, Sparkles, Trash2 } from 'lucide-react';
+
+const INPUT =
+  'h-9 w-full rounded-md border border-border-color bg-bg-main px-3 text-[13px] text-text-primary placeholder:text-text-secondary transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary';
+const TEXTAREA =
+  'w-full resize-y rounded-md border border-border-color bg-bg-main px-3 py-2 text-[13px] leading-relaxed text-text-primary placeholder:text-text-secondary transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary';
+
+const CARD = 'rounded-2xl border border-border-color bg-bg-surface p-5';
+const ENTRY = 'rounded-xl border border-border-color bg-bg-main p-4';
+const SMALL_ACTION =
+  'inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11px] font-medium text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary';
+const ADD_BUTTON =
+  'inline-flex h-8 items-center gap-1.5 rounded-md border border-dashed border-border-color px-2.5 text-[11px] font-medium text-text-secondary transition-colors hover:border-text-secondary hover:text-text-primary';
+
+function Field({ label, children, className = '' }) {
+  return (
+    <label className={`block ${className}`}>
+      <span className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.12em] text-text-secondary">
+        {label}
+      </span>
+      {children}
+    </label>
+  );
+}
+
+function LineInput({ value, onChange, onEnter, placeholder, ariaLabel }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    const resize = () => {
+      el.style.height = 'auto';
+      el.style.height = `${el.scrollHeight}px`;
+    };
+    resize();
+    window.addEventListener('resize', resize);
+    return () => window.removeEventListener('resize', resize);
+  }, [value]);
+  return (
+    <textarea
+      ref={ref}
+      rows={1}
+      value={value}
+      onChange={onChange}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          onEnter?.();
+        }
+      }}
+      placeholder={placeholder}
+      aria-label={ariaLabel}
+      className="m-0 min-w-0 flex-1 resize-none overflow-hidden border-0 bg-transparent p-0 text-[12.5px] leading-relaxed text-text-primary outline-none placeholder:text-text-secondary"
+    />
+  );
+}
+
+function EntryControls({ onUp, onDown, upDisabled, downDisabled, onRemove, label }) {
+  return (
+    <span className="inline-flex shrink-0 items-center gap-0.5">
+      <button type="button" onClick={onUp} disabled={upDisabled} aria-label={`Move ${label} up`} className={SMALL_ACTION}>
+        <ChevronUp size={13} aria-hidden="true" />
+      </button>
+      <button type="button" onClick={onDown} disabled={downDisabled} aria-label={`Move ${label} down`} className={SMALL_ACTION}>
+        <ChevronDown size={13} aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        onClick={onRemove}
+        aria-label={`Remove ${label}`}
+        className="inline-flex h-7 w-7 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-danger-soft hover:text-danger"
+      >
+        <Trash2 size={13} aria-hidden="true" />
+      </button>
+    </span>
+  );
+}
+
+function EntryHeader({ title, subtitle, children }) {
+  return (
+    <div className="flex items-start justify-between gap-2">
+      <div className="min-w-0">
+        <p className="truncate text-[13px] font-semibold text-text-primary">{title || 'Untitled entry'}</p>
+        {subtitle && <p className="truncate text-[11px] text-text-secondary">{subtitle}</p>}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function SectionShell({ kicker, title, description, children }) {
+  return (
+    <section className={CARD}>
+      <p className="kicker">{kicker}</p>
+      <h3 className="mt-1 font-display text-[19px] font-semibold tracking-tight">{title}</h3>
+      {description && <p className="mt-1 text-[12px] leading-relaxed text-text-secondary">{description}</p>}
+      <div className="mt-4">{children}</div>
+    </section>
+  );
+}
+
+// ── Rail ─────────────────────────────────────────────────────────────────────
+
+export function SectionRail({ items, active, onSelect, onAdd, onUpload, onPaste, onBlank, onTailor, tailorLabel, uploading, tailorBusy }) {
+  return (
+    <aside className="hidden xl:flex xl:flex-col xl:gap-3">
+      <nav aria-label="Resume sections" className={`${CARD} sticky top-4 p-2`}>
+        <p className="px-2 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-text-secondary">
+          Sections
+        </p>
+        <ul className="space-y-0.5">
+          {items.map((item) => {
+            const Icon = item.icon;
+            const selected = active === item.key;
+            return (
+              <li key={item.key}>
+                <button
+                  type="button"
+                  onClick={() => onSelect(item.key)}
+                  aria-current={selected ? 'true' : undefined}
+                  className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[12px] transition-colors ${
+                    selected
+                      ? 'bg-primary-soft/60 font-medium text-primary'
+                      : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary'
+                  }`}
+                >
+                  <Icon size={14} aria-hidden="true" className="shrink-0" />
+                  <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                  {item.count > 0 && (
+                    <span className="shrink-0 rounded-full bg-bg-hover px-1.5 py-px text-[10px] font-semibold text-text-secondary">
+                      {item.count}
+                    </span>
+                  )}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+        <button type="button" onClick={onAdd} className={`${ADD_BUTTON} mt-2 w-full justify-center`}>
+          <Plus size={12} aria-hidden="true" /> Add section
+        </button>
+      </nav>
+
+      <div className={`${CARD} p-3`}>
+        <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-text-secondary">Source</p>
+        <div className="mt-2 grid gap-1.5">
+          <button
+            type="button"
+            onClick={onUpload}
+            disabled={uploading}
+            className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-border-color text-[11px] font-medium text-text-primary transition-colors hover:border-text-secondary disabled:opacity-50"
+          >
+            <Plus size={12} aria-hidden="true" /> {uploading ? 'Reading PDF…' : 'Upload PDF'}
+          </button>
+          <button
+            type="button"
+            onClick={onPaste}
+            className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-border-color text-[11px] font-medium text-text-primary transition-colors hover:border-text-secondary"
+          >
+            <FileText size={12} aria-hidden="true" /> Paste text
+          </button>
+          <button type="button" onClick={onBlank} className="text-[11px] font-medium text-text-secondary hover:text-text-primary">
+            Start blank
+          </button>
+        </div>
+      </div>
+
+      <button
+        type="button"
+        onClick={onTailor}
+        disabled={tailorBusy}
+        className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-primary/25 bg-primary-soft/40 px-3 py-2.5 text-[12px] font-medium text-primary transition-colors hover:bg-primary-soft/60 disabled:opacity-50"
+      >
+        <Sparkles size={13} aria-hidden="true" />
+        {tailorBusy ? 'Loading role…' : tailorLabel || 'Tailor with Copilot'}
+      </button>
+    </aside>
+  );
+}
+
+export function MobileSectionBar({ items, active, onSelect, onAdd }) {
+  return (
+    <div className="mb-3 flex gap-1.5 overflow-x-auto pb-1 xl:hidden" role="tablist" aria-label="Resume sections">
+      {items.map((item) => {
+        const Icon = item.icon;
+        const selected = active === item.key;
+        return (
+          <button
+            key={item.key}
+            type="button"
+            role="tab"
+            aria-selected={selected}
+            onClick={() => onSelect(item.key)}
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-medium transition-colors ${
+              selected
+                ? 'border-primary bg-primary-soft/60 text-primary'
+                : 'border-border-color bg-bg-surface text-text-secondary hover:text-text-primary'
+            }`}
+          >
+            <Icon size={12} aria-hidden="true" />
+            {item.label}
+          </button>
+        );
+      })}
+      <button
+        type="button"
+        onClick={onAdd}
+        aria-label="Add section"
+        className="inline-flex shrink-0 items-center gap-1 rounded-full border border-dashed border-border-color px-3 py-1.5 text-[11px] font-medium text-text-secondary hover:text-text-primary"
+      >
+        <Plus size={12} aria-hidden="true" /> Add
+      </button>
+    </div>
+  );
+}
+
+// ── Profile ──────────────────────────────────────────────────────────────────
+
+export function ProfileEditor({ contact, linkedin, github, portfolio, actions }) {
+  return (
+    <SectionShell
+      kicker="Profile"
+      title="Contact details"
+      description="The header line of the compiled PDF. Recruiters and applicant systems read this first."
+    >
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Full name" className="sm:col-span-2">
+          <input
+            value={contact.name || ''}
+            onChange={(event) => actions.setContactField('name', event.target.value)}
+            placeholder="Rishith Saginala"
+            className={INPUT}
+          />
+        </Field>
+        <Field label="Email">
+          <input
+            type="email"
+            value={contact.email || ''}
+            onChange={(event) => actions.setContactField('email', event.target.value)}
+            placeholder="you@sjsu.edu"
+            className={INPUT}
+          />
+        </Field>
+        <Field label="Phone">
+          <input
+            value={contact.phone || ''}
+            onChange={(event) => actions.setContactField('phone', event.target.value)}
+            placeholder="(408) 555-0100"
+            className={INPUT}
+          />
+        </Field>
+        <Field label="Location">
+          <input
+            value={contact.location || ''}
+            onChange={(event) => actions.setContactField('location', event.target.value)}
+            placeholder="San Jose, CA"
+            className={INPUT}
+          />
+        </Field>
+        <Field label="Availability (optional)">
+          <input
+            value={contact.availability || ''}
+            onChange={(event) => actions.setContactField('availability', event.target.value)}
+            placeholder="Available Jan. 2027"
+            className={INPUT}
+          />
+        </Field>
+        <Field label="LinkedIn">
+          <input
+            value={linkedin}
+            onChange={(event) => actions.setLinkFor(/linkedin\.com/i, event.target.value)}
+            placeholder="linkedin.com/in/you"
+            className={INPUT}
+          />
+        </Field>
+        <Field label="GitHub">
+          <input
+            value={github}
+            onChange={(event) => actions.setLinkFor(/github\.com/i, event.target.value)}
+            placeholder="github.com/you"
+            className={INPUT}
+          />
+        </Field>
+        <Field label="Portfolio URL">
+          <input
+            value={portfolio}
+            onChange={(event) => actions.setPortfolio(event.target.value)}
+            placeholder="your-site.com"
+            className={INPUT}
+          />
+        </Field>
+        <Field label="Portfolio label">
+          <input
+            value={contact.portfolio_label || ''}
+            onChange={(event) => actions.setContactField('portfolio_label', event.target.value)}
+            placeholder="your-site.com"
+            className={INPUT}
+          />
+        </Field>
+      </div>
+    </SectionShell>
+  );
+}
+
+// ── Summary ──────────────────────────────────────────────────────────────────
+
+export function SummaryEditor({ value, onChange }) {
+  return (
+    <SectionShell
+      kicker="Summary"
+      title="One-line pitch"
+      description="Two sentences at most: who you are, what you build, and what you want next. Leave it empty if your resume is tight on space."
+    >
+      <textarea
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        rows={4}
+        placeholder="Computer engineering student focused on full-stack products and applied AI…"
+        className={TEXTAREA}
+      />
+    </SectionShell>
+  );
+}
+
+// ── Education ────────────────────────────────────────────────────────────────
+
+export function EducationEditor({ blocks, sectionId, actions }) {
+  const pattern = /^education$/i;
+  return (
+    <SectionShell
+      kicker="Education"
+      title="School and degree"
+      description="Most recent first. Add coursework or honors as details underneath."
+    >
+      <div className="space-y-3">
+        {blocks.length === 0 && (
+          <button type="button" onClick={() => actions.addEntryBlock(pattern, 'Education')} className={ADD_BUTTON}>
+            <Plus size={12} aria-hidden="true" /> Add education
+          </button>
+        )}
+        {blocks.map((block, index) => {
+          const parsed = actions.parseEducationLine(block.entryLine.text || '');
+          return (
+            <article key={block.entryLine.id} className={ENTRY}>
+              <EntryHeader title={parsed.institution || 'School'} subtitle={parsed.degree || 'Degree'}>
+                <EntryControls
+                  label="education"
+                  upDisabled={index === 0}
+                  downDisabled={index === blocks.length - 1}
+                  onUp={() => actions.moveEntryBlock(pattern, index, -1)}
+                  onDown={() => actions.moveEntryBlock(pattern, index, 1)}
+                  onRemove={() => actions.removeEntryBlock(pattern, index)}
+                />
+              </EntryHeader>
+              <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
+                <Field label="School">
+                  <input
+                    value={parsed.institution}
+                    onChange={(event) => actions.updateEntryField(pattern, index, 'institution', event.target.value, 'education')}
+                    placeholder="San Jose State University"
+                    className={INPUT}
+                  />
+                </Field>
+                <Field label="Location">
+                  <input
+                    value={parsed.location}
+                    onChange={(event) => actions.updateEntryField(pattern, index, 'location', event.target.value, 'education')}
+                    placeholder="San Jose, CA"
+                    className={INPUT}
+                  />
+                </Field>
+                <Field label="Degree">
+                  <input
+                    value={parsed.degree}
+                    onChange={(event) => actions.updateEntryField(pattern, index, 'degree', event.target.value, 'education')}
+                    placeholder="B.S. Computer Engineering"
+                    className={INPUT}
+                  />
+                </Field>
+                <Field label="Dates">
+                  <input
+                    value={parsed.dates}
+                    onChange={(event) => actions.updateEntryField(pattern, index, 'dates', event.target.value, 'education')}
+                    placeholder="Expected 2027"
+                    className={INPUT}
+                  />
+                </Field>
+              </div>
+              <ul className="mt-3 space-y-1.5">
+                {block.details.map((line) => (
+                  <li key={line.id} className="flex items-start gap-1.5 rounded-md bg-bg-surface px-2 py-1.5">
+                    <span aria-hidden="true" className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-text-secondary" />
+                    <LineInput
+                      value={line.text}
+                      onChange={(event) => actions.updateLine(sectionId, line.id, { text: event.target.value, kind: 'bullet' })}
+                      onEnter={() => actions.addDetailLine(pattern, 'Education', index)}
+                      placeholder="GPA, coursework, honors…"
+                      ariaLabel="Education detail"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => actions.removeDetailLine(pattern, line.id)}
+                      aria-label="Remove education detail"
+                      className="shrink-0 rounded p-0.5 text-text-secondary hover:text-danger"
+                    >
+                      <Trash2 size={11} aria-hidden="true" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <button type="button" onClick={() => actions.addDetailLine(pattern, 'Education', index)} className={`${ADD_BUTTON} mt-2`}>
+                <Plus size={11} aria-hidden="true" /> Add detail
+              </button>
+            </article>
+          );
+        })}
+      </div>
+    </SectionShell>
+  );
+}
+
+// ── Experience ───────────────────────────────────────────────────────────────
+
+export function ExperienceEditor({ blocks, sectionId, actions }) {
+  const pattern = /^(experience|work experience|professional experience|employment)$/i;
+  return (
+    <SectionShell
+      kicker="Experience"
+      title="Roles and impact"
+      description="Company, role, dates, then 2–4 bullets. Start every bullet with a verb and put the number where you can."
+    >
+      <div className="space-y-3">
+        {blocks.length === 0 && (
+          <button type="button" onClick={() => actions.addEntryBlock(pattern, 'Experience')} className={ADD_BUTTON}>
+            <Plus size={12} aria-hidden="true" /> Add role
+          </button>
+        )}
+        {blocks.map((block, index) => {
+          const parsed = actions.parseExperienceLine(block.entryLine.text || '');
+          return (
+            <article key={block.entryLine.id} className={ENTRY}>
+              <EntryHeader
+                title={parsed.company || 'Company'}
+                subtitle={[parsed.role, parsed.dates].filter(Boolean).join(' · ')}
+              >
+                <EntryControls
+                  label="role"
+                  upDisabled={index === 0}
+                  downDisabled={index === blocks.length - 1}
+                  onUp={() => actions.moveEntryBlock(pattern, index, -1)}
+                  onDown={() => actions.moveEntryBlock(pattern, index, 1)}
+                  onRemove={() => actions.removeEntryBlock(pattern, index)}
+                />
+              </EntryHeader>
+              <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
+                <Field label="Company">
+                  <input
+                    value={parsed.company}
+                    onChange={(event) => actions.updateEntryField(pattern, index, 'company', event.target.value, 'experience')}
+                    placeholder="Google"
+                    className={INPUT}
+                  />
+                </Field>
+                <Field label="Dates">
+                  <input
+                    value={parsed.dates}
+                    onChange={(event) => actions.updateEntryField(pattern, index, 'dates', event.target.value, 'experience')}
+                    placeholder="May 2026 -- Aug. 2026"
+                    className={INPUT}
+                  />
+                </Field>
+                <Field label="Role">
+                  <input
+                    value={parsed.role}
+                    onChange={(event) => actions.updateEntryField(pattern, index, 'role', event.target.value, 'experience')}
+                    placeholder="Software Engineering Intern"
+                    className={INPUT}
+                  />
+                </Field>
+                <Field label="Location">
+                  <input
+                    value={parsed.location}
+                    onChange={(event) => actions.updateEntryField(pattern, index, 'location', event.target.value, 'experience')}
+                    placeholder="Durham, NC"
+                    className={INPUT}
+                  />
+                </Field>
+              </div>
+              <ul className="mt-3 space-y-1.5">
+                {block.details.map((line) => (
+                  <li key={line.id} className="flex items-start gap-1.5 rounded-md bg-bg-surface px-2 py-1.5">
+                    <span aria-hidden="true" className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-text-secondary" />
+                    <LineInput
+                      value={line.text}
+                      onChange={(event) => actions.updateLine(sectionId, line.id, { text: event.target.value, kind: 'bullet' })}
+                      onEnter={() => actions.addDetailLine(pattern, 'Experience', index)}
+                      placeholder="What did you build, measure, or improve?"
+                      ariaLabel="Role bullet"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => actions.removeDetailLine(pattern, line.id)}
+                      aria-label="Remove bullet"
+                      className="shrink-0 rounded p-0.5 text-text-secondary hover:text-danger"
+                    >
+                      <Trash2 size={11} aria-hidden="true" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <button type="button" onClick={() => actions.addDetailLine(pattern, 'Experience', index)} className={`${ADD_BUTTON} mt-2`}>
+                <Plus size={11} aria-hidden="true" /> Add bullet
+              </button>
+            </article>
+          );
+        })}
+      </div>
+    </SectionShell>
+  );
+}
+
+// ── Projects ─────────────────────────────────────────────────────────────────
+
+export function ProjectsEditor({ blocks, sectionId, actions }) {
+  const pattern = /^(projects?|project experience)$/i;
+  return (
+    <SectionShell
+      kicker="Projects"
+      title="Things you built"
+      description="Name, stack, dates, links. Two bullets: what it does and how you built it."
+    >
+      <div className="space-y-3">
+        {blocks.length === 0 && (
+          <button type="button" onClick={() => actions.addEntryBlock(pattern, 'Projects')} className={ADD_BUTTON}>
+            <Plus size={12} aria-hidden="true" /> Add project
+          </button>
+        )}
+        {blocks.map((block, index) => {
+          const parsed = actions.parseProjectLine(block.entryLine.text || '');
+          return (
+            <article key={block.entryLine.id} className={ENTRY}>
+              <EntryHeader title={parsed.name || 'Project'} subtitle={parsed.dates}>
+                <EntryControls
+                  label="project"
+                  upDisabled={index === 0}
+                  downDisabled={index === blocks.length - 1}
+                  onUp={() => actions.moveEntryBlock(pattern, index, -1)}
+                  onDown={() => actions.moveEntryBlock(pattern, index, 1)}
+                  onRemove={() => actions.removeEntryBlock(pattern, index)}
+                />
+              </EntryHeader>
+              <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
+                <Field label="Name">
+                  <input
+                    value={parsed.name}
+                    onChange={(event) => actions.updateEntryField(pattern, index, 'name', event.target.value, 'project')}
+                    placeholder="SJSU Copilot"
+                    className={INPUT}
+                  />
+                </Field>
+                <Field label="Stack / context">
+                  <input
+                    value={parsed.context}
+                    onChange={(event) => actions.updateEntryField(pattern, index, 'context', event.target.value, 'project')}
+                    placeholder="React, FastAPI, Supabase"
+                    className={INPUT}
+                  />
+                </Field>
+                <Field label="Dates">
+                  <input
+                    value={parsed.dates}
+                    onChange={(event) => actions.updateEntryField(pattern, index, 'dates', event.target.value, 'project')}
+                    placeholder="June 2026"
+                    className={INPUT}
+                  />
+                </Field>
+              </div>
+              <div className="mt-3 space-y-2">
+                {(block.entryLine.links || []).map((link, linkIndex) => (
+                  <div key={linkIndex} className="flex flex-wrap items-center gap-2">
+                    <input
+                      value={link.label || ''}
+                      onChange={(event) => actions.updateProjectLink(index, linkIndex, 'label', event.target.value)}
+                      placeholder="Live Demo"
+                      className={`${INPUT} w-28`}
+                    />
+                    <input
+                      value={link.url || ''}
+                      onChange={(event) => actions.updateProjectLink(index, linkIndex, 'url', event.target.value)}
+                      placeholder="https://…"
+                      className={`${INPUT} min-w-[12rem] flex-1`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => actions.removeProjectLink(index, linkIndex)}
+                      aria-label="Remove project link"
+                      className="inline-flex h-9 w-9 items-center justify-center rounded-md text-text-secondary hover:bg-danger-soft hover:text-danger"
+                    >
+                      <Trash2 size={13} aria-hidden="true" />
+                    </button>
+                  </div>
+                ))}
+                <button type="button" onClick={() => actions.addProjectLink(index)} className={ADD_BUTTON}>
+                  <Plus size={11} aria-hidden="true" /> Add link
+                </button>
+              </div>
+              <ul className="mt-3 space-y-1.5">
+                {block.details.map((line) => (
+                  <li key={line.id} className="flex items-start gap-1.5 rounded-md bg-bg-surface px-2 py-1.5">
+                    <span aria-hidden="true" className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-text-secondary" />
+                    <LineInput
+                      value={line.text}
+                      onChange={(event) => actions.updateLine(sectionId, line.id, { text: event.target.value, kind: 'bullet' })}
+                      onEnter={() => actions.addDetailLine(pattern, 'Projects', index)}
+                      placeholder="What does it do, and what did you use to build it?"
+                      ariaLabel="Project bullet"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => actions.removeDetailLine(pattern, line.id)}
+                      aria-label="Remove bullet"
+                      className="shrink-0 rounded p-0.5 text-text-secondary hover:text-danger"
+                    >
+                      <Trash2 size={11} aria-hidden="true" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <button type="button" onClick={() => actions.addDetailLine(pattern, 'Projects', index)} className={`${ADD_BUTTON} mt-2`}>
+                <Plus size={11} aria-hidden="true" /> Add bullet
+              </button>
+            </article>
+          );
+        })}
+      </div>
+    </SectionShell>
+  );
+}
+
+// ── Skills ───────────────────────────────────────────────────────────────────
+
+export function SkillsEditor({ lines, actions }) {
+  return (
+    <SectionShell
+      kicker="Skills"
+      title="Technical skills"
+      description="Group by category. Applicant systems match these keywords first, so use the words in the job posting."
+    >
+      <div className="space-y-2">
+        {lines.map((line) => {
+          const colon = line.text.indexOf(':');
+          const category = colon > 0 ? line.text.slice(0, colon).trim() : '';
+          const items = colon > 0 ? line.text.slice(colon + 1).trim() : line.text;
+          return (
+            <div key={line.id} className="flex items-start gap-2 rounded-lg border border-border-color bg-bg-main p-2">
+              <input
+                value={category}
+                onChange={(event) => actions.updateSkillRow(line.id, 'category', event.target.value)}
+                placeholder="Category"
+                aria-label="Skill category"
+                className={`${INPUT} w-32 shrink-0`}
+              />
+              <input
+                value={items}
+                onChange={(event) => actions.updateSkillRow(line.id, 'items', event.target.value)}
+                placeholder="Python, TypeScript, React…"
+                aria-label="Skills"
+                className={INPUT}
+              />
+              <button
+                type="button"
+                onClick={() => actions.removeSkillRow(line.id)}
+                aria-label="Remove skill row"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-text-secondary hover:bg-danger-soft hover:text-danger"
+              >
+                <Trash2 size={13} aria-hidden="true" />
+              </button>
+            </div>
+          );
+        })}
+        <button type="button" onClick={actions.addSkillRow} className={ADD_BUTTON}>
+          <Plus size={11} aria-hidden="true" /> Add category
+        </button>
+      </div>
+    </SectionShell>
+  );
+}
+
+// ── Awards ───────────────────────────────────────────────────────────────────
+
+export function AwardsEditor({ blocks, actions }) {
+  return (
+    <SectionShell
+      kicker="Awards"
+      title="Awards and honors"
+      description="Optional: scholarships, dean’s list, competition placements."
+    >
+      <div className="space-y-2">
+        {blocks.map((block, index) => {
+          const parsed = actions.parseAwardLine(block.entryLine.text || '');
+          return (
+            <div key={block.entryLine.id} className="flex flex-wrap items-end gap-2 rounded-lg border border-border-color bg-bg-main p-2">
+              <Field label="Award" className="min-w-[10rem] flex-1">
+                <input
+                  value={parsed.title}
+                  onChange={(event) => actions.updateAwardField(index, 'title', event.target.value)}
+                  placeholder="Dean's List"
+                  className={INPUT}
+                />
+              </Field>
+              <Field label="Organization" className="min-w-[9rem] flex-1">
+                <input
+                  value={parsed.org}
+                  onChange={(event) => actions.updateAwardField(index, 'org', event.target.value)}
+                  placeholder="SJSU"
+                  className={INPUT}
+                />
+              </Field>
+              <Field label="Year" className="w-24">
+                <input
+                  value={parsed.year}
+                  onChange={(event) => actions.updateAwardField(index, 'year', event.target.value)}
+                  placeholder="2026"
+                  className={INPUT}
+                />
+              </Field>
+              <div className="pb-1">
+                <EntryControls
+                  label="award"
+                  upDisabled={index === 0}
+                  downDisabled={index === blocks.length - 1}
+                  onUp={() => actions.moveEntryBlock(/^(awards?|honors?)$/i, index, -1)}
+                  onDown={() => actions.moveEntryBlock(/^(awards?|honors?)$/i, index, 1)}
+                  onRemove={() => actions.removeAward(index)}
+                />
+              </div>
+            </div>
+          );
+        })}
+        <button type="button" onClick={actions.addAward} className={ADD_BUTTON}>
+          <Plus size={11} aria-hidden="true" /> Add award
+        </button>
+      </div>
+    </SectionShell>
+  );
+}
+
+// ── Extra sections ───────────────────────────────────────────────────────────
+
+export function ExtraEditor({ section, actions }) {
+  return (
+    <SectionShell
+      kicker="Custom section"
+      title={section.heading || 'New section'}
+      description="Anything that doesn’t fit above: publications, leadership, volunteering."
+    >
+      <div className="flex flex-wrap items-end gap-2">
+        <Field label="Heading" className="min-w-[12rem] flex-1">
+          <input
+            value={section.heading}
+            onChange={(event) => actions.updateExtraHeading(section.id, event.target.value)}
+            className={INPUT}
+          />
+        </Field>
+        <button
+          type="button"
+          onClick={() => actions.removeExtraSection(section.id)}
+          className="inline-flex h-9 items-center gap-1 rounded-md px-2 text-[11px] font-medium text-text-secondary hover:text-danger"
+        >
+          <Trash2 size={12} aria-hidden="true" /> Remove section
+        </button>
+      </div>
+      <ul className="mt-3 space-y-1.5">
+        {(section.lines || []).map((line) => (
+          <li key={line.id} className="flex items-start gap-1.5 rounded-md bg-bg-main px-2 py-1.5">
+            <span aria-hidden="true" className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-text-secondary" />
+            <LineInput
+              value={line.text}
+              onChange={(event) => actions.updateLine(section.id, line.id, { text: event.target.value, kind: 'bullet' })}
+              placeholder="Write here…"
+              ariaLabel={`${section.heading} line`}
+            />
+            <button
+              type="button"
+              onClick={() => actions.removeExtraLine(section.id, line.id)}
+              aria-label="Remove line"
+              className="shrink-0 rounded p-0.5 text-text-secondary hover:text-danger"
+            >
+              <Trash2 size={11} aria-hidden="true" />
+            </button>
+          </li>
+        ))}
+      </ul>
+      <button
+        type="button"
+        onClick={() => actions.addExtraLine(section.id)}
+        className={`${ADD_BUTTON} mt-2`}
+      >
+        <Plus size={11} aria-hidden="true" /> Add line
+      </button>
+    </SectionShell>
+  );
+}
+

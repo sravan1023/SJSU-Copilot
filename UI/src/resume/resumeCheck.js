@@ -1,6 +1,7 @@
-// ATS-style resume check, inspired by resumezip's open-source checker, adapted
-// to this app's Jake's-resume data model. Pure functions, runs in the browser
-// on the same payload the LaTeX export uses — no backend needed.
+// ATS-style resume check, inspired by resumezip's open-source checker (MIT):
+// https://github.com/ian-hoang/resumezip — adapted to this app's Jake's-resume
+// data model. Pure functions, runs in the browser on the same payload the
+// LaTeX export uses — no backend needed.
 import { normalizeResumeContent, resumeToLatexPayload } from './resumeContent.js';
 
 const ACTION_VERBS = new Set(
