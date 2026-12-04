@@ -63,10 +63,12 @@ export function toTypstData(payload) {
 
   const education = (payload.education || []).map((entry) => {
     const details = (entry.details || []).filter(Boolean);
-    const coursework = details
-      .map((detail) => withoutPrefix(detail, ['Relevant Coursework:', 'Relevant Coursework']))
-      .filter(Boolean)
-      .join(', ');
+    const findDetail = (pattern) => details.find((detail) => pattern.test(detail)) || '';
+    const coursework = withoutPrefix(findDetail(/^Relevant Coursework/i), [
+      'Relevant Coursework:',
+      'Relevant Coursework',
+    ]);
+    const involvement = withoutPrefix(findDetail(/^Involvement/i), ['Involvement:', 'Involvement']);
     const dates = splitDates(entry.dates);
     return {
       school: entry.institution || '',
@@ -76,7 +78,7 @@ export function toTypstData(payload) {
       start: dates.start,
       end: dates.end,
       coursework,
-      involvement: '',
+      involvement,
     };
   });
 

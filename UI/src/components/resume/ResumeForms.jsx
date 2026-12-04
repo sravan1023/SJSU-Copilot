@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { ChevronDown, ChevronUp, FileText, Plus, Sparkles, Trash2 } from 'lucide-react';
+import { Calendar, ChevronDown, ChevronUp, FileText, GripVertical, Plus, Sparkles, Trash2 } from 'lucide-react';
 
 const INPUT =
   'w-full min-w-0 border-0 border-b border-border-color bg-transparent px-0 py-1.5 text-[16px] text-text-primary outline-none transition-colors placeholder:text-text-secondary/70 hover:border-text-secondary/70 focus:outline-none xl:text-[15px]';
@@ -96,13 +96,14 @@ function EntryHeader({ title, subtitle, children }) {
   );
 }
 
-function SectionShell({ title, children }) {
+function SectionShell({ title, subtitle, children }) {
   return (
     <section className="pb-10">
       <h3 className="font-display text-[34px] font-normal leading-none tracking-tight text-text-primary">
         {title}
       </h3>
-      <div className="mt-8">{children}</div>
+      {subtitle && <p className="mt-1.5 text-[12px] text-text-secondary">{subtitle}</p>}
+      <div className="mt-6">{children}</div>
     </section>
   );
 }
@@ -239,7 +240,7 @@ export function ProfileEditor({ contact, linkedin, github, portfolio, summary, o
       description="The header line of the compiled PDF. Recruiters and applicant systems read this first."
     >
       <div className="grid gap-5 2xl:grid-cols-2">
-        <Field label="Full name" className="2xl:col-span-2">
+        <Field label="Full name" className="xl:col-span-2">
           <input
             value={contact.name || ''}
             onChange={(event) => actions.setContactField('name', event.target.value)}
@@ -351,25 +352,41 @@ export function SummaryEditor({ value, onChange }) {
 
 // ── Education ────────────────────────────────────────────────────────────────
 
-export function EducationEditor({ blocks, sectionId, actions }) {
+export function EducationEditor({ blocks, actions }) {
   const pattern = /^education$/i;
+  const countLabel = `${blocks.length} ${blocks.length === 1 ? 'entry' : 'entries'}`;
   return (
-    <SectionShell
-      kicker="Education"
-      title="Education"
-      description="Most recent first. Add coursework or honors as details underneath."
-    >
-      <div className="space-y-3">
-        {blocks.length === 0 && (
-          <button type="button" onClick={() => actions.addEntryBlock(pattern, 'Education')} className={ADD_BUTTON}>
-            <Plus size={12} aria-hidden="true" /> Add education
-          </button>
-        )}
+    <SectionShell title="Education" subtitle={countLabel}>
+      <div className="space-y-4">
         {blocks.map((block, index) => {
           const parsed = actions.parseEducationLine(block.entryLine.text || '');
+          const gpa = parsed.degree.match(/\(GPA:\s*([^)]+)\)/i)?.[1] || '';
+          const baseDegree = parsed.degree.replace(/\s*\(GPA:[^)]*\)\s*$/i, '').trim();
+          const dates = parsed.dates.split(/\s*(?:--|–|—)\s*/);
+          const start = dates[0] || '';
+          const end = dates.slice(1).join(' - ') || '';
+          const detail = (prefix) =>
+            (block.details || [])
+              .map((line) => line.text)
+              .find((text) => new RegExp(`^${prefix}`, 'i').test(text)) || '';
+          const coursework = detail('Relevant Coursework').replace(/^Relevant Coursework:?\s*/i, '');
+          const involvement = detail('Involvement').replace(/^Involvement:?\s*/i, '');
           return (
-            <article key={block.entryLine.id} className={ENTRY}>
-              <EntryHeader title={parsed.institution || 'School'} subtitle={parsed.degree || 'Degree'}>
+            <article
+              key={block.entryLine.id}
+              className="rounded-2xl border border-border-color bg-bg-surface p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04),0_12px_28px_-24px_rgba(16,24,40,0.25)]"
+            >
+              <div className="flex items-center gap-2">
+                <GripVertical size={15} aria-hidden="true" className="shrink-0 text-text-secondary/60" />
+                <input
+                  value={parsed.institution}
+                  onChange={(event) =>
+                    actions.updateEntryField(pattern, index, 'institution', event.target.value, 'education')
+                  }
+                  placeholder="School"
+                  aria-label="School"
+                  className="min-w-0 flex-1 bg-transparent text-[15px] font-semibold text-text-primary outline-none placeholder:text-text-secondary"
+                />
                 <EntryControls
                   label="education"
                   upDisabled={index === 0}
@@ -378,69 +395,94 @@ export function EducationEditor({ blocks, sectionId, actions }) {
                   onDown={() => actions.moveEntryBlock(pattern, index, 1)}
                   onRemove={() => actions.removeEntryBlock(pattern, index)}
                 />
-              </EntryHeader>
-              <div className="mt-4 grid gap-5 2xl:grid-cols-2">
-                <Field label="School" className="2xl:col-span-2">
-                  <input
-                    value={parsed.institution}
-                    onChange={(event) => actions.updateEntryField(pattern, index, 'institution', event.target.value, 'education')}
-                    placeholder="San Jose State University"
-                    className={INPUT}
-                  />
-                </Field>
-                <Field label="Degree" className="2xl:col-span-2">
+              </div>
+
+              <div className="mt-4 grid gap-5 xl:grid-cols-2">
+                <Field label="Degree" className="xl:col-span-2">
                   <input
                     value={parsed.degree}
-                    onChange={(event) => actions.updateEntryField(pattern, index, 'degree', event.target.value, 'education')}
-                    placeholder="B.S. Computer Engineering"
+                    onChange={(event) =>
+                      actions.updateEntryField(pattern, index, 'degree', event.target.value, 'education')
+                    }
+                    placeholder="B.S. in Computer Science"
                     className={INPUT}
                   />
                 </Field>
                 <Field label="Location">
                   <input
                     value={parsed.location}
-                    onChange={(event) => actions.updateEntryField(pattern, index, 'location', event.target.value, 'education')}
+                    onChange={(event) =>
+                      actions.updateEntryField(pattern, index, 'location', event.target.value, 'education')
+                    }
                     placeholder="San Jose, CA"
                     className={INPUT}
                   />
                 </Field>
-                <Field label="Dates">
+                <Field label="GPA">
                   <input
-                    value={parsed.dates}
-                    onChange={(event) => actions.updateEntryField(pattern, index, 'dates', event.target.value, 'education')}
-                    placeholder="Expected 2027"
+                    value={gpa}
+                    onChange={(event) => actions.setEducationGpa(pattern, index, event.target.value, baseDegree)}
+                    placeholder="3.9 / 4.0"
+                    className={INPUT}
+                  />
+                </Field>
+                <Field label="Start date">
+                  <div className="relative">
+                    <input
+                      value={start}
+                      onChange={(event) =>
+                        actions.setEducationRange(pattern, index, event.target.value, end)
+                      }
+                      placeholder="Sep 2024"
+                      className={`${INPUT} pr-7`}
+                    />
+                    <Calendar size={14} aria-hidden="true" className="pointer-events-none absolute right-0 top-1/2 -translate-y-1/2 text-text-secondary" />
+                  </div>
+                </Field>
+                <Field label="End date">
+                  <div className="relative">
+                    <input
+                      value={end}
+                      onChange={(event) =>
+                        actions.setEducationRange(pattern, index, start, event.target.value)
+                      }
+                      placeholder="Jun 2028"
+                      className={`${INPUT} pr-7`}
+                    />
+                    <Calendar size={14} aria-hidden="true" className="pointer-events-none absolute right-0 top-1/2 -translate-y-1/2 text-text-secondary" />
+                  </div>
+                </Field>
+                <Field label="Relevant coursework" className="xl:col-span-2">
+                  <input
+                    value={coursework}
+                    onChange={(event) =>
+                      actions.setEducationDetail(pattern, index, 'coursework', event.target.value)
+                    }
+                    placeholder="Data Structures, Operating Systems"
+                    className={INPUT}
+                  />
+                </Field>
+                <Field label="Involvement" className="xl:col-span-2">
+                  <input
+                    value={involvement}
+                    onChange={(event) =>
+                      actions.setEducationDetail(pattern, index, 'involvement', event.target.value)
+                    }
+                    placeholder="ACM, Google Developer Student Club"
                     className={INPUT}
                   />
                 </Field>
               </div>
-              <ul className="mt-3 space-y-1.5">
-                {block.details.map((line) => (
-                  <li key={line.id} className="flex items-start gap-1.5 rounded-md bg-bg-surface px-2 py-1.5">
-                    <span aria-hidden="true" className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-text-secondary" />
-                    <LineInput
-                      value={line.text}
-                      onChange={(event) => actions.updateLine(sectionId, line.id, { text: event.target.value, kind: 'bullet' })}
-                      onEnter={() => actions.addDetailLine(pattern, 'Education', index)}
-                      placeholder="GPA, coursework, honors…"
-                      ariaLabel="Education detail"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => actions.removeDetailLine(pattern, line.id)}
-                      aria-label="Remove education detail"
-                      className="shrink-0 rounded p-0.5 text-text-secondary hover:text-danger"
-                    >
-                      <Trash2 size={11} aria-hidden="true" />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-              <button type="button" onClick={() => actions.addDetailLine(pattern, 'Education', index)} className={`${ADD_BUTTON} mt-2`}>
-                <Plus size={11} aria-hidden="true" /> Add detail
-              </button>
             </article>
           );
         })}
+        <button
+          type="button"
+          onClick={() => actions.addEntryBlock(pattern, 'Education')}
+          className="w-full rounded-full border border-dashed border-border-color py-3 text-[13px] font-medium text-primary transition-colors hover:border-primary/50 hover:bg-primary-soft/30"
+        >
+          + Add education
+        </button>
       </div>
     </SectionShell>
   );
@@ -490,7 +532,7 @@ export function ExperienceEditor({
                   onRemove={() => actions.removeEntryBlock(pattern, index)}
                 />
               </EntryHeader>
-              <div className="mt-4 grid gap-5 2xl:grid-cols-2">
+              <div className="mt-4 grid gap-5 xl:grid-cols-2">
                 <Field label="Role">
                   <input
                     value={parsed.role}
@@ -587,7 +629,7 @@ export function ProjectsEditor({ blocks, sectionId, actions }) {
                   onRemove={() => actions.removeEntryBlock(pattern, index)}
                 />
               </EntryHeader>
-              <div className="mt-4 grid gap-5 2xl:grid-cols-2">
+              <div className="mt-4 grid gap-5 xl:grid-cols-2">
                 <Field label="Name">
                   <input
                     value={parsed.name}

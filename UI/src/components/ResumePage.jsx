@@ -404,6 +404,62 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
     markDirty();
   };
 
+  const setEducationGpa = (pattern, blockIndex, gpa, baseDegree) => {
+    const suffix = gpa.trim() ? ` (GPA: ${gpa.trim()})` : '';
+    updateEntryField(pattern, blockIndex, 'degree', `${baseDegree}${suffix}`.trim(), 'education');
+  };
+
+  const setEducationRange = (pattern, blockIndex, start, end) => {
+    const dates = [start.trim(), end.trim()].filter(Boolean).join(' -- ');
+    updateEntryField(pattern, blockIndex, 'dates', dates, 'education');
+  };
+
+  const setEducationDetail = (pattern, blockIndex, kind, value) => {
+    const label = kind === 'coursework' ? 'Relevant Coursework' : 'Involvement';
+    const clean = String(value || '').trim();
+    setContent((current) => {
+      const section = (current.sections || []).find((item) => pattern.test(item.heading));
+      if (!section) return current;
+      const block = splitBlocks(section)[blockIndex];
+      if (!block) return current;
+      const prefix = new RegExp(`^${label}:?\\s*`, 'i');
+      const existing = (block.details || []).find((line) => prefix.test(line.text));
+      if (existing) {
+        return {
+          ...current,
+          sections: current.sections.map((item) =>
+            item.id === section.id
+              ? {
+                  ...item,
+                  lines: item.lines
+                    .map((line) =>
+                      line.id === existing.id
+                        ? { ...line, text: clean ? `${label}: ${clean}` : '' }
+                        : line,
+                    )
+                    .filter((line) => line.text !== ''),
+                }
+              : item,
+          ),
+        };
+      }
+      if (!clean) return current;
+      const lastDetail = block.details[block.details.length - 1];
+      const at = lastDetail
+        ? section.lines.findIndex((line) => line.id === lastDetail.id)
+        : section.lines.findIndex((line) => line.id === block.entryLine.id);
+      const lines = [...section.lines];
+      lines.splice(at + 1, 0, createLine(`${label}: ${clean}`, 'bullet'));
+      return {
+        ...current,
+        sections: current.sections.map((item) =>
+          item.id === section.id ? { ...item, lines } : item,
+        ),
+      };
+    });
+    markDirty();
+  };
+
   const addEntryBlock = (pattern, heading) => {
     mutateSectionLines(pattern, heading, (lines) => [...lines, createLine('', 'entry')]);
   };
@@ -1166,6 +1222,9 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
     updateEntryField,
     addEntryBlock,
     removeEntryBlock,
+    setEducationGpa,
+    setEducationRange,
+    setEducationDetail,
     moveEntryBlock,
     updateLine,
     addDetailLine,
