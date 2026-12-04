@@ -161,15 +161,34 @@ function joinWrappedLines(lines) {
       !HAS_CONTACT_RE.test(line)
     ) {
       const prevEndsJoiner = /[,\-–—]$/.test(prev);
-      // A marker-less line continuing a bullet joins it: wrapped PDF lines
-      // keep their "•" only on the first visual line.
-      const bulletContinuation =
-        BULLET_START_RE.test(prev) && !BULLET_START_RE.test(line);
-      if (/^[a-z]/.test(line) || prevEndsJoiner || bulletContinuation) {
+      const prevIsBullet = BULLET_START_RE.test(prev);
+      // Continuations rejoin the open bullet. PDF wraps keep no marker on
+      // continuation lines ("Events to a React..."); Docs-style pastes repeat
+      // "• " on every visual line ("• web calls..."), so the marker is
+      // stripped for the lowercase test. A previous line ending in terminal
+      // punctuation never absorbs the next line.
+      let addition = line;
+      let continuation = false;
+      if (!/^[a-z]/.test(line) && !prevEndsJoiner && prevIsBullet) {
+        if (!BULLET_START_RE.test(line)) {
+          continuation = !/[.!?;:]$/.test(prev);
+        } else {
+          const stripped = line.replace(/^(?:[•●▪◦·]\s*|-\s+)/, '');
+          if (
+            stripped !== line &&
+            /^[a-z]/.test(stripped) &&
+            !/[.!?;:]$/.test(prev)
+          ) {
+            continuation = true;
+            addition = stripped;
+          }
+        }
+      }
+      if (/^[a-z]/.test(line) || prevEndsJoiner || continuation) {
         const hyphenWrap =
           prev.endsWith('-') && !prev.endsWith(' -') && !prev.endsWith('--');
         const sep = hyphenWrap ? '' : ' ';
-        out[out.length - 1] = (prev + sep + line).replace(/\s+/g, ' ').trim();
+        out[out.length - 1] = (prev + sep + addition).replace(/\s+/g, ' ').trim();
         continue;
       }
     }
