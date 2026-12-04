@@ -143,6 +143,46 @@
   color-scheme: dark;
 }
 
+/* The resume paper is a document first: Letter height on desktop, natural
+   height on phones, and inputs inherit the selected resume face. */
+.resume-paper {
+  min-height: 11in;
+}
+.resume-paper input,
+.resume-paper textarea,
+.resume-paper select {
+  font-family: inherit;
+}
+.resume-line-controls,
+.resume-section-controls,
+.resume-add-line {
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.resume-line:hover .resume-line-controls,
+.resume-line:focus-within .resume-line-controls,
+.resume-section:hover .resume-section-controls,
+.resume-section:focus-within .resume-section-controls,
+.resume-section:hover .resume-add-line,
+.resume-section:focus-within .resume-add-line {
+  opacity: 1;
+}
+@media (max-width: 639px) {
+  .resume-line-controls,
+  .resume-section-controls {
+    display: none;
+  }
+  .resume-add-line {
+    opacity: 1;
+  }
+}
+@media (max-width: 639px) {
+  .resume-paper {
+    min-height: auto;
+    padding: 1.25rem !important;
+  }
+}
+
 /* Inside the blue sidebar: white ink, gold actions. Tailwind's --color-*
    variables resolve at the root, so the sidebar overrides them directly. */
 .app-sidebar {

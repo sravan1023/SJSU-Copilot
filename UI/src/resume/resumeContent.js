@@ -1,6 +1,11 @@
 // Resume content is stored as structured JSON, never as a PDF or HTML blob.
-// Parsing is deliberately heuristic: the student reviews every section before
-// saving, and AI tailoring receives plain text rather than the uploaded file.
+// Parsing is heuristic: the student reviews every line before saving, and AI
+// tailoring receives plain text rather than the uploaded file.
+//
+// Version 2 gives each line a kind:
+//   entry  - a role, school, or project title (bold, no bullet)
+//   bullet - an achievement under an entry
+//   plain  - summary or skills text
 
 const HEADINGS = [
   ['summary', 'Summary'],
@@ -27,6 +32,75 @@ const HEADINGS = [
   ['interests', 'Interests'],
 ];
 
+const ACTION_VERBS = new Set([
+  'built',
+  'created',
+  'designed',
+  'developed',
+  'led',
+  'launched',
+  'implemented',
+  'improved',
+  'reduced',
+  'increased',
+  'managed',
+  'wrote',
+  'engineered',
+  'automated',
+  'analyzed',
+  'collaborated',
+  'delivered',
+  'supported',
+  'researched',
+  'taught',
+  'mentored',
+  'organized',
+  'shipped',
+  'migrated',
+  'optimized',
+  'maintained',
+  'presented',
+  'published',
+  'translated',
+  'coordinated',
+]);
+
+const TEMPLATE_STYLES = {
+  classic: {
+    fontFamily: "Georgia, 'Times New Roman', serif",
+    padding: '0.65in',
+    nameSize: '30pt',
+    headingSize: '10.5pt',
+    bodySize: '10.5pt',
+    lineHeight: 1.38,
+    ink: '#171717',
+    accent: '#171717',
+    rule: '#8b8b8b',
+  },
+  modern: {
+    fontFamily: "Arial, Helvetica, sans-serif",
+    padding: '0.62in',
+    nameSize: '29pt',
+    headingSize: '10pt',
+    bodySize: '10.5pt',
+    lineHeight: 1.4,
+    ink: '#111827',
+    accent: '#0055A2',
+    rule: '#9DB7D5',
+  },
+  compact: {
+    fontFamily: "Arial, Helvetica, sans-serif",
+    padding: '0.5in',
+    nameSize: '25pt',
+    headingSize: '9.5pt',
+    bodySize: '10pt',
+    lineHeight: 1.28,
+    ink: '#171717',
+    accent: '#171717',
+    rule: '#a3a3a3',
+  },
+};
+
 const EMAIL_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
 const PHONE_RE = /(?:\+?1[\s.-]?)?(?:\(\d{3}\)|\d{3})[\s.-]?\d{3}[\s.-]?\d{4}/;
 const LINK_RE = /(?:https?:\/\/|www\.)[^\s,;]+|(?:linkedin\.com|github\.com)\/[^\s,;]+/gi;
@@ -42,19 +116,45 @@ export function newSectionId() {
   return `section-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+function newLineId() {
+  try {
+    if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID();
+  } catch {
+    // Fall through to a local id.
+  }
+  return `line-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export function createLine(text = '', kind = 'bullet') {
+  return { id: newLineId(), text, kind };
+}
+
 export function createSection(heading = 'New section', lines = []) {
-  return { id: newSectionId(), heading, lines };
+  const normalized = lines.map((line) => {
+    if (line && typeof line === 'object') {
+      return {
+        id: typeof line.id === 'string' ? line.id : newLineId(),
+        text: typeof line.text === 'string' ? line.text : '',
+        kind: ['entry', 'bullet', 'plain'].includes(line.kind) ? line.kind : 'bullet',
+      };
+    }
+    const text = String(line || '');
+    return createLine(text, defaultKind(heading, text, 0));
+  });
+  return { id: newSectionId(), heading, lines: normalized };
 }
 
 export function emptyResume() {
   return {
-    version: 1,
+    version: 2,
+    template: 'classic',
     contact: { name: '', email: '', phone: '', location: '', links: [] },
     sections: [
-      createSection('Education'),
-      createSection('Experience'),
-      createSection('Projects'),
-      createSection('Skills'),
+      createSection('Summary', [createLine('', 'plain')]),
+      createSection('Education', [createLine('', 'entry')]),
+      createSection('Experience', [createLine('', 'entry'), createLine('', 'bullet')]),
+      createSection('Projects', [createLine('', 'entry'), createLine('', 'bullet')]),
+      createSection('Skills', [createLine('', 'plain')]),
     ],
   };
 }
@@ -82,6 +182,82 @@ function cleanupText(line) {
     .replace(/\u00a0/g, ' ')
     .replace(/[ \t]+/g, ' ')
     .trim();
+}
+
+function wordCount(text) {
+  return String(text || '').split(/\s+/).filter(Boolean).length;
+}
+
+export function defaultKind(heading, text, index) {
+  const h = String(heading || '').toLowerCase();
+  const value = String(text || '').trim();
+  if (!value) return h.includes('experience') || h.includes('project') ? 'entry' : 'bullet';
+  if (/summary|profile|objective|skills|interests/.test(h)) return 'plain';
+  if (/certification|award/.test(h)) return 'plain';
+  if (/education|experience|employment|project|leadership|activity|volunteer/.test(h)) {
+    const firstWord = value.toLowerCase().split(/\s+/)[0].replace(/[^a-z]/g, '');
+    if (ACTION_VERBS.has(firstWord)) return 'bullet';
+    if (/\b(19|20)\d{2}\b/.test(value) || /\b(present|current)\b/i.test(value)) return 'entry';
+    if (/[—|]/.test(value) && wordCount(value) <= 16) return 'entry';
+    if (/university|college|institute|b\.?s\.?|m\.?s\.?|bachelor|master|ph\.?d/i.test(value)) {
+      return 'entry';
+    }
+    if (wordCount(value) <= 8) return 'entry';
+    return index === 0 ? 'entry' : 'bullet';
+  }
+  return 'bullet';
+}
+
+function normalizeTemplate(value) {
+  return TEMPLATE_STYLES[value] ? value : 'classic';
+}
+
+export function normalizeResumeContent(value) {
+  const base = emptyResume();
+  if (!value || typeof value !== 'object') return base;
+  const contact = value.contact && typeof value.contact === 'object' ? value.contact : {};
+  const sections = Array.isArray(value.sections)
+    ? value.sections
+        .filter((section) => section && typeof section === 'object')
+        .map((section) => {
+          const heading = typeof section.heading === 'string' ? section.heading : 'Section';
+          const lines = Array.isArray(section.lines)
+            ? section.lines.map((line, index) => {
+                if (line && typeof line === 'object') {
+                  return {
+                    id: typeof line.id === 'string' ? line.id : newLineId(),
+                    text: typeof line.text === 'string' ? line.text : '',
+                    kind: ['entry', 'bullet', 'plain'].includes(line.kind)
+                      ? line.kind
+                      : defaultKind(heading, line.text, index),
+                  };
+                }
+                const text = String(line || '');
+                return createLine(text, defaultKind(heading, text, index));
+              })
+            : [];
+          return {
+            id: typeof section.id === 'string' ? section.id : newSectionId(),
+            heading,
+            lines,
+          };
+        })
+    : base.sections;
+
+  return {
+    version: 2,
+    template: normalizeTemplate(value.template),
+    contact: {
+      name: typeof contact.name === 'string' ? contact.name : '',
+      email: typeof contact.email === 'string' ? contact.email : '',
+      phone: typeof contact.phone === 'string' ? contact.phone : '',
+      location: typeof contact.location === 'string' ? contact.location : '',
+      links: Array.isArray(contact.links)
+        ? contact.links.map((link) => String(link || '')).filter(Boolean)
+        : [],
+    },
+    sections: sections.length > 0 ? sections : base.sections,
+  };
 }
 
 export function parseResumeText(raw) {
@@ -130,7 +306,6 @@ export function parseResumeText(raw) {
     remaining.push(line);
   });
 
-  // Fall back to the first plausible name line if the first line was contact.
   if (!contact.name) {
     const nameIndex = remaining.findIndex(
       (line) =>
@@ -140,9 +315,7 @@ export function parseResumeText(raw) {
         !HAS_LINK_RE.test(line) &&
         /^[A-Za-z][A-Za-z .'-]{1,48}$/.test(line),
     );
-    if (nameIndex >= 0) {
-      contact.name = remaining.splice(nameIndex, 1)[0];
-    }
+    if (nameIndex >= 0) contact.name = remaining.splice(nameIndex, 1)[0];
   }
 
   const sections = [];
@@ -150,7 +323,7 @@ export function parseResumeText(raw) {
   let preHeading = [];
 
   const flush = () => {
-    if (current && current.lines.length > 0) sections.push(current);
+    if (current && current.lines.some((line) => line.text)) sections.push(current);
     current = null;
   };
 
@@ -159,26 +332,42 @@ export function parseResumeText(raw) {
     if (heading) {
       flush();
       current = createSection(heading.heading);
-      if (heading.inline) current.lines.push(stripBullet(heading.inline));
+      if (heading.inline) {
+        const text = stripBullet(heading.inline);
+        current.lines.push(createLine(text, defaultKind(heading.heading, text, 0)));
+      }
       continue;
     }
     if (!current) {
       preHeading.push(stripBullet(line));
     } else {
-      current.lines.push(stripBullet(line));
+      const text = stripBullet(line);
+      current.lines.push(
+        createLine(text, defaultKind(current.heading, text, current.lines.length)),
+      );
     }
   }
   flush();
 
   if (preHeading.length > 0) {
-    sections.unshift(createSection('Summary', preHeading));
+    sections.unshift(
+      createSection(
+        'Summary',
+        preHeading.map((text) => createLine(text, 'plain')),
+      ),
+    );
   }
 
   if (sections.length === 0) {
-    sections.push(createSection('Experience', remaining.map(stripBullet)));
+    sections.push(
+      createSection(
+        'Experience',
+        remaining.map((text) => createLine(stripBullet(text), defaultKind('Experience', text, 0))),
+      ),
+    );
   }
 
-  content.sections = sections.filter((section) => section.lines.length > 0);
+  content.sections = sections.filter((section) => section.lines.some((line) => line.text));
   if (content.sections.length === 0) content.sections = emptyResume().sections;
   return content;
 }
@@ -186,25 +375,37 @@ export function parseResumeText(raw) {
 export function isResumeEmpty(content) {
   if (!content) return true;
   const contact = content.contact || {};
-  if (contact.name || contact.email || contact.phone || contact.location || (contact.links || []).length) {
+  if (
+    contact.name ||
+    contact.email ||
+    contact.phone ||
+    contact.location ||
+    (contact.links || []).length
+  ) {
     return false;
   }
-  return !(content.sections || []).some((section) => (section.lines || []).some(Boolean));
+  return !(content.sections || []).some((section) =>
+    (section.lines || []).some((line) => (typeof line === 'string' ? line : line.text)),
+  );
 }
 
 export function resumeToText(content) {
   if (!content) return '';
-  const contact = content.contact || {};
+  const normalized = normalizeResumeContent(content);
+  const contact = normalized.contact || {};
   const lines = [];
   if (contact.name) lines.push(contact.name);
   const contactBits = [contact.email, contact.phone, contact.location].filter(Boolean);
   if (contactBits.length) lines.push(contactBits.join(' | '));
   if ((contact.links || []).length) lines.push(contact.links.join(' | '));
-  for (const section of content.sections || []) {
-    const sectionLines = (section.lines || []).filter(Boolean);
+  for (const section of normalized.sections || []) {
+    const sectionLines = (section.lines || []).filter((line) => line.text);
     if (!section.heading || sectionLines.length === 0) continue;
     lines.push('', section.heading.toUpperCase());
-    for (const line of sectionLines) lines.push(`- ${line}`);
+    for (const line of sectionLines) {
+      if (line.kind === 'bullet') lines.push(`- ${line.text}`);
+      else lines.push(line.text);
+    }
   }
   return lines.join('\n').trim();
 }
@@ -218,23 +419,49 @@ export function escapeHtml(value) {
     .replaceAll("'", '&#39;');
 }
 
+function linesToHtml(lines) {
+  let html = '';
+  let listOpen = false;
+  const closeList = () => {
+    if (listOpen) {
+      html += '</ul>';
+      listOpen = false;
+    }
+  };
+  for (const line of lines) {
+    if (!line.text) continue;
+    if (line.kind === 'bullet') {
+      if (!listOpen) {
+        html += '<ul>';
+        listOpen = true;
+      }
+      html += `<li>${escapeHtml(line.text)}</li>`;
+    } else {
+      closeList();
+      const cls = line.kind === 'entry' ? 'entry' : 'plain';
+      html += `<p class="${cls}">${escapeHtml(line.text)}</p>`;
+    }
+  }
+  closeList();
+  return html;
+}
+
 export function resumeToHtml(content) {
-  const contact = content?.contact || {};
+  const normalized = normalizeResumeContent(content);
+  const theme = TEMPLATE_STYLES[normalized.template];
+  const contact = normalized.contact || {};
   const contactBits = [contact.email, contact.phone, contact.location].filter(Boolean);
   const links = (contact.links || []).map(
     (link) =>
       `<a href="${escapeHtml(link)}" target="_blank" rel="noreferrer">${escapeHtml(link.replace(/^https?:\/\//, ''))}</a>`,
   );
-  const sections = (content?.sections || [])
-    .filter((section) => (section.lines || []).some(Boolean))
+  const sections = (normalized.sections || [])
+    .filter((section) => (section.lines || []).some((line) => line.text))
     .map(
       (section) => `
         <section>
           <h2>${escapeHtml(section.heading)}</h2>
-          <ul>${(section.lines || [])
-            .filter(Boolean)
-            .map((line) => `<li>${escapeHtml(line)}</li>`)
-            .join('')}</ul>
+          ${linesToHtml(section.lines || [])}
         </section>`,
     )
     .join('');
@@ -246,15 +473,18 @@ export function resumeToHtml(content) {
 <title>${escapeHtml(contact.name || 'Resume')}</title>
 <style>
   * { box-sizing: border-box; }
-  body { margin: 0; background: #fff; color: #111; font-family: Arial, Helvetica, sans-serif; }
-  .page { max-width: 8.5in; margin: 0 auto; padding: 0.55in 0.65in; }
-  h1 { font-size: 24pt; line-height: 1.1; margin: 0 0 6pt; letter-spacing: -0.01em; }
-  .contact { font-size: 10pt; color: #333; line-height: 1.5; margin-bottom: 14pt; }
-  .contact a { color: #1a4f8a; text-decoration: none; }
-  section { margin-top: 13pt; }
-  h2 { font-size: 10.5pt; text-transform: uppercase; letter-spacing: 0.1em; margin: 0 0 5pt; padding-bottom: 2pt; border-bottom: 1px solid #999; }
+  body { margin: 0; background: #fff; color: ${theme.ink}; font-family: ${theme.fontFamily}; }
+  .page { max-width: 8.5in; margin: 0 auto; padding: ${theme.padding}; }
+  h1 { font-size: ${theme.nameSize}; line-height: 1.05; margin: 0 0 5pt; letter-spacing: -0.01em; color: ${theme.accent}; }
+  .contact { font-size: ${theme.bodySize}; color: #333; line-height: 1.5; margin-bottom: 14pt; }
+  .contact a { color: ${theme.accent}; text-decoration: none; }
+  section { margin-top: 12pt; }
+  h2 { font-size: ${theme.headingSize}; text-transform: uppercase; letter-spacing: 0.1em; margin: 0 0 5pt; padding-bottom: 2pt; border-bottom: 1px solid ${theme.rule}; color: ${theme.accent}; }
   ul { margin: 0; padding-left: 15pt; }
-  li { font-size: 10.5pt; line-height: 1.4; margin: 0 0 2.5pt; }
+  li { font-size: ${theme.bodySize}; line-height: ${theme.lineHeight}; margin: 0 0 2pt; }
+  p { margin: 0; }
+  p.entry { font-size: ${theme.bodySize}; font-weight: 700; line-height: ${theme.lineHeight}; margin-top: 5pt; }
+  p.plain { font-size: ${theme.bodySize}; line-height: ${theme.lineHeight}; margin-bottom: 2pt; }
   @media print { @page { margin: 0.5in; } .page { padding: 0; max-width: none; } }
 </style>
 </head>
@@ -265,7 +495,7 @@ export function resumeToHtml(content) {
       ${contactBits.map(escapeHtml).join(' &nbsp;·&nbsp; ')}
       ${links.length ? `<div>${links.join(' &nbsp;·&nbsp; ')}</div>` : ''}
     </div>
-    ${sections || '<p>Add your experience to build this resume.</p>'}
+    ${sections || '<p class="plain">Add your experience to build this resume.</p>'}
   </main>
 </body>
 </html>`;

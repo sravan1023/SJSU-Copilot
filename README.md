@@ -14,7 +14,7 @@ A campus assistant for San José State University. Ask it a question about SJSU,
 
 **Job Board.** A live dashboard for internship, co-op and new-grad roles, read from employer job boards. The For you view surfaces fresh matches, All roles has search and filters, and My applications tracks Saved → Applied → Interviewing → Offer in this browser. Open a role for its real description and employer link, then ask Copilot to draft a cover letter, resume bullets or interview prep from the posting. Copilot links out; it never applies for you.
 
-**Resume.** One master resume with structured sections and a live, ATS-safe preview. Upload a PDF or paste text; the browser extracts it locally, and only the edited sections are saved to your account. Export to PDF, or tailor the resume to a saved role with Copilot. Copilot suggests changes; it never edits or sends the resume.
+**Resume.** One master resume with inline editing, entry/bullet/plain lines, three templates and a live, ATS-safe preview. Upload a PDF or paste text; the browser extracts it locally, and only the edited sections are saved to your account. Export to PDF, or tailor the resume to a saved role with Copilot. Copilot suggests changes; it never edits or sends the resume.
 
 **Projects.** Group related chats, like an internship search or a single class, and keep notes beside them. Each project's notes open in the same block editor, and the Ask panel answers from them in place.
 
