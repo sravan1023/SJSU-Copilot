@@ -228,6 +228,7 @@ export function createSection(heading = 'New section', lines = []) {
         id: typeof line.id === 'string' ? line.id : newLineId(),
         text: typeof line.text === 'string' ? line.text : '',
         kind: ['entry', 'bullet', 'plain'].includes(line.kind) ? line.kind : 'bullet',
+        links: normalizeLinks(line.links),
       };
     }
     const text = String(line || '');

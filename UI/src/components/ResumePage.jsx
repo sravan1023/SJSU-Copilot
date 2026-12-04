@@ -35,6 +35,8 @@ import {
 } from '../resume/resumeContent';
 import { checkResume } from '../resume/resumeCheck';
 import { parseLatexResume } from '../resume/parseLatexResume';
+import { compileTypstPdf } from '../typst/compilePdf';
+import { toTypstData } from '../typst/resumeData';
 import ResumeCheckPanel from './ResumeCheckPanel';
 import {
   AwardsEditor,
@@ -283,36 +285,23 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
     if (!user?.id || isResumeEmpty(snapshot)) return;
     const payload = resumeToLatexPayload(snapshot);
     const hash = JSON.stringify(payload);
-    if (!force && hash === compiledHash.current && pdfBytes) return;
+    if (!force && hash === compiledHash.current && pdfBytes) return pdfBytes;
     const seq = compileSeq.current + 1;
     compileSeq.current = seq;
     setPdfLoading(true);
     setPdfError('');
     try {
-      const response = await fetch(`${API_BASE}/api/resume/export`, {
-        method: 'POST',
-        headers: await authedJsonHeaders(),
-        body: JSON.stringify({ ...payload, format: 'pdf' }),
-      });
-      if (!response.ok) {
-        let detail = '';
-        try {
-          const body = await response.json();
-          detail = body?.detail || '';
-        } catch {
-          // Keep the status-based fallback.
-        }
-        throw new Error(detail || `Compile failed (${response.status})`);
-      }
-      const buffer = new Uint8Array(await response.arrayBuffer());
-      if (seq !== compileSeq.current) return;
+      const buffer = await compileTypstPdf(toTypstData(payload));
+      if (seq !== compileSeq.current) return null;
       compiledHash.current = hash;
       setPdfBytes(buffer);
       setPdfFresh(true);
+      return buffer;
     } catch (compileError) {
-      if (seq !== compileSeq.current) return;
+      if (seq !== compileSeq.current) return null;
       setPdfError(compileError?.message || 'Could not compile the preview.');
       setPdfFresh(false);
+      return null;
     } finally {
       if (seq === compileSeq.current) setPdfLoading(false);
     }
@@ -973,10 +962,12 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
       setError('Add something to your resume before exporting it.');
       return;
     }
-    // The preview already holds these exact bytes: no need to compile twice.
-    if (format === 'pdf' && pdfFresh && pdfBytes) {
-      downloadBlob(new Blob([pdfBytes], { type: 'application/pdf' }), 'jakes-resume.pdf');
-      setStatus('Jake’s Resume PDF downloaded');
+    if (format === 'pdf') {
+      const bytes = pdfFresh && pdfBytes ? pdfBytes : await compilePreview(content, { force: true });
+      if (bytes) {
+        downloadBlob(new Blob([bytes], { type: 'application/pdf' }), 'jakes-resume.pdf');
+        setStatus('Jake’s Resume PDF downloaded');
+      }
       return;
     }
     setExporting(format);
@@ -1323,7 +1314,7 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
               </span>
             </div>
             <p className="mt-0.5 truncate text-[12px] text-text-secondary">
-              Jake&apos;s Resume · LaTeX · ATS-safe
+              Jake&apos;s Resume · Typst · ATS-safe
             </p>
           </div>
 

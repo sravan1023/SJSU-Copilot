@@ -105,7 +105,7 @@ function itemsIn(body) {
   return items;
 }
 
-function linksIn(value) {
+export function linksIn(value) {
   const links = [];
   const re = /\\href\{((?:https?:\/\/|mailto:)[^{}]*)\}\s*\{/g;
   let match = re.exec(value);
@@ -141,7 +141,7 @@ function splitEntries(body) {
   return entries;
 }
 
-function customProjectBlocks(body) {
+export function customProjectBlocks(body) {
   const blocks = [];
   const re = /(?:^|\n)[ \t]*\\textbf\{/g;
   const starts = [];
