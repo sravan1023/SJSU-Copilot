@@ -5,6 +5,7 @@ import {
   GraduationCap,
   Calendar,
   Briefcase,
+  FileUser,
   MapPin,
   NotebookPen,
   Sun,
@@ -28,6 +29,7 @@ export default function Sidebar({
   onDegreeProgressClick,
   onCampusMapClick,
   onNotesClick,
+  onResumeClick,
   onLogout,
   user,
   currentPage,
@@ -180,6 +182,14 @@ export default function Sidebar({
                 label="Job Board"
                 active={currentPage === 'intern-alerts'}
                 onClick={onInternAlertsClick}
+              />
+            )}
+            {capabilities.resume && (
+              <SidebarToolItem
+                icon={<FileUser size={15} />}
+                label="Resume"
+                active={currentPage === 'resume'}
+                onClick={onResumeClick}
               />
             )}
           </div>

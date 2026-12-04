@@ -46,6 +46,7 @@ import { resolveAudience } from './config/audiences';
 import { fetchBehaviorSettings, updateBehaviorSettings, clearBehaviorFields, upsertScopedBehavior, clearScopedBehaviorFields, deleteScopedBehavior } from './services/behaviorService';
 import ScopedBehaviorPanel from './components/ScopedBehaviorPanel';
 const ProjectPage = lazy(() => import('./components/ProjectPage'));
+const ResumePage = lazy(() => import('./components/ResumePage'));
 import {
   fetchProjects,
   createProject,
@@ -1514,6 +1515,7 @@ export default function App() {
         setIsDarkMode={chooseDarkMode}
         onProfileClick={closingNav(() => setCurrentPage('profile'))}
         onInternAlertsClick={closingNav(() => setCurrentPage('intern-alerts'))}
+        onResumeClick={closingNav(() => setCurrentPage('resume'))}
         onNotesClick={closingNav(() => { setNotesView('home'); setCurrentPage('notes'); })}
         onRegistrationClick={closingNav(() => setCurrentPage('registration'))}
         onDegreeProgressClick={closingNav(() => setCurrentPage('degree'))}
@@ -1579,6 +1581,15 @@ export default function App() {
           }
           major={profile?.major || ''}
         />
+      ) : currentPage === 'resume' && can.resume ? (
+        <Suspense fallback={<div className="flex-1 bg-bg-main" />}>
+          <ResumePage
+            user={user}
+            onBack={() => setCurrentPage('chat')}
+            onTailor={handlePrepJob}
+            onOpenJobBoard={() => setCurrentPage('intern-alerts')}
+          />
+        </Suspense>
       ) : currentPage === 'registration' && can.registrationInfo ? (
         <RegistrationInfoPage
           onBack={() => setCurrentPage('chat')}
