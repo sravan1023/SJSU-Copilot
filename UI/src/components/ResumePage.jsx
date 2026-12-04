@@ -719,6 +719,12 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
   const applyPastedText = () => {
     const text = pasteText.trim();
     if (!text) return;
+    if (/\\(documentclass|begin\{document\}|resumeEntry|section\{)/.test(text)) {
+      setError(
+        'That looks like LaTeX source. Paste the plain text of your resume instead — or upload the PDF and let the browser extract it.',
+      );
+      return;
+    }
     setContent(parseResumeText(text));
     setPasteText('');
     setPasteOpen(false);
