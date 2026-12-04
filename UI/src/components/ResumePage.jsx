@@ -7,7 +7,10 @@ import {
   Eye,
   FileCode,
   FileText,
+  Github,
+  Linkedin,
   Loader2,
+  Mail,
   Pencil,
   Plus,
   Save,
@@ -35,43 +38,18 @@ import { supabase } from '../supabaseClient';
 
 const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8000';
 
-const TEMPLATES = [
-  { id: 'classic', label: 'Classic' },
-  { id: 'modern', label: 'Modern' },
-  { id: 'compact', label: 'Compact' },
-];
-
-const SCREEN_THEMES = {
-  classic: {
-    fontFamily: "Georgia, 'Times New Roman', serif",
-    nameSize: '30px',
-    headingSize: '11px',
-    bodySize: '12px',
-    lineHeight: 1.45,
-    accent: '#171717',
-    rule: '#8b8b8b',
-    pad: '2.6rem',
-  },
-  modern: {
-    fontFamily: "'Public Sans Variable', 'Public Sans', Arial, sans-serif",
-    nameSize: '30px',
-    headingSize: '10.5px',
-    bodySize: '12px',
-    lineHeight: 1.5,
-    accent: '#0055A2',
-    rule: '#9DB7D5',
-    pad: '2.5rem',
-  },
-  compact: {
-    fontFamily: "'Public Sans Variable', 'Public Sans', Arial, sans-serif",
-    nameSize: '26px',
-    headingSize: '10px',
-    bodySize: '11.5px',
-    lineHeight: 1.35,
-    accent: '#171717',
-    rule: '#a3a3a3',
-    pad: '2rem',
-  },
+// The paper is a Jake's Resume document. This theme only styles the editable
+// surface; the exported PDF is compiled from the real LaTeX template.
+const EDIT_THEME = {
+  fontFamily: "'Times New Roman', Georgia, serif",
+  nameSize: '30px',
+  headingSize: '11px',
+  bodySize: '12px',
+  lineHeight: 1.45,
+  ink: '#111111',
+  accent: '#171717',
+  rule: '#8b8b8b',
+  pad: '2.6rem',
 };
 
 const INPUT =
@@ -153,6 +131,188 @@ function linePlaceholder(section, line) {
   return 'Achievement or responsibility';
 }
 
+function JakeSection({ title, children }) {
+  return (
+    <section className="mt-4">
+      <h2
+        className="border-b border-[#8b8b8b] pb-0.5 text-[11px] font-bold"
+        style={{ fontVariantCaps: 'small-caps' }}
+      >
+        {title}
+      </h2>
+      {children}
+    </section>
+  );
+}
+
+function Bullets({ items }) {
+  if (!items?.length) return null;
+  return (
+    <ul className="ml-4 mt-0.5 list-disc space-y-0.5 text-[11.5px] leading-snug">
+      {items.filter(Boolean).map((item, index) => (
+        <li key={`${item}-${index}`}>{item}</li>
+      ))}
+    </ul>
+  );
+}
+
+/** A close HTML rendering of the Jake's Resume PDF, using the same mapped payload. */
+function JakeResumePreview({ content }) {
+  const data = resumeToLatexPayload(content);
+  const linkedin = data.linkedin?.replace(/^https?:\/\//, '');
+  const github = data.github?.replace(/^https?:\/\//, '');
+
+  return (
+    <article
+      className="resume-paper mx-auto w-full max-w-[8.5in] bg-white px-10 py-10 text-[#111] shadow-[0_1px_3px_rgba(16,24,40,0.08),0_18px_40px_-24px_rgba(16,24,40,0.28)]"
+      style={{ fontFamily: "'Times New Roman', Georgia, serif" }}
+      aria-label="Jake's Resume preview"
+    >
+      <header className="text-center">
+        <h1
+          className="text-[30px] font-bold leading-tight"
+          style={{ fontVariantCaps: 'small-caps' }}
+        >
+          {data.name || 'Your Name'}
+        </h1>
+        {data.contact_line && <p className="mt-0.5 text-[11px]">{data.contact_line}</p>}
+        {(data.email || linkedin || github) && (
+          <div className="mt-0.5 flex flex-wrap items-center justify-center gap-x-3 gap-y-0.5 text-[11px]">
+            {data.email && (
+              <a
+                href={`mailto:${data.email}`}
+                className="inline-flex items-center gap-1 hover:underline"
+              >
+                <Mail size={11} aria-hidden="true" />
+                {data.email}
+              </a>
+            )}
+            {linkedin && (
+              <a
+                href={data.linkedin}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 hover:underline"
+              >
+                <Linkedin size={11} aria-hidden="true" />
+                {linkedin}
+              </a>
+            )}
+            {github && (
+              <a
+                href={data.github}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 hover:underline"
+              >
+                <Github size={11} aria-hidden="true" />
+                {github}
+              </a>
+            )}
+          </div>
+        )}
+      </header>
+
+      {data.summary && (
+        <JakeSection title="Summary">
+          <p className="mt-1 text-[11.5px] leading-relaxed">{data.summary}</p>
+        </JakeSection>
+      )}
+
+      {data.education.length > 0 && (
+        <JakeSection title="Education">
+          {data.education.map((entry) => (
+            <div key={`${entry.institution}-${entry.dates}`} className="mt-2">
+              <div className="flex justify-between gap-4">
+                <p className="text-[12px] font-bold">{entry.institution}</p>
+                <p className="text-[11px] font-semibold">{entry.location}</p>
+              </div>
+              <div className="flex justify-between gap-4">
+                <p className="text-[11.5px] italic">{entry.degree}</p>
+                <p className="text-[11px] italic">{entry.dates}</p>
+              </div>
+              <Bullets items={entry.details} />
+            </div>
+          ))}
+        </JakeSection>
+      )}
+
+      {data.experience.length > 0 && (
+        <JakeSection title="Work Experience">
+          {data.experience.map((entry) => (
+            <div key={`${entry.company}-${entry.dates}`} className="mt-2">
+              <div className="flex justify-between gap-4">
+                <p className="text-[12px] font-bold">{entry.company}</p>
+                <p className="text-[11px] font-semibold">{entry.dates}</p>
+              </div>
+              <div className="flex justify-between gap-4">
+                <p className="text-[11.5px] italic">{entry.role}</p>
+                <p className="text-[11px] italic">{entry.location}</p>
+              </div>
+              <Bullets items={entry.bullets} />
+            </div>
+          ))}
+        </JakeSection>
+      )}
+
+      {data.projects.length > 0 && (
+        <JakeSection title="Personal Projects">
+          {data.projects.map((entry) => (
+            <div key={`${entry.name}-${entry.dates}`} className="mt-2">
+              <div className="flex justify-between gap-4">
+                <p className="text-[12px] font-bold">
+                  {entry.name}
+                  {entry.context && (
+                    <span className="font-normal italic"> | {entry.context}</span>
+                  )}
+                </p>
+                <p className="text-[11px] font-semibold">{entry.dates}</p>
+              </div>
+              <Bullets items={entry.bullets} />
+            </div>
+          ))}
+        </JakeSection>
+      )}
+
+      {data.awards.length > 0 && (
+        <JakeSection title="Awards & Honors">
+          {data.awards.map((entry) => (
+            <div
+              key={`${entry.title}-${entry.year}`}
+              className="mt-1 flex justify-between gap-4"
+            >
+              <p className="text-[12px] font-bold">
+                {entry.title}
+                {entry.org && <span className="font-normal italic"> | {entry.org}</span>}
+              </p>
+              <p className="text-[11px] font-semibold">{entry.year}</p>
+            </div>
+          ))}
+        </JakeSection>
+      )}
+
+      {data.skills.length > 0 && (
+        <JakeSection title="Technical Skills">
+          <div className="mt-0.5 space-y-0.5 text-[11.5px]">
+            {data.skills.map((skill) => (
+              <p key={`${skill.category}-${skill.items}`}>
+                {skill.category && <strong>{skill.category}: </strong>}
+                {skill.items}
+              </p>
+            ))}
+          </div>
+        </JakeSection>
+      )}
+
+      {data.extra_sections.map((section) => (
+        <JakeSection key={section.heading} title={section.heading}>
+          <Bullets items={section.items} />
+        </JakeSection>
+      ))}
+    </article>
+  );
+}
+
 export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
   const [resumeRow, setResumeRow] = useState(null);
   const [content, setContent] = useState(() => emptyResume());
@@ -186,7 +346,7 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
   const selectedRole =
     trackedRoles.find((job) => job.apply_url === tailorKey) || trackedRoles[0] || null;
 
-  const theme = SCREEN_THEMES[content.template] || SCREEN_THEMES.classic;
+  const theme = EDIT_THEME;
   const contactBits = [content.contact.email, content.contact.phone, content.contact.location].filter(
     Boolean,
   );
@@ -211,6 +371,7 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
       } else if (data) {
         setResumeRow(data);
         setContent(normalizeResumeContent(data.content));
+        setEditing(false);
       } else {
         setContent(emptyResume());
       }
@@ -253,12 +414,6 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
         .map((link) => link.trim())
         .filter(Boolean),
     );
-  };
-
-  const setTemplate = (template) => {
-    setContent((current) => ({ ...current, template }));
-    setEditing(true);
-    markDirty();
   };
 
   const updateSection = (id, patch) => {
@@ -425,6 +580,7 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
 
       setResumeRow(result.data);
       setDirty(false);
+      setEditing(false);
       setStatus('Saved just now');
     } catch (saveError) {
       setError(saveError?.message || 'Could not save your resume.');
@@ -592,8 +748,8 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
                 Resume
               </h2>
               <p className="mt-2 max-w-2xl text-[14px] leading-relaxed text-text-secondary">
-                A real, ATS-safe resume. Click any line to edit, switch templates, and export a
-                clean PDF when it is ready.
+                A real, ATS-safe resume in Jake&apos;s Resume format. Click any line to edit, then
+                export the matching PDF or LaTeX source.
               </p>
               {statusLabel && (
                 <p
@@ -669,7 +825,7 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
               <div className="min-w-0">
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                   <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-text-secondary">
-                    US Letter · ATS-safe
+                    Jake's Resume · ATS-safe
                   </p>
                   <p className="text-[11px] text-text-secondary">
                     {editing ? (
@@ -712,7 +868,8 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
                   </div>
                 )}
 
-                <div className="overflow-x-auto pb-2">
+                {editing ? (
+                  <div className="overflow-x-auto pb-2">
                   <article
                     className="resume-paper mx-auto w-full max-w-[8.5in] bg-white shadow-[0_1px_3px_rgba(16,24,40,0.08),0_18px_40px_-24px_rgba(16,24,40,0.28)]"
                     aria-label="Resume document"
@@ -729,8 +886,12 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
                           onChange={(event) => setContact('name', event.target.value)}
                           placeholder="Your name"
                           aria-label="Full name"
-                          className="w-full bg-transparent font-bold leading-tight tracking-tight outline-none placeholder:text-[#a3a3a3] focus:bg-[#f3f7fc]"
-                          style={{ fontSize: theme.nameSize, color: theme.accent }}
+                          className="w-full bg-transparent text-center font-bold leading-tight tracking-tight outline-none placeholder:text-[#a3a3a3] focus:bg-[#f3f7fc]"
+                          style={{
+                            fontSize: theme.nameSize,
+                            color: theme.accent,
+                            fontVariantCaps: 'small-caps',
+                          }}
                         />
                       ) : (
                         <h1
@@ -743,7 +904,7 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
 
                       {editing ? (
                         <div
-                          className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5"
+                          className="mt-1 flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5"
                           style={{ fontSize: theme.bodySize, color: '#444' }}
                         >
                           <input
@@ -824,11 +985,12 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
                                 updateSection(section.id, { heading: event.target.value })
                               }
                               aria-label="Section heading"
-                              className="min-w-0 flex-1 bg-transparent font-bold uppercase outline-none focus:bg-[#f3f7fc]"
+                              className="min-w-0 flex-1 bg-transparent font-bold outline-none focus:bg-[#f3f7fc]"
                               style={{
                                 fontSize: theme.headingSize,
                                 letterSpacing: '0.1em',
                                 color: theme.accent,
+                                fontVariantCaps: 'small-caps',
                               }}
                             />
                           ) : (
@@ -993,6 +1155,11 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
                     )}
                   </article>
                 </div>
+                ) : (
+                  <div className="overflow-x-auto pb-2">
+                    <JakeResumePreview content={content} />
+                  </div>
+                )}
               </div>
 
               <aside className="space-y-4 xl:sticky xl:top-6 xl:self-start">
@@ -1078,47 +1245,28 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
                       onClick={downloadPdf}
                       className="text-[11px] font-medium text-text-secondary hover:text-text-primary"
                     >
-                      Print the on-screen preview instead
+                      Print a simple copy instead
                     </button>
                   </div>
                   <p className="mt-3 text-[10px] leading-relaxed text-text-secondary">
-                    Based on Jake&apos;s Resume (MIT). The template card above styles the
-                    on-screen editor; the export always uses Jake&apos;s LaTeX layout.
+                    Based on Jake&apos;s Resume (MIT). The preview above matches the exported
+                    PDF; the .tex file opens in Overleaf.
                   </p>
                 </section>
 
                 <section className="rounded-2xl border border-border-color bg-bg-surface p-5">
-                  <p className="kicker">Design</p>
+                  <p className="kicker">Format</p>
                   <h3 className="mt-1 font-display text-[19px] font-semibold tracking-tight">
-                    Template
+                    Jake&apos;s Resume
                   </h3>
-                  <div className="mt-3 grid grid-cols-3 gap-2">
-                    {TEMPLATES.map((template) => {
-                      const active = content.template === template.id;
-                      return (
-                        <button
-                          key={template.id}
-                          type="button"
-                          onClick={() => setTemplate(template.id)}
-                          aria-pressed={active}
-                          className={`rounded-lg border p-2 text-left transition-colors ${
-                            active
-                              ? 'border-primary bg-primary-soft/60 text-primary'
-                              : 'border-border-color bg-bg-main text-text-secondary hover:border-text-secondary hover:text-text-primary'
-                          }`}
-                        >
-                          <span className="block font-display text-[16px] leading-none">Aa</span>
-                          <span className="mt-2 block text-[10px] font-medium">
-                            {template.label}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
+                  <p className="mt-1 text-[12px] leading-relaxed text-text-secondary">
+                    A single-column, ATS-friendly LaTeX resume. The page above previews the same
+                    layout that the PDF export compiles, so what you see is what you apply with.
+                  </p>
                   <p className="mt-3 text-[10px] leading-relaxed text-text-secondary">
-                    Classic is serif and conservative. Modern uses SJSU blue. Compact tightens
-                    spacing for one page. These style the editor preview; PDF and .tex exports use
-                    Jake&apos;s Resume.
+                    Based on Jake&apos;s Resume (MIT). Entry lines like
+                    <span className="font-medium text-text-primary"> Role, Company — Summer 2026</span>{' '}
+                    become the role, company and date columns automatically.
                   </p>
                 </section>
 

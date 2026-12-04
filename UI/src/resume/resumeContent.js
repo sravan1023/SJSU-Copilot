@@ -409,6 +409,12 @@ function splitEntry(text) {
   return { left: match[1].trim(), right: match[2].trim() };
 }
 
+function withScheme(value) {
+  const text = String(value || '').trim();
+  if (!text) return '';
+  return /^(?:https?:\/\/|mailto:)/i.test(text) ? text : `https://${text}`;
+}
+
 function cleanEdge(text) {
   return String(text || '')
     .replace(/^[\s,|·—–-]+/, '')
@@ -554,8 +560,8 @@ export function resumeToLatexPayload(content) {
   const textLines = (item) => (item?.lines || []).map((line) => line.text).filter(Boolean);
 
   const links = contact.links || [];
-  const linkedin = links.find((link) => /linkedin\.com/i.test(link)) || '';
-  const github = links.find((link) => /github\.com/i.test(link)) || '';
+  const linkedin = withScheme(links.find((link) => /linkedin\.com/i.test(link)) || '');
+  const github = withScheme(links.find((link) => /github\.com/i.test(link)) || '');
 
   const summarySection = section(/^(summary|profile|objective)$/i);
   const summary = textLines(summarySection).join(' ');
