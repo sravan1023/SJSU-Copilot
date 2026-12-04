@@ -83,6 +83,7 @@ class ResumeExportRequest(BaseModel):
     linkedin: str = ""
     github: str = ""
     portfolio: str = ""
+    portfolio_label: str = ""
     summary: str = ""
     education: list[EducationEntry] = Field(default_factory=list)
     experience: list[ExperienceEntry] = Field(default_factory=list)

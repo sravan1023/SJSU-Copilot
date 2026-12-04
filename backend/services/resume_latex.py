@@ -1,9 +1,12 @@
-"""Jake's Resume LaTeX export — the student's own template.
+"""Jake's Resume LaTeX export — byte-faithful to the student's own template.
 
-The layout, macros, fonts and spacing below mirror the .tex source the
-student pastes into Overleaf. User text is always escaped before it reaches
-LaTeX; raw TeX is never accepted from the client. The PDF path strips the two
-pdfTeX-only ATS lines before invoking tectonic, whose engine is XeTeX.
+The layout, macros, comments, spacing and blank lines below mirror the .tex
+source the student pastes into Overleaf; only the text content varies.
+User text is escaped before it reaches LaTeX (raw TeX is never accepted
+from the client), with one exception: ``**bold**`` becomes ``\\textbf{}``
+so bullets can carry the same emphasis as the original. The PDF path strips
+the two pdfTeX-only ATS lines before invoking tectonic, whose engine is
+XeTeX.
 """
 
 from __future__ import annotations
@@ -41,6 +44,21 @@ def escape_latex(value) -> str:
     return "".join(LATEX_SPECIALS.get(char, char) for char in str(value or ""))
 
 
+_BOLD_RE = re.compile(r"\*\*(.+?)\*\*")
+
+
+def _rich(value) -> str:
+    """Escape text but honor **bold** markers as \\textbf{...}."""
+    parts = _BOLD_RE.split(str(value or ""))
+    out = []
+    for index, part in enumerate(parts):
+        if index % 2 == 1:
+            out.append(r"\textbf{" + escape_latex(part) + "}")
+        else:
+            out.append(escape_latex(part))
+    return "".join(out).strip()
+
+
 def _url(value: str, email: bool = False) -> str:
     text = str(value or "").strip()
     if not text:
@@ -68,6 +86,24 @@ def _clean_items(items) -> list[str]:
     return [str(item).strip() for item in items if str(item).strip()]
 
 
+def _wrap_bullet(text: str, width: int = 78) -> str:
+    """Wrap a bullet line like the original source: first visual line keeps
+    the ``  \\item `` indent, continuation lines start at column 0."""
+    words = text.split(" ")
+    lines: list[str] = []
+    current = ""
+    for word in words:
+        candidate = word if not current else f"{current} {word}"
+        if current and len(candidate) > width:
+            lines.append(current)
+            current = word
+        else:
+            current = candidate
+    if current:
+        lines.append(current)
+    return "\n".join(lines)
+
+
 def _header(data: dict) -> str:
     name = _text(data.get("name")) or "Your Name"
     location = _text(data.get("location"))
@@ -78,19 +114,20 @@ def _header(data: dict) -> str:
     github = str(data.get("github") or "").strip()
     portfolio = str(data.get("portfolio") or "").strip()
 
-    line1 = " $|$ ".join(part for part in (location, availability) if part)
+    line1 = " | ".join(part for part in (location, availability) if part)
 
     items = []
     if phone:
-        items.append(phone)
+        items.append((phone, True))
     if email:
-        items.append(r"\href{" + _url(email, email=True) + "}{" + _text(email) + "}")
+        items.append((r"\href{" + _url(email, email=True) + "}{" + _text(email) + " }", False))
     if linkedin:
-        items.append(r"\href{" + _url(linkedin) + "}{" + _display_url(linkedin) + "}")
+        items.append((r"\href{" + _url(linkedin) + "}{ " + _display_url(linkedin) + " }", False))
     if github:
-        items.append(r"\href{" + _url(github) + "}{" + _display_url(github) + "}")
+        items.append((r"\href{" + _url(github) + "}{ " + _display_url(github) + " }", False))
     if portfolio:
-        items.append(r"\href{" + _url(portfolio) + "}{" + _display_url(portfolio) + "}")
+        label = _text(data.get("portfolio_label")) or _display_url(portfolio)
+        items.append((r"\href{" + _url(portfolio) + "}{" + label + "}", False))
 
     lines = [
         r"\begin{center}",
@@ -101,25 +138,33 @@ def _header(data: dict) -> str:
         lines.append("    " + line1 + r" \\ \vspace{1pt}")
     if items:
         lines.append(r"    \small ")
-        lines.append("    \\ " + " $|$\n    ".join(items))
+        rendered = []
+        for index, (text, spaced) in enumerate(items):
+            # The phone line keeps a space before its separator (" $|$");
+            # link lines attach theirs directly ("}$|$"), exactly as in the
+            # student's source. No separator after the final item.
+            if index < len(items) - 1:
+                text += " $|$" if spaced else "$|$"
+            rendered.append(text)
+        lines.append("    \\ " + "\n    ".join(rendered))
     lines.append(r"\end{center}")
     lines.append(r"\vspace{-10pt}")
     return "\n".join(lines)
 
 
 def _summary(data: dict) -> str:
-    summary = _text(data.get("summary"))
+    summary = _rich(data.get("summary"))
     if not summary:
         return ""
-    return "\\section{Summary}\n\n{\\small\n" + summary + "\n}\n"
+    return "\\section{Summary}\n\n{\\small\n" + summary + "\n}"
 
 
 def _bullets(items) -> str:
-    clean = [_text(item) for item in _clean_items(items)]
+    clean = [_rich(item) for item in _clean_items(items)]
     if not clean:
         return ""
-    body = "\n".join(f"  \\item {item}" for item in clean)
-    return "\\begin{resumeBullets}\n" + body + "\n\\end{resumeBullets}\n"
+    body = "\n\n".join(f"  \\item {_wrap_bullet(item)}" for item in clean)
+    return "\\begin{resumeBullets}\n" + body + "\n\\end{resumeBullets}"
 
 
 def _entry(company: str, dates: str, role: str, location: str) -> str:
@@ -128,7 +173,7 @@ def _entry(company: str, dates: str, role: str, location: str) -> str:
         f"  {{{company}}}\n"
         f"  {{{dates}}}\n"
         f"  {{{role}}}\n"
-        f"  {{{location}}}\n"
+        f"  {{{location}}}"
     )
 
 
@@ -144,28 +189,26 @@ def _experience(entries) -> str:
         block = _entry(company or role, _text(entry.get("dates")), role if company else "", _text(entry.get("location")))
         bullets = _bullets(entry.get("bullets"))
         if bullets:
-            block += "\n" + bullets
-        blocks.append(block.rstrip())
+            block += "\n\n" + bullets
+        blocks.append(block)
     if not blocks:
         return ""
-    return "\\section{Experience}\n\n" + "\n\n".join(blocks) + "\n"
+    return "\\section{Experience}\n\n" + "\n\n".join(blocks)
 
 
 def _project_links(links) -> str:
-    parts = []
+    lines = []
     for link in links or []:
         if not isinstance(link, dict):
             continue
         url = str(link.get("url") or "").strip()
         if not url:
             continue
-        label = _text(link.get("label")) or _display_url(url)
-        parts.append(
-            "$|$\n"
-            r"\href{" + _url(url) + "}\n"
-            r"  {\textcolor{linkblue}{" + label + "}}"
-        )
-    return "\n".join(parts)
+        label = _rich(link.get("label")) or _display_url(url)
+        lines.append("$|$")
+        lines.append(r"\href{" + _url(url) + "}")
+        lines.append(r"  {\textcolor{linkblue}{" + label + "}}")
+    return "\n".join(lines)
 
 
 def _projects(entries) -> str:
@@ -173,23 +216,26 @@ def _projects(entries) -> str:
     for entry in entries or []:
         if not isinstance(entry, dict):
             continue
-        name = _text(entry.get("name"))
+        name = _rich(entry.get("name"))
         if not name:
             continue
-        context = _text(entry.get("context"))
+        context = _rich(entry.get("context"))
         title = name if not context else name + " -- " + context
-        head = "\\textbf{" + title + "}\n" + _project_links(entry.get("links"))
+        head_lines = ["\\textbf{" + title + "}"]
+        links = _project_links(entry.get("links"))
+        if links:
+            head_lines.append(links)
         dates = _text(entry.get("dates"))
         if dates:
-            head += "\n" + r"\hfill\textbf{" + dates + "}"
+            head_lines.append(r"\hfill\textbf{" + dates + "}")
+        block = "\n".join(head_lines)
         bullets = _bullets(entry.get("bullets"))
-        block = head.strip()
         if bullets:
-            block += "\n\n" + bullets.rstrip()
+            block += "\n\n" + bullets
         blocks.append(block)
     if not blocks:
         return ""
-    return "\\section{Projects}\n\n" + "\n\n".join(blocks) + "\n"
+    return "\\section{Projects}\n\n" + "\n\n".join(blocks)
 
 
 def _education(entries) -> str:
@@ -198,7 +244,7 @@ def _education(entries) -> str:
         if not isinstance(entry, dict):
             continue
         institution = _text(entry.get("institution"))
-        degree = _text(entry.get("degree"))
+        degree = _rich(entry.get("degree"))
         if not institution and not degree:
             continue
         block = _entry(
@@ -209,11 +255,11 @@ def _education(entries) -> str:
         )
         details = _bullets(entry.get("details"))
         if details:
-            block += "\n" + details
-        blocks.append(block.rstrip())
+            block += "\n\n" + details
+        blocks.append(block)
     if not blocks:
         return ""
-    return "\\section{Education}\n\n" + "\n\n".join(blocks) + "\n"
+    return "\\section{Education}\n\n" + "\n\n".join(blocks)
 
 
 def _awards(entries) -> str:
@@ -221,7 +267,7 @@ def _awards(entries) -> str:
     for entry in entries or []:
         if not isinstance(entry, dict):
             continue
-        title = _text(entry.get("title"))
+        title = _rich(entry.get("title"))
         if not title:
             continue
         org = _text(entry.get("org"))
@@ -234,7 +280,7 @@ def _awards(entries) -> str:
         blocks.append(head)
     if not blocks:
         return ""
-    return "\\section{Awards}\n\n" + "\n\n".join(blocks) + "\n"
+    return "\\section{Awards}\n\n" + "\n\n".join(blocks)
 
 
 def _skills(entries) -> str:
@@ -242,7 +288,7 @@ def _skills(entries) -> str:
     for entry in entries or []:
         if not isinstance(entry, dict):
             continue
-        items = _text(entry.get("items"))
+        items = _rich(entry.get("items"))
         if not items:
             continue
         category = _text(entry.get("category"))
@@ -256,7 +302,7 @@ def _skills(entries) -> str:
         "\\section{Technical Skills}\n\n"
         "{\\small\n"
         + "\\\\\n\n".join(rows)
-        + "\n}\n"
+        + "\n}"
     )
 
 
@@ -266,20 +312,19 @@ def _extra_sections(sections) -> str:
         if not isinstance(section, dict):
             continue
         heading = _text(section.get("heading"))
-        items = [_text(item) for item in _clean_items(section.get("items"))]
+        items = [_rich(item) for item in _clean_items(section.get("items"))]
         if not heading or not items:
             continue
         blocks.append(
             f"\\section{{{heading}}}\n\n"
             + "\\begin{resumeBullets}\n"
-            + "\n".join(f"  \\item {item}" for item in items)
-            + "\n\\end{resumeBullets}\n"
+            + "\n\n".join(f"  \\item {_wrap_bullet(item)}" for item in items)
+            + "\n\\end{resumeBullets}"
         )
-    return "\n".join(block.rstrip() for block in blocks)
+    return "\n\n".join(blocks)
 
 
-PREAMBLE = r"""
-\documentclass[letterpaper,11pt]{article}
+PREAMBLE = r"""\documentclass[letterpaper,11pt]{article}
 
 \usepackage[
   margin=0.62in,
@@ -337,25 +382,41 @@ PREAMBLE = r"""
   \vspace{1pt}
 }
 
-\begin{document}
-"""
+\begin{document}"""
 
 FOOTER = "\n\\end{document}\n"
 
 
 def build_jake_tex(data: dict) -> str:
-    """Build the student's Jake's Resume document from escaped, structured data."""
-    body = [
-        _header(data),
-        _summary(data),
-        _experience(data.get("experience")),
-        _projects(data.get("projects")),
-        _education(data.get("education")),
-        _awards(data.get("awards")),
-        _skills(data.get("skills")),
-        _extra_sections(data.get("extra_sections")),
-    ]
-    return PREAMBLE + "\n".join(part for part in body if part) + FOOTER
+    """Build the student's Jake's Resume document from escaped, structured data.
+
+    Section comments, blank lines and command spacing mirror the student's
+    own .tex source; only the text content varies.
+    """
+    doc = PREAMBLE
+    doc += "\n\n%-------------------- HEADER --------------------\n\n"
+    doc += _header(data)
+    if data.get("summary"):
+        doc += "\n\n" + _summary(data)
+    if data.get("experience"):
+        doc += "\n\n%-------------------- EXPERIENCE --------------------\n\n"
+        doc += _experience(data.get("experience"))
+    if data.get("projects"):
+        doc += "\n\n%-------------------- PROJECTS --------------------\n\n"
+        doc += _projects(data.get("projects"))
+    if data.get("education"):
+        doc += "\n\n%-------------------- EDUCATION --------------------\n\n"
+        doc += _education(data.get("education"))
+    if data.get("awards"):
+        doc += "\n\n%-------------------- AWARDS --------------------\n\n"
+        doc += _awards(data.get("awards"))
+    if data.get("skills"):
+        doc += "\n\n%-------------------- TECHNICAL SKILLS --------------------\n\n"
+        doc += _skills(data.get("skills"))
+    if data.get("extra_sections"):
+        doc += "\n\n" + _extra_sections(data.get("extra_sections"))
+    doc += FOOTER
+    return doc
 
 
 def compile_pdf(tex: str, timeout: int = 120) -> bytes:

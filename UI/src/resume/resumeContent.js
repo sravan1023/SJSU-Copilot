@@ -240,7 +240,7 @@ export function emptyResume() {
   return {
     version: 2,
     template: 'classic',
-    contact: { name: '', email: '', phone: '', location: '', availability: '', links: [] },
+    contact: { name: '', email: '', phone: '', location: '', availability: '', links: [], portfolio_label: '' },
     sections: [
       createSection('Summary', [createLine('', 'plain')]),
       createSection('Education', [createLine('', 'entry')]),
@@ -367,6 +367,7 @@ export function normalizeResumeContent(value) {
       phone: typeof contact.phone === 'string' ? contact.phone : '',
       location: typeof contact.location === 'string' ? contact.location : '',
       availability: typeof contact.availability === 'string' ? contact.availability : '',
+      portfolio_label: typeof contact.portfolio_label === 'string' ? contact.portfolio_label : '',
       links: Array.isArray(contact.links)
         ? contact.links.map((link) => String(link || '')).filter(Boolean)
         : [],
@@ -837,6 +838,7 @@ export function isResumeEmpty(content) {
     contact.phone ||
     contact.location ||
     contact.availability ||
+    contact.portfolio_label ||
     (contact.links || []).length
   ) {
     return false;
@@ -1152,6 +1154,7 @@ export function resumeToLatexPayload(content) {
     linkedin,
     github,
     portfolio,
+    portfolio_label: contact.portfolio_label || '',
     summary,
     education: education.filter((entry) => entry.institution || entry.degree),
     experience: experience.filter((entry) => entry.company || entry.role),
@@ -1190,6 +1193,11 @@ export function escapeHtml(value) {
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#39;');
+}
+
+/** Mirror of the backend's **bold**: escape first, then restore markers. */
+export function richHtml(value) {
+  return escapeHtml(value).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
 }
 
 function _linesToHtml(lines) {
@@ -1238,7 +1246,7 @@ export function resumeToHtml(content) {
   };
   const bullets = (items) =>
     (items || []).filter(Boolean).length
-      ? `<ul>${(items || []).filter(Boolean).map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul>`
+      ? `<ul>${(items || []).filter(Boolean).map((item) => `<li>${richHtml(item)}</li>`).join('')}</ul>`
       : '';
 
   const experience = (data.experience || [])
@@ -1249,9 +1257,9 @@ export function resumeToHtml(content) {
       const title = [item.name, item.context].filter(Boolean).join(' -- ');
       const links = (item.links || [])
         .filter((link) => link.url)
-        .map((link) => ` | <span class="link">${escapeHtml(link.label || stripScheme(link.url))}</span>`)
+        .map((link) => ` | <span class="link">${richHtml(link.label) || escapeHtml(stripScheme(link.url))}</span>`)
         .join('');
-      return `<div class="entry"><div class="row"><strong class="left">${escapeHtml(title)}${links}</strong><strong class="right">${escapeHtml(item.dates)}</strong></div></div>${bullets(item.bullets)}`;
+      return `<div class="entry"><div class="row"><strong class="left">${richHtml(title)}${links}</strong><strong class="right">${escapeHtml(item.dates)}</strong></div></div>${bullets(item.bullets)}`;
     })
     .join('');
   const education = (data.education || [])
@@ -1266,7 +1274,7 @@ export function resumeToHtml(content) {
   const skills = (data.skills || [])
     .map(
       (skill) =>
-        `<p class="skills">${skill.category ? `<strong>${escapeHtml(skill.category)}:</strong> ` : ''}${escapeHtml(skill.items)}</p>`,
+        `<p class="skills">${skill.category ? `<strong>${escapeHtml(skill.category)}:</strong> ` : ''}${richHtml(skill.items)}</p>`,
     )
     .join('');
   const extra = (data.extra_sections || [])
@@ -1308,7 +1316,7 @@ export function resumeToHtml(content) {
       ${line1 ? `<div>${line1}</div>` : ''}
       ${contactBits.length ? `<div>${contactBits.join(' | ')}</div>` : ''}
     </div>
-    ${section('Summary', data.summary ? `<p class="skills">${escapeHtml(data.summary)}</p>` : '')}
+    ${section('Summary', data.summary ? `<p class="skills">${richHtml(data.summary)}</p>` : '')}
     ${section('Experience', experience)}
     ${section('Projects', projects)}
     ${section('Education', education)}

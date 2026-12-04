@@ -1188,7 +1188,8 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
                         Edit mode
                       </p>
                       <p className="text-[11px] text-text-secondary">
-                        Click any field to edit · Save to recompile
+                        Click any field to edit · Wrap text in ** to bold it in the PDF ·
+                        Save to recompile
                       </p>
                     </>
                   )}
@@ -1388,6 +1389,15 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
                           aria-label="Portfolio or website URL"
                           size={Math.max(12, (portfolio || 'your-site.com').length)}
                           className={`${PAPER_INPUT} min-w-[12ch] text-center text-[#2F80ED]`}
+                        />
+                        <input
+                          value={contact.portfolio_label || ''}
+                          onChange={(event) => setContactField('portfolio_label', event.target.value)}
+                          placeholder="site label"
+                          aria-label="Portfolio link label shown in the PDF"
+                          title="Shown in place of the URL in the compiled PDF"
+                          size={Math.max(10, (contact.portfolio_label || 'site label').length)}
+                          className={`${PAPER_INPUT} min-w-[10ch] text-center text-[#777] italic`}
                         />
                       </div>
                     </header>
