@@ -1173,6 +1173,16 @@ export function resumeToLatexPayload(content) {
     for (const line of skillsSection.lines) {
       const text = line.text?.trim();
       if (!text) continue;
+      // LaTeX imports keep the original \textbf{Category:} as **Category:**.
+      // Match that first, so the colon inside the markers isn't split.
+      const bold = text.match(/^\*\*(.+?)\*\*:?\s*(.*)$/);
+      if (bold) {
+        skills.push({
+          category: bold[1].replace(/:$/, '').trim(),
+          items: bold[2].trim(),
+        });
+        continue;
+      }
       const colon = text.indexOf(':');
       if (colon > 0) {
         skills.push({ category: text.slice(0, colon).trim(), items: text.slice(colon + 1).trim() });

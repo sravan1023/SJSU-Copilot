@@ -34,6 +34,7 @@ import {
   resumeToText,
 } from '../resume/resumeContent';
 import { checkResume } from '../resume/resumeCheck';
+import { parseLatexResume } from '../resume/parseLatexResume';
 import ResumeCheckPanel from './ResumeCheckPanel';
 import {
   AwardsEditor,
@@ -931,18 +932,21 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
   const applyPastedText = () => {
     const text = pasteText.trim();
     if (!text) return;
-    if (/\\(documentclass|begin\{document\}|resumeEntry|section\{)/.test(text)) {
+    const isLatex = /\\(documentclass|begin\{document\}|resumeEntry|resumeSubheading|section\{)/.test(text);
+    try {
+      const parsed = isLatex ? parseLatexResume(text) : parseResumeText(text);
+      setContent(parsed);
+      setPasteText('');
+      setPasteOpen(false);
+      setActiveSection('profile');
+      setDirty(true);
+      setPdfFresh(false);
+      setStatus(isLatex ? 'LaTeX imported. Review the fields, then save.' : 'Parsed. Review the fields, then save.');
+    } catch (importError) {
       setError(
-        'That looks like LaTeX source. Paste the plain text of your resume instead — or upload the PDF and let the browser extract it.',
+        `Could not read that ${isLatex ? 'LaTeX' : 'text'}: ${importError.message}. You can still paste plain text.`,
       );
-      return;
     }
-    setContent(parseResumeText(text));
-    setPasteText('');
-    setPasteOpen(false);
-    setDirty(true);
-    setPdfFresh(false);
-    setStatus('Parsed. Review the fields, then save.');
   };
 
   const startBlank = () => {
@@ -1635,7 +1639,7 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
                   Paste your resume
                 </h3>
                 <p className="mt-1 text-[12px] leading-relaxed text-text-secondary">
-                  Plain text works best. We will split it into editable sections.
+                  Paste plain text, or the LaTeX source of a Jake's-style resume. We rebuild the entries, dates and links.
                 </p>
               </div>
               <button
