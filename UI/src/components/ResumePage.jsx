@@ -409,9 +409,13 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
     updateEntryField(pattern, blockIndex, 'degree', `${baseDegree}${suffix}`.trim(), 'education');
   };
 
-  const setEducationRange = (pattern, blockIndex, start, end) => {
+  const setEntryRange = (pattern, blockIndex, start, end, kind = 'experience') => {
     const dates = [start.trim(), end.trim()].filter(Boolean).join(' -- ');
-    updateEntryField(pattern, blockIndex, 'dates', dates, 'education');
+    updateEntryField(pattern, blockIndex, 'dates', dates, kind);
+  };
+
+  const setEducationRange = (pattern, blockIndex, start, end) => {
+    setEntryRange(pattern, blockIndex, start, end, 'education');
   };
 
   const setEducationDetail = (pattern, blockIndex, kind, value) => {
@@ -1225,6 +1229,7 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
     setEducationGpa,
     setEducationRange,
     setEducationDetail,
+    setEntryRange,
     moveEntryBlock,
     updateLine,
     addDetailLine,

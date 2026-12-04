@@ -6,11 +6,13 @@ const INPUT =
 const TEXTAREA =
   'min-h-24 w-full resize-y border-0 border-b border-border-color bg-transparent px-0 py-1.5 text-[16px] leading-relaxed text-text-primary outline-none transition-colors placeholder:text-text-secondary/70 hover:border-text-secondary/70 focus:outline-none xl:text-[15px]';
 
-const ENTRY = 'rounded-lg border border-border-color bg-bg-surface p-4';
+const ENTRY = 'rounded-2xl border border-border-color bg-bg-surface p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04),0_12px_28px_-24px_rgba(16,24,40,0.25)]';
 const SMALL_ACTION =
   'inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11px] font-medium text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary';
 const ADD_BUTTON =
   'inline-flex h-8 items-center gap-1.5 rounded-md border border-dashed border-border-color px-2.5 text-[11px] font-medium text-text-secondary transition-colors hover:border-text-secondary hover:text-text-primary';
+const ADD_PILL =
+  'w-full rounded-full border border-dashed border-border-color py-3 text-[13px] font-medium text-primary transition-colors hover:border-primary/50 hover:bg-primary-soft/30';
 
 function Field({ label, children, className = '' }) {
   return (
@@ -87,9 +89,12 @@ function EntryControls({ onUp, onDown, upDisabled, downDisabled, onRemove, label
 function EntryHeader({ title, subtitle, children }) {
   return (
     <div className="flex items-start justify-between gap-2">
-      <div className="min-w-0">
-        <p className="truncate text-[13px] font-semibold text-text-primary">{title || 'Untitled entry'}</p>
-        {subtitle && <p className="truncate text-[11px] text-text-secondary">{subtitle}</p>}
+      <div className="flex min-w-0 items-start gap-2">
+        <GripVertical size={15} aria-hidden="true" className="mt-0.5 shrink-0 text-text-secondary/60" />
+        <div className="min-w-0">
+          <p className="truncate text-[15px] font-semibold text-text-primary">{title || 'Untitled entry'}</p>
+          {subtitle && <p className="truncate text-[11px] text-text-secondary">{subtitle}</p>}
+        </div>
       </div>
       {children}
     </div>
@@ -507,16 +512,15 @@ export function ExperienceEditor({
     <SectionShell
       kicker={kicker}
       title={title}
+      subtitle={`${blocks.length} ${blocks.length === 1 ? 'entry' : 'entries'}`}
       description={description}
     >
       <div className="space-y-3">
-        {blocks.length === 0 && (
-          <button type="button" onClick={() => actions.addEntryBlock(pattern, kicker)} className={ADD_BUTTON}>
-            <Plus size={12} aria-hidden="true" /> {addLabel}
-          </button>
-        )}
         {blocks.map((block, index) => {
           const parsed = actions.parseExperienceLine(block.entryLine.text || '');
+          const range = parsed.dates.split(/\s*(?:--|–|—)\s*/);
+          const startDate = range[0] || '';
+          const endDate = range.slice(1).join(' - ') || '';
           return (
             <article key={block.entryLine.id} className={ENTRY}>
               <EntryHeader
@@ -557,13 +561,27 @@ export function ExperienceEditor({
                     className={INPUT}
                   />
                 </Field>
-                <Field label="Dates">
-                  <input
-                    value={parsed.dates}
-                    onChange={(event) => actions.updateEntryField(pattern, index, 'dates', event.target.value, 'experience')}
-                    placeholder="May 2026 -- Aug. 2026"
-                    className={INPUT}
-                  />
+                <Field label="Start date">
+                  <div className="relative">
+                    <input
+                      value={startDate}
+                      onChange={(event) => actions.setEntryRange(pattern, index, event.target.value, endDate, 'experience')}
+                      placeholder="May 2026"
+                      className={`${INPUT} pr-7`}
+                    />
+                    <Calendar size={14} aria-hidden="true" className="pointer-events-none absolute right-0 top-1/2 -translate-y-1/2 text-text-secondary" />
+                  </div>
+                </Field>
+                <Field label="End date">
+                  <div className="relative">
+                    <input
+                      value={endDate}
+                      onChange={(event) => actions.setEntryRange(pattern, index, startDate, event.target.value, 'experience')}
+                      placeholder="Aug. 2026"
+                      className={`${INPUT} pr-7`}
+                    />
+                    <Calendar size={14} aria-hidden="true" className="pointer-events-none absolute right-0 top-1/2 -translate-y-1/2 text-text-secondary" />
+                  </div>
                 </Field>
               </div>
               <ul className="mt-3 space-y-1.5">
@@ -594,6 +612,9 @@ export function ExperienceEditor({
             </article>
           );
         })}
+        <button type="button" onClick={() => actions.addEntryBlock(pattern, kicker)} className={ADD_PILL}>
+          + {addLabel}
+        </button>
       </div>
     </SectionShell>
   );
@@ -607,16 +628,14 @@ export function ProjectsEditor({ blocks, sectionId, actions }) {
     <SectionShell
       kicker="Projects"
       title="Projects"
-      description="Name, stack, dates, links. Two bullets: what it does and how you built it."
+      subtitle={`${blocks.length} ${blocks.length === 1 ? 'entry' : 'entries'}`}
     >
       <div className="space-y-3">
-        {blocks.length === 0 && (
-          <button type="button" onClick={() => actions.addEntryBlock(pattern, 'Projects')} className={ADD_BUTTON}>
-            <Plus size={12} aria-hidden="true" /> Add project
-          </button>
-        )}
         {blocks.map((block, index) => {
           const parsed = actions.parseProjectLine(block.entryLine.text || '');
+          const range = parsed.dates.split(/\s*(?:--|–|—)\s*/);
+          const startDate = range[0] || '';
+          const endDate = range.slice(1).join(' - ') || '';
           return (
             <article key={block.entryLine.id} className={ENTRY}>
               <EntryHeader title={parsed.name || 'Project'} subtitle={parsed.dates}>
@@ -646,13 +665,27 @@ export function ProjectsEditor({ blocks, sectionId, actions }) {
                     className={INPUT}
                   />
                 </Field>
-                <Field label="Dates">
-                  <input
-                    value={parsed.dates}
-                    onChange={(event) => actions.updateEntryField(pattern, index, 'dates', event.target.value, 'project')}
-                    placeholder="June 2026"
-                    className={INPUT}
-                  />
+                <Field label="Start date">
+                  <div className="relative">
+                    <input
+                      value={startDate}
+                      onChange={(event) => actions.setEntryRange(pattern, index, event.target.value, endDate, 'project')}
+                      placeholder="June 2026"
+                      className={`${INPUT} pr-7`}
+                    />
+                    <Calendar size={14} aria-hidden="true" className="pointer-events-none absolute right-0 top-1/2 -translate-y-1/2 text-text-secondary" />
+                  </div>
+                </Field>
+                <Field label="End date">
+                  <div className="relative">
+                    <input
+                      value={endDate}
+                      onChange={(event) => actions.setEntryRange(pattern, index, startDate, event.target.value, 'project')}
+                      placeholder="Present"
+                      className={`${INPUT} pr-7`}
+                    />
+                    <Calendar size={14} aria-hidden="true" className="pointer-events-none absolute right-0 top-1/2 -translate-y-1/2 text-text-secondary" />
+                  </div>
                 </Field>
               </div>
               <div className="mt-3 space-y-2">
@@ -712,6 +745,9 @@ export function ProjectsEditor({ blocks, sectionId, actions }) {
             </article>
           );
         })}
+        <button type="button" onClick={() => actions.addEntryBlock(pattern, 'Projects')} className={ADD_PILL}>
+          + Add project
+        </button>
       </div>
     </SectionShell>
   );
@@ -724,42 +760,53 @@ export function SkillsEditor({ lines, actions }) {
     <SectionShell
       kicker="Skills"
       title="Skills"
-      description="Group by category. Applicant systems match these keywords first, so use the words in the job posting."
+      subtitle={`${lines.length} ${lines.length === 1 ? 'entry' : 'entries'}`}
     >
-      <div className="space-y-2">
+      <div className="space-y-3">
         {lines.map((line) => {
           const colon = line.text.indexOf(':');
           const category = colon > 0 ? line.text.slice(0, colon).trim() : '';
           const items = colon > 0 ? line.text.slice(colon + 1).trim() : line.text;
           return (
-            <div key={line.id} className="flex items-start gap-2 rounded-lg border border-border-color bg-bg-main p-2">
-              <input
-                value={category}
-                onChange={(event) => actions.updateSkillRow(line.id, 'category', event.target.value)}
-                placeholder="Category"
-                aria-label="Skill category"
-                className={`${INPUT} w-32 shrink-0`}
-              />
-              <input
-                value={items}
-                onChange={(event) => actions.updateSkillRow(line.id, 'items', event.target.value)}
-                placeholder="Python, TypeScript, React…"
-                aria-label="Skills"
-                className={INPUT}
-              />
-              <button
-                type="button"
-                onClick={() => actions.removeSkillRow(line.id)}
-                aria-label="Remove skill row"
-                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-text-secondary hover:bg-danger-soft hover:text-danger"
-              >
-                <Trash2 size={13} aria-hidden="true" />
-              </button>
-            </div>
+            <article key={line.id} className={ENTRY}>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[15px] font-semibold text-text-primary">
+                  {category || 'Skill group'}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => actions.removeSkillRow(line.id)}
+                  aria-label="Remove skill group"
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-md text-text-secondary hover:bg-danger-soft hover:text-danger"
+                >
+                  <Trash2 size={13} aria-hidden="true" />
+                </button>
+              </div>
+              <div className="mt-4 grid gap-5 xl:grid-cols-2">
+                <Field label="Category">
+                  <input
+                    value={category}
+                    onChange={(event) => actions.updateSkillRow(line.id, 'category', event.target.value)}
+                    placeholder="Languages"
+                    aria-label="Skill category"
+                    className={INPUT}
+                  />
+                </Field>
+                <Field label="Skills" className="xl:col-span-2">
+                  <input
+                    value={items}
+                    onChange={(event) => actions.updateSkillRow(line.id, 'items', event.target.value)}
+                    placeholder="TypeScript, Python, Go"
+                    aria-label="Skills"
+                    className={INPUT}
+                  />
+                </Field>
+              </div>
+            </article>
           );
         })}
-        <button type="button" onClick={actions.addSkillRow} className={ADD_BUTTON}>
-          <Plus size={11} aria-hidden="true" /> Add category
+        <button type="button" onClick={actions.addSkillRow} className={ADD_PILL}>
+          + Add skill group
         </button>
       </div>
     </SectionShell>
@@ -773,38 +820,21 @@ export function AwardsEditor({ blocks, actions }) {
     <SectionShell
       kicker="Awards"
       title="Awards & Certifications"
-      description="Optional: scholarships, dean’s list, competition placements."
+      subtitle={`${blocks.length} ${blocks.length === 1 ? 'entry' : 'entries'}`}
     >
-      <div className="space-y-2">
+      <div className="space-y-3">
         {blocks.map((block, index) => {
           const parsed = actions.parseAwardLine(block.entryLine.text || '');
           return (
-            <div key={block.entryLine.id} className="flex flex-wrap items-end gap-2 rounded-lg border border-border-color bg-bg-main p-2">
-              <Field label="Award" className="min-w-[10rem] flex-1">
+            <article key={block.entryLine.id} className={ENTRY}>
+              <div className="flex items-center justify-between gap-2">
                 <input
                   value={parsed.title}
                   onChange={(event) => actions.updateAwardField(index, 'title', event.target.value)}
-                  placeholder="Dean's List"
-                  className={INPUT}
+                  placeholder="Award or certification"
+                  aria-label="Award name"
+                  className="min-w-0 flex-1 bg-transparent text-[15px] font-semibold text-text-primary outline-none placeholder:text-text-secondary"
                 />
-              </Field>
-              <Field label="Organization" className="min-w-[9rem] flex-1">
-                <input
-                  value={parsed.org}
-                  onChange={(event) => actions.updateAwardField(index, 'org', event.target.value)}
-                  placeholder="SJSU"
-                  className={INPUT}
-                />
-              </Field>
-              <Field label="Year" className="w-24">
-                <input
-                  value={parsed.year}
-                  onChange={(event) => actions.updateAwardField(index, 'year', event.target.value)}
-                  placeholder="2026"
-                  className={INPUT}
-                />
-              </Field>
-              <div className="pb-1">
                 <EntryControls
                   label="award"
                   upDisabled={index === 0}
@@ -814,11 +844,29 @@ export function AwardsEditor({ blocks, actions }) {
                   onRemove={() => actions.removeAward(index)}
                 />
               </div>
-            </div>
+              <div className="mt-4 grid gap-5 xl:grid-cols-2">
+                <Field label="Date">
+                  <input
+                    value={parsed.year}
+                    onChange={(event) => actions.updateAwardField(index, 'year', event.target.value)}
+                    placeholder="May 2023"
+                    className={INPUT}
+                  />
+                </Field>
+                <Field label="Issued by">
+                  <input
+                    value={parsed.org}
+                    onChange={(event) => actions.updateAwardField(index, 'org', event.target.value)}
+                    placeholder="Amazon Web Services"
+                    className={INPUT}
+                  />
+                </Field>
+              </div>
+            </article>
           );
         })}
-        <button type="button" onClick={actions.addAward} className={ADD_BUTTON}>
-          <Plus size={11} aria-hidden="true" /> Add award
+        <button type="button" onClick={actions.addAward} className={ADD_PILL}>
+          + Add award
         </button>
       </div>
     </SectionShell>
@@ -832,7 +880,7 @@ export function PublicationsEditor({ lines, actions }) {
     <SectionShell
       kicker="Publications"
       title="Publications"
-      description="One citation per entry. Add a DOI or URL link when there is one."
+      subtitle={`${lines.length} ${lines.length === 1 ? 'entry' : 'entries'}`}
     >
       <div className="space-y-2">
         {lines.map((line) => (
@@ -864,8 +912,8 @@ export function PublicationsEditor({ lines, actions }) {
             />
           </div>
         ))}
-        <button type="button" onClick={actions.addPublication} className={ADD_BUTTON}>
-          <Plus size={11} aria-hidden="true" /> Add publication
+        <button type="button" onClick={actions.addPublication} className={ADD_PILL}>
+          + Add publication
         </button>
       </div>
     </SectionShell>
@@ -879,7 +927,6 @@ export function InterestsEditor({ value, onChange }) {
     <SectionShell
       kicker="Interests"
       title="Interests"
-      description="A line or two of real interests. Optional."
     >
       <textarea
         value={value}
