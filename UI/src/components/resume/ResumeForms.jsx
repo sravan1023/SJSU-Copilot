@@ -330,7 +330,6 @@ export function ProfileEditor({ contact, linkedin, github, portfolio, summary, o
           />
         </Field>
       </div>
-      <p className="mt-8 text-[11px] text-text-secondary">**bold** · *italic* · __underline__</p>
     </SectionShell>
   );
 }
