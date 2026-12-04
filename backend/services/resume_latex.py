@@ -1,12 +1,13 @@
-"""Jake's Resume LaTeX export — byte-faithful to the student's own template.
+"""Jake's Resume LaTeX export, matching resumezip's Jake's template.
 
-The layout, macros, comments, spacing and blank lines below mirror the .tex
-source the student pastes into Overleaf; only the text content varies.
-User text is escaped before it reaches LaTeX (raw TeX is never accepted
-from the client), with one exception: ``**bold**`` becomes ``\\textbf{}``
-so bullets can carry the same emphasis as the original. The PDF path strips
-the two pdfTeX-only ATS lines before invoking tectonic, whose engine is
-XeTeX.
+Structure, section order, macros and typography follow resumezip's
+``lib/latex/templates/jake.ts`` (MIT), which ports Jake Gutierrez's resume
+(https://github.com/jakegut/resume, MIT). The app's visual styling is separate;
+this module only produces the document.
+
+User text is escaped before it reaches LaTeX; ``**bold**`` becomes
+``\\textbf{...}``. The compile is XeTeX via tectonic, which takes the New
+Computer Modern branch of the preamble.
 """
 
 from __future__ import annotations
@@ -86,94 +87,108 @@ def _clean_items(items) -> list[str]:
     return [str(item).strip() for item in items if str(item).strip()]
 
 
-def _wrap_bullet(text: str, width: int = 78) -> str:
-    """Wrap a bullet line like the original source: first visual line keeps
-    the ``  \\item `` indent, continuation lines start at column 0."""
-    words = text.split(" ")
-    lines: list[str] = []
-    current = ""
-    for word in words:
-        candidate = word if not current else f"{current} {word}"
-        if current and len(candidate) > width:
-            lines.append(current)
-            current = word
-        else:
-            current = candidate
-    if current:
-        lines.append(current)
-    return "\n".join(lines)
+def _underlined_link(url: str, label: str, email: bool = False) -> str:
+    return r"\href{" + _url(url, email=email) + r"}{\underline{" + label + "}}"
 
 
 def _header(data: dict) -> str:
-    name = _text(data.get("name")) or "Your Name"
-    location = _text(data.get("location"))
-    availability = _text(data.get("availability"))
-    phone = _text(data.get("phone"))
+    name = _rich(data.get("name"))
+    location = _rich(data.get("location"))
+    availability = _rich(data.get("availability"))
+    phone = _rich(data.get("phone"))
     email = str(data.get("email") or "").strip()
     linkedin = str(data.get("linkedin") or "").strip()
     github = str(data.get("github") or "").strip()
     portfolio = str(data.get("portfolio") or "").strip()
 
-    line1 = " | ".join(part for part in (location, availability) if part)
-
-    items = []
+    contacts = []
+    first_line = " $|$ ".join(part for part in (location, availability) if part)
+    if first_line:
+        contacts.append(first_line)
     if phone:
-        items.append((phone, True))
+        contacts.append(phone)
     if email:
-        items.append((r"\href{" + _url(email, email=True) + "}{" + _text(email) + " }", False))
+        contacts.append(_underlined_link(email, _text(email), email=True))
     if linkedin:
-        items.append((r"\href{" + _url(linkedin) + "}{ " + _display_url(linkedin) + " }", False))
-    if github:
-        items.append((r"\href{" + _url(github) + "}{ " + _display_url(github) + " }", False))
+        contacts.append(_underlined_link(linkedin, _display_url(linkedin)))
     if portfolio:
-        label = _text(data.get("portfolio_label")) or _display_url(portfolio)
-        items.append((r"\href{" + _url(portfolio) + "}{" + label + "}", False))
+        label = _rich(data.get("portfolio_label")) or _display_url(portfolio)
+        contacts.append(_underlined_link(portfolio, label))
+    if github:
+        contacts.append(_underlined_link(github, _display_url(github)))
 
-    lines = [
-        r"\begin{center}",
-        r"    \vspace{-10pt}",
-        r"    {\Huge \scshape " + name + r"} \\ \vspace{1pt}",
-    ]
-    if line1:
-        lines.append("    " + line1 + r" \\ \vspace{1pt}")
-    if items:
-        lines.append(r"    \small ")
-        rendered = []
-        for index, (text, spaced) in enumerate(items):
-            # The phone line keeps a space before its separator (" $|$");
-            # link lines attach theirs directly ("}$|$"), exactly as in the
-            # student's source. No separator after the final item.
-            if index < len(items) - 1:
-                text += " $|$" if spaced else "$|$"
-            rendered.append(text)
-        lines.append("    \\ " + "\n    ".join(rendered))
+    lines = [r"\begin{center}"]
+    if name:
+        ending = r" \\ \vspace{1pt}" if contacts else ""
+        lines.append(r"    \textbf{\Huge \scshape " + name + "}" + ending)
+    if contacts:
+        joined = f" $|$\n    ".join(contacts)
+        if name:
+            lines.append("    \\small " + joined)
+        else:
+            lines.append("    \\small " + joined)
     lines.append(r"\end{center}")
-    lines.append(r"\vspace{-10pt}")
     return "\n".join(lines)
+
+
+def _text_block(text: str) -> str:
+    if not text:
+        return ""
+    return "  \\resumeTextStart\n    " + text + "\n  \\resumeTextEnd"
+
+
+def _item_list(items) -> str:
+    clean = [_rich(item) for item in _clean_items(items)]
+    if not clean:
+        return ""
+    body = "\n".join(f"        \\resumeItem{{{item}}}" for item in clean)
+    return "      \\resumeItemListStart\n" + body + "\n      \\resumeItemListEnd"
+
+
+def _subheading(top_left: str, top_right: str, bottom_left: str, bottom_right: str, items) -> str:
+    block = (
+        "    \\resumeSubheading\n"
+        f"      {{{top_left}}}{{{top_right}}}\n"
+        f"      {{{bottom_left}}}{{{bottom_right}}}"
+    )
+    item_list = _item_list(items)
+    if item_list:
+        block += "\n" + item_list
+    return block
 
 
 def _summary(data: dict) -> str:
     summary = _rich(data.get("summary"))
     if not summary:
         return ""
-    return "\\section{Summary}\n\n{\\small\n" + summary + "\n}"
+    return "\\section{Summary}\n" + _text_block(summary)
 
 
-def _bullets(items) -> str:
-    clean = [_rich(item) for item in _clean_items(items)]
-    if not clean:
+def _education(entries) -> str:
+    blocks = []
+    for entry in entries or []:
+        if not isinstance(entry, dict):
+            continue
+        institution = _rich(entry.get("institution"))
+        degree = _rich(entry.get("degree"))
+        if not institution and not degree:
+            continue
+        blocks.append(
+            _subheading(
+                institution or degree,
+                _text(entry.get("dates")),
+                degree if institution else "",
+                _text(entry.get("location")),
+                entry.get("details"),
+            )
+        )
+    if not blocks:
         return ""
-    body = "\n\n".join(f"  \\item {_wrap_bullet(item)}" for item in clean)
-    return "\\begin{resumeBullets}\n" + body + "\n\\end{resumeBullets}"
-
-
-def _entry(company: str, dates: str, role: str, location: str) -> str:
     return (
-        "\\resumeEntry\n"
-        f"  {{{company}}}\n"
-        f"  {{{dates}}}\n"
-        f"  {{{role}}}\n"
-        f"  {{{location}}}"
+        "\\section{Education}\n"
+        "  \\resumeSubHeadingListStart\n"
+        + "\n\n".join(blocks)
+        + "\n  \\resumeSubHeadingListEnd"
     )
 
 
@@ -182,33 +197,47 @@ def _experience(entries) -> str:
     for entry in entries or []:
         if not isinstance(entry, dict):
             continue
-        company = _text(entry.get("company"))
-        role = _text(entry.get("role"))
-        if not company and not role:
+        role = _rich(entry.get("role"))
+        company = _rich(entry.get("company"))
+        if not role and not company:
             continue
-        block = _entry(company or role, _text(entry.get("dates")), role if company else "", _text(entry.get("location")))
-        bullets = _bullets(entry.get("bullets"))
-        if bullets:
-            block += "\n\n" + bullets
-        blocks.append(block)
+        # Jake's: role bold on the left line, company italic on the next.
+        blocks.append(
+            _subheading(
+                role or company,
+                _text(entry.get("dates")),
+                company if role else "",
+                _text(entry.get("location")),
+                entry.get("bullets"),
+            )
+        )
     if not blocks:
         return ""
-    return "\\section{Experience}\n\n" + "\n\n".join(blocks)
+    return (
+        "\\section{Experience}\n"
+        "  \\resumeSubHeadingListStart\n"
+        + "\n\n".join(blocks)
+        + "\n  \\resumeSubHeadingListEnd"
+    )
 
 
-def _project_links(links) -> str:
-    lines = []
-    for link in links or []:
+def _project_header(entry: dict) -> str:
+    parts = []
+    name = _rich(entry.get("name"))
+    if name:
+        parts.append(r"\textbf{" + name + "}")
+    context = _rich(entry.get("context"))
+    if context:
+        parts.append(r"\emph{" + context + "}")
+    for link in entry.get("links") or []:
         if not isinstance(link, dict):
             continue
         url = str(link.get("url") or "").strip()
         if not url:
             continue
         label = _rich(link.get("label")) or _display_url(url)
-        lines.append("$|$")
-        lines.append(r"\href{" + _url(url) + "}")
-        lines.append(r"  {\textcolor{linkblue}{" + label + "}}")
-    return "\n".join(lines)
+        parts.append(_underlined_link(url, label))
+    return " $|$ ".join(parts)
 
 
 def _projects(entries) -> str:
@@ -216,71 +245,25 @@ def _projects(entries) -> str:
     for entry in entries or []:
         if not isinstance(entry, dict):
             continue
-        name = _rich(entry.get("name"))
-        if not name:
+        header = _project_header(entry)
+        if not header:
             continue
-        context = _rich(entry.get("context"))
-        title = name if not context else name + " -- " + context
-        head_lines = ["\\textbf{" + title + "}"]
-        links = _project_links(entry.get("links"))
-        if links:
-            head_lines.append(links)
-        dates = _text(entry.get("dates"))
-        if dates:
-            head_lines.append(r"\hfill\textbf{" + dates + "}")
-        block = "\n".join(head_lines)
-        bullets = _bullets(entry.get("bullets"))
-        if bullets:
-            block += "\n\n" + bullets
-        blocks.append(block)
-    if not blocks:
-        return ""
-    return "\\section{Projects}\n\n" + "\n\n".join(blocks)
-
-
-def _education(entries) -> str:
-    blocks = []
-    for entry in entries or []:
-        if not isinstance(entry, dict):
-            continue
-        institution = _text(entry.get("institution"))
-        degree = _rich(entry.get("degree"))
-        if not institution and not degree:
-            continue
-        block = _entry(
-            institution or degree,
-            _text(entry.get("dates")),
-            degree if institution else "",
-            _text(entry.get("location")),
+        block = (
+            "    \\resumeProjectHeading\n"
+            f"      {{{header}}}{{{_text(entry.get('dates'))}}}"
         )
-        details = _bullets(entry.get("details"))
-        if details:
-            block += "\n\n" + details
+        item_list = _item_list(entry.get("bullets"))
+        if item_list:
+            block += "\n" + item_list
         blocks.append(block)
     if not blocks:
         return ""
-    return "\\section{Education}\n\n" + "\n\n".join(blocks)
-
-
-def _awards(entries) -> str:
-    blocks = []
-    for entry in entries or []:
-        if not isinstance(entry, dict):
-            continue
-        title = _rich(entry.get("title"))
-        if not title:
-            continue
-        org = _text(entry.get("org"))
-        year = _text(entry.get("year"))
-        head = "\\textbf{" + title + "}"
-        if org:
-            head += " $|$ \\emph{" + org + "}"
-        if year:
-            head += "\n" + r"\hfill\textbf{" + year + "}"
-        blocks.append(head)
-    if not blocks:
-        return ""
-    return "\\section{Awards}\n\n" + "\n\n".join(blocks)
+    return (
+        "\\section{Projects}\n"
+        "  \\resumeSubHeadingListStart\n"
+        + "\n\n".join(blocks)
+        + "\n  \\resumeSubHeadingListEnd"
+    )
 
 
 def _skills(entries) -> str:
@@ -291,18 +274,40 @@ def _skills(entries) -> str:
         items = _rich(entry.get("items"))
         if not items:
             continue
-        category = _text(entry.get("category"))
-        if category:
-            rows.append("\\textbf{" + category + ":}\n" + items)
-        else:
-            rows.append(items)
+        category = _rich(entry.get("category"))
+        prefix = r"\textbf{" + category + ":}" if category else ""
+        rows.append(f"    {prefix} {{{items}}}".replace("  ", " "))
     if not rows:
         return ""
     return (
-        "\\section{Technical Skills}\n\n"
-        "{\\small\n"
-        + "\\\\\n\n".join(rows)
-        + "\n}"
+        "\\section{Skills}\n"
+        "  \\resumeTextStart\\small\n"
+        + " \\\\\n".join(rows)
+        + "\n  \\resumeTextEnd"
+    )
+
+
+def _awards(entries) -> str:
+    blocks = []
+    for entry in entries or []:
+        if not isinstance(entry, dict):
+            continue
+        title = _rich(entry.get("title"))
+        if not title:
+            continue
+        org = _rich(entry.get("org"))
+        label = r"\textbf{" + title + "}" + (f", {org}" if org else "")
+        blocks.append(
+            "    \\resumeProjectHeading\n"
+            f"      {{{label}}}{{{_text(entry.get('year'))}}}"
+        )
+    if not blocks:
+        return ""
+    return (
+        "\\section{Awards \\& Certifications}\n"
+        "  \\resumeSubHeadingListStart\n"
+        + "\n\n".join(blocks)
+        + "\n  \\resumeSubHeadingListEnd"
     )
 
 
@@ -315,122 +320,172 @@ def _extra_sections(sections) -> str:
         items = [_rich(item) for item in _clean_items(section.get("items"))]
         if not heading or not items:
             continue
+        item_list = "\n".join(f"        \\resumeItem{{{item}}}" for item in items)
         blocks.append(
-            f"\\section{{{heading}}}\n\n"
-            + "\\begin{resumeBullets}\n"
-            + "\n\n".join(f"  \\item {_wrap_bullet(item)}" for item in items)
-            + "\n\\end{resumeBullets}"
+            f"\\section{{{heading}}}\n"
+            "  \\resumeSubHeadingListStart\n"
+            "    \\item\n"
+            "      \\resumeItemListStart\n"
+            + item_list
+            + "\n      \\resumeItemListEnd\n"
+            "  \\resumeSubHeadingListEnd"
         )
     return "\n\n".join(blocks)
 
 
-PREAMBLE = r"""\documentclass[letterpaper,11pt]{article}
+def _preamble(data: dict) -> str:
+    title = _text(data.get("name")) or "Resume"
+    return r"""%-------------------------
+% Resume in LaTeX, from resumezip
+% Based on Jake's Resume: https://github.com/jakegut/resume
+% Author: Jake Gutierrez
+% License: MIT
+%-------------------------
 
-\usepackage[
-  margin=0.62in,
-  top=0.53in,
-  bottom=0.50in
-]{geometry}
+\documentclass[letterpaper,11pt]{article}
 
-\IfFileExists{sourcesanspro.sty}
-  {\usepackage[sfdefault]{sourcesanspro}}
-  {\usepackage[scaled=0.95]{helvet}
-   \renewcommand{\familydefault}{\sfdefault}}
-
-\usepackage[T1]{fontenc}
-\usepackage[english]{babel}
-\usepackage{enumitem}
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T1]{fontenc}
+\fi
+\ifPDFTeX
+  \usepackage{lmodern}
+  % Latin Modern has no bold small capitals, which the name is set in, so it
+  % borrows the EC fonts' (cm-super), which match it.
+  \input{t1lmr.fd}
+  \DeclareFontShape{T1}{lmr}{bx}{sc}{<->ssub*cmr/bx/sc}{}
+\else
+  % XeLaTeX or LuaLaTeX: New Computer Modern, as resumezip's Jake's is set in.
+  \usepackage{newcomputermodern}
+\fi
+\usepackage[margin=0.5in, left=0.4in, right=0.4in]{geometry}
+\usepackage{latexsym}
 \usepackage{titlesec}
+\usepackage{marvosym}
+\usepackage[usenames,dvipsnames]{color}
+\usepackage{verbatim}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage[english]{babel}
+\usepackage{tabularx}
 \usepackage[hidelinks]{hyperref}
-\usepackage{xcolor}
-
-\input{glyphtounicode}
-\pdfgentounicode=1
-
-\definecolor{linkblue}{HTML}{2F80ED}
-
-\pagestyle{empty}
-\raggedright
-\setlength{\parindent}{0pt}
+\hypersetup{pdftitle={""" + title + r"""}}
 \urlstyle{same}
+\ifPDFTeX
+  \input{glyphtounicode}
+  \pdfgentounicode=1
+  \pdfinterwordspaceon
+\fi
+\ifXeTeX
+  \XeTeXgenerateactualtext=1
+\fi
 
-\titleformat{\section}
-  {\large\bfseries}
-  {}
-  {0pt}
-  {}
-  [\titlerule]
+\pagestyle{fancy}
+\fancyhf{} % clear all header and footer fields
+\fancyfoot{}
+\renewcommand{\headrulewidth}{0pt}
+\renewcommand{\footrulewidth}{0pt}
 
-\titlespacing*{\section}{0pt}{7pt}{5pt}
+% Text sizes and line spacing, as Fine-tune sets them
+\renewcommand{\normalsize}{\fontsize{11bp}{13.6bp}\selectfont}
+\renewcommand{\small}{\fontsize{10bp}{12bp}\selectfont}
+\renewcommand{\large}{\fontsize{12bp}{14bp}\selectfont}
+\renewcommand{\Huge}{\fontsize{24.88bp}{30bp}\selectfont}
+\normalsize
 
-\newcommand{\resumeEntry}[4]{%
-  \textbf{#1}\hfill\textbf{#2}\\[-1pt]
-  {\small #3}\hfill{\small #4}\par
+\raggedbottom
+\raggedright
+\setlength{\tabcolsep}{0in}
+
+% Sections formatting
+\titleformat{\section}{
+  \vspace{-4bp}\scshape\raggedright\large
+}{}{0em}{}[\color{black}\titlerule \vspace{-5bp}]
+% titlesec's own spaces around a section title (3.5ex and 2.3ex), in points
+\titlespacing*{\section}{0pt}{16.5bp plus 4.7bp minus 0.9bp}{10.8bp plus 0.9bp}
+
+%-------------------------
+% Custom commands
+\newcommand{\resumeItem}[1]{
+  \item\small{
+    {#1 \vspace{-2bp}}
+  }
 }
 
-\newenvironment{resumeBullets}{%
-  \begin{itemize}[
-    leftmargin=0.19in,
-    topsep=0pt,
-    itemsep=1pt,
-    parsep=0pt,
-    partopsep=0pt
-  ]
-  \small
-}{%
-  \end{itemize}
-  \vspace{1pt}
+% A line with one part on the left and one on the right. Jake's uses
+% tabular*, where a long left part runs into the right one; here it wraps.
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+
+\newcommand{\resumeSubheading}[4]{
+  \vspace{-2bp}\item
+    \begin{tabularx}{0.97\textwidth}[t]{L@{\hspace{0.8em}}r}
+      \textbf{#1} & #2 \\
+      \textit{\small#3} & \textit{\small #4} \\
+    \end{tabularx}\vspace{-7bp}
 }
 
-\begin{document}"""
+\newcommand{\resumeSubSubheading}[2]{
+    \item
+    \begin{tabularx}{0.97\textwidth}{L@{\hspace{0.8em}}r}
+      \textit{\small#1} & \textit{\small #2} \\
+    \end{tabularx}\vspace{-7bp}
+}
 
-FOOTER = "\n\\end{document}\n"
+\newcommand{\resumeProjectHeading}[2]{
+    \item
+    \begin{tabularx}{0.97\textwidth}{L@{\hspace{0.8em}}r}
+      \small#1 & #2 \\
+    \end{tabularx}\vspace{-7bp}
+}
+
+\newcommand{\resumeSubItem}[1]{\resumeItem{#1}\vspace{-4bp}}
+
+\renewcommand\labelitemii{$\vcenter{\hbox{\tiny$\bullet$}}$}
+
+\newcommand{\resumeSubHeadingListStart}{\begin{itemize}[leftmargin=0.15in, label={}]}
+\newcommand{\resumeSubHeadingListEnd}{\end{itemize}}
+\newcommand{\resumeItemListStart}{\begin{itemize}}
+\newcommand{\resumeItemListEnd}{\end{itemize}\vspace{-5bp}}
+
+% Paragraphs, as the summary's, in from the margin as entries are.
+\newcommand{\resumeTextStart}{\begin{itemize}[leftmargin=0.15in, label={}, parsep=0.6em]\item\relax}
+\newcommand{\resumeTextEnd}{\end{itemize}}
+
+%-------------------------------------------
+%%%%%%  RESUME STARTS HERE  %%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{document}
+"""
 
 
 def build_jake_tex(data: dict) -> str:
-    """Build the student's Jake's Resume document from escaped, structured data.
-
-    Section comments, blank lines and command spacing mirror the student's
-    own .tex source; only the text content varies.
-    """
-    doc = PREAMBLE
-    doc += "\n\n%-------------------- HEADER --------------------\n\n"
-    doc += _header(data)
+    """Build resumezip's Jake's Resume document from escaped data."""
+    body = [_header(data)]
     if data.get("summary"):
-        doc += "\n\n" + _summary(data)
-    if data.get("experience"):
-        doc += "\n\n%-------------------- EXPERIENCE --------------------\n\n"
-        doc += _experience(data.get("experience"))
-    if data.get("projects"):
-        doc += "\n\n%-------------------- PROJECTS --------------------\n\n"
-        doc += _projects(data.get("projects"))
+        body.append(_summary(data))
     if data.get("education"):
-        doc += "\n\n%-------------------- EDUCATION --------------------\n\n"
-        doc += _education(data.get("education"))
-    if data.get("awards"):
-        doc += "\n\n%-------------------- AWARDS --------------------\n\n"
-        doc += _awards(data.get("awards"))
+        body.append(_education(data.get("education")))
+    if data.get("experience"):
+        body.append(_experience(data.get("experience")))
+    if data.get("projects"):
+        body.append(_projects(data.get("projects")))
     if data.get("skills"):
-        doc += "\n\n%-------------------- TECHNICAL SKILLS --------------------\n\n"
-        doc += _skills(data.get("skills"))
+        body.append(_skills(data.get("skills")))
+    if data.get("awards"):
+        body.append(_awards(data.get("awards")))
     if data.get("extra_sections"):
-        doc += "\n\n" + _extra_sections(data.get("extra_sections"))
-    doc += FOOTER
-    return doc
+        body.append(_extra_sections(data.get("extra_sections")))
+    return _preamble(data) + "\n" + "\n\n".join(part for part in body if part) + "\n\n\\end{document}\n"
 
 
 def compile_pdf(tex: str, timeout: int = 120) -> bytes:
-    """Compile with tectonic. The returned .tex keeps pdfLaTeX's ATS lines; the
-    temporary compile copy strips them because tectonic is XeTeX."""
+    """Compile the .tex with tectonic (XeTeX)."""
     if not shutil.which("tectonic"):
         raise LatexUnavailable("tectonic is not installed on this server")
 
-    compile_tex = re.sub(r"\\input\{glyphtounicode\}[^\n]*\n?", "", tex)
-    compile_tex = re.sub(r"\\pdfgentounicode\s*=\s*\d+[^\n]*\n?", "", compile_tex)
-
     with tempfile.TemporaryDirectory(prefix="sjsu-resume-") as tmp:
         tex_path = Path(tmp) / "resume.tex"
-        tex_path.write_text(compile_tex, encoding="utf-8")
+        tex_path.write_text(tex, encoding="utf-8")
         try:
             result = subprocess.run(
                 ["tectonic", "--outdir", tmp, str(tex_path)],
