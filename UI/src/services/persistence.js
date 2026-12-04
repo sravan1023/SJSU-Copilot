@@ -53,6 +53,8 @@ const ACCOUNT_CAPABILITIES = {
   internAlerts: true,
   resume: true,
   registrationInfo: true,
+  facultyHours: true,
+  nearbyDining: true,
   campusMap: true,
   // Self-reported progress is stored on the account; a guest has none.
   degreeProgress: true,
@@ -67,6 +69,8 @@ const GUEST_CAPABILITIES = {
   internAlerts: false,
   resume: false,
   registrationInfo: true,
+  facultyHours: true,
+  nearbyDining: true,
   campusMap: true,
   degreeProgress: false,
   notes: true,

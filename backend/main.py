@@ -12,7 +12,7 @@ from logging_config import setup_logging
 setup_logging()
 
 from runtime import lifespan
-from routers import chat, jobs, telemetry, guest, admin_kb, registration, admin_campus, resume
+from routers import chat, jobs, telemetry, guest, admin_kb, registration, admin_campus, resume, faculty_hours, nearby_dining
 
 app = FastAPI(title="SJSU Copilot API", lifespan=lifespan)
 
@@ -42,6 +42,8 @@ app.include_router(admin_kb.router, prefix="/api")
 app.include_router(registration.router, prefix="/api")
 app.include_router(admin_campus.router, prefix="/api")
 app.include_router(resume.router, prefix="/api")
+app.include_router(faculty_hours.router, prefix="/api")
+app.include_router(nearby_dining.router, prefix="/api")
 
 
 @app.get("/")

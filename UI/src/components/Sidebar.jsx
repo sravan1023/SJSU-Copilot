@@ -4,9 +4,11 @@ import {
   Search,
   GraduationCap,
   Calendar,
+  CalendarClock,
   Briefcase,
   FileUser,
   MapPin,
+  UtensilsCrossed,
   NotebookPen,
   Sun,
   Moon,
@@ -26,8 +28,10 @@ export default function Sidebar({
   onProfileClick,
   onInternAlertsClick,
   onRegistrationClick,
+  onFacultyHoursClick,
   onDegreeProgressClick,
   onCampusMapClick,
+  onNearbyDiningClick,
   onNotesClick,
   onResumeClick,
   onLogout,
@@ -140,7 +144,7 @@ export default function Sidebar({
         </label>
       </div>
 
-      {(capabilities.degreeProgress || capabilities.registrationInfo || capabilities.internAlerts || capabilities.campusMap || capabilities.notes) && (
+      {(capabilities.degreeProgress || capabilities.registrationInfo || capabilities.facultyHours || capabilities.nearbyDining || capabilities.internAlerts || capabilities.campusMap || capabilities.notes) && (
         <nav aria-label="Services" className="px-2 mb-7">
           <h3 className="kicker px-3 mb-2 text-sidebar-text-muted">Services</h3>
           <div className="space-y-0.5">
@@ -160,6 +164,14 @@ export default function Sidebar({
                 onClick={onRegistrationClick}
               />
             )}
+            {capabilities.facultyHours && (
+              <SidebarToolItem
+                icon={<CalendarClock size={15} />}
+                label="Faculty Hours"
+                active={currentPage === 'faculty-hours'}
+                onClick={onFacultyHoursClick}
+              />
+            )}
             {capabilities.degreeProgress && (
               <SidebarToolItem
                 icon={<GraduationCap size={15} />}
@@ -174,6 +186,14 @@ export default function Sidebar({
                 label="Campus Map"
                 active={currentPage === 'map'}
                 onClick={onCampusMapClick}
+              />
+            )}
+            {capabilities.nearbyDining && (
+              <SidebarToolItem
+                icon={<UtensilsCrossed size={15} />}
+                label="Nearby Dining"
+                active={currentPage === 'dining'}
+                onClick={onNearbyDiningClick}
               />
             )}
             {capabilities.internAlerts && (
