@@ -8,6 +8,7 @@ import {
   FileText,
   Loader2,
   Plus,
+  RefreshCw,
   Save,
   Sparkles,
   Trash2,
@@ -1030,40 +1031,61 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
       className="flex h-full min-h-0 min-w-0 w-full flex-col bg-bg-main text-text-primary transition-colors duration-300"
     >
       <header className="border-b border-border-color">
-        <div className={`${wrap} pt-5 pb-5`}>
+        <div className={`${wrap} flex flex-wrap items-center gap-x-4 gap-y-3 py-3.5`}>
           <button
             type="button"
             onClick={onBack}
-            className="mb-4 inline-flex items-center gap-1.5 rounded-sm text-sm text-text-secondary transition-colors hover:text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            aria-label="Back to chat"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
-            <ArrowLeft size={15} aria-hidden="true" />
-            Back to chat
+            <ArrowLeft size={16} aria-hidden="true" />
           </button>
-
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div className="min-w-0">
-              <p className="kicker">Career</p>
+          <span aria-hidden="true" className="hidden h-8 w-px shrink-0 bg-border-color sm:block" />
+          <div className="mr-auto min-w-0">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
               <h2
                 id="resume-heading"
-                className="mt-1 font-display text-[34px] font-semibold leading-none tracking-tight"
+                className="truncate font-display text-[17px] font-semibold leading-tight tracking-tight"
               >
-                Resume
+                {content.contact?.name?.trim() || 'Untitled resume'}
               </h2>
-              <p className="mt-2 max-w-2xl text-[14px] leading-relaxed text-text-secondary">
-                Your resume, compiled from Jake&apos;s Resume LaTeX — the same PDF
-                employers see. Edit the fields any time; saving recompiles this page.
-              </p>
-              {statusLabel && (
-                <p
-                  className={`mt-2 text-[12px] ${dirty ? 'text-sjsu-gold' : 'text-text-secondary'}`}
-                  aria-live="polite"
-                >
-                  {statusLabel}
-                </p>
-              )}
+              <span
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+                  saving || pdfLoading
+                    ? 'border-border-color text-text-secondary'
+                    : dirty
+                      ? 'border-sjsu-gold/50 text-sjsu-gold'
+                      : resumeRow
+                        ? 'border-success/40 text-success'
+                        : 'border-border-color text-text-secondary'
+                }`}
+                aria-live="polite"
+              >
+                <span
+                  aria-hidden="true"
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    saving || pdfLoading
+                      ? 'animate-pulse bg-text-secondary'
+                      : dirty
+                        ? 'bg-sjsu-gold'
+                        : resumeRow
+                          ? 'bg-success'
+                          : 'bg-text-secondary'
+                  }`}
+                />
+                {saving
+                  ? 'Saving…'
+                  : pdfLoading
+                    ? 'Compiling…'
+                    : statusLabel || (resumeRow ? 'Saved' : 'New')}
+              </span>
             </div>
+            <p className="mt-0.5 truncate text-[12px] text-text-secondary">
+              Jake&apos;s Resume · LaTeX · ATS-safe
+            </p>
+          </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
               <div
                 role="group"
                 aria-label="Resume view"
@@ -1108,7 +1130,6 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
                 {saving ? 'Saving…' : 'Save resume'}
               </button>
             </div>
-          </div>
         </div>
       </header>
 
@@ -1126,25 +1147,51 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
           {loading ? (
             <div className="animate-pulse space-y-4" aria-label="Loading resume">
               <div className="h-24 rounded-2xl bg-bg-hover" />
-              <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_19rem]">
+              <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
                 <div className="h-[70vh] rounded-2xl bg-bg-hover" />
                 <div className="h-96 rounded-2xl bg-bg-hover" />
               </div>
             </div>
           ) : (
-            <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_19rem]">
+            <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
               <div className="min-w-0">
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-text-secondary">
-                    Jake&apos;s Resume · ATS-safe
-                  </p>
-                  <p className="text-[11px] text-text-secondary">
-                    {view === 'preview'
-                      ? dirty
-                        ? 'Unsaved edits — save to refresh this page'
-                        : 'Compiled PDF · identical to the download'
-                      : 'Click any field to edit · Save to recompile'}
-                  </p>
+                  {view === 'preview' ? (
+                    <>
+                      <p className="text-[12px] font-medium text-text-secondary">
+                        Compiled PDF
+                        <span className="font-normal">
+                          {dirty
+                            ? ' · showing the last saved version'
+                            : ' · identical to the download'}
+                        </span>
+                      </p>
+                      {!isResumeEmpty(content) && (
+                        <button
+                          type="button"
+                          onClick={() => compilePreview()}
+                          disabled={pdfLoading}
+                          className="inline-flex h-7 items-center gap-1.5 rounded-md border border-border-color bg-bg-surface px-2.5 text-[11px] font-medium text-text-primary transition-colors hover:border-text-secondary disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                        >
+                          <RefreshCw
+                            size={12}
+                            aria-hidden="true"
+                            className={pdfLoading ? 'animate-spin' : undefined}
+                          />
+                          {pdfLoading ? 'Compiling…' : 'Refresh'}
+                        </button>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <p className="text-[12px] font-medium text-text-secondary">
+                        Edit mode
+                      </p>
+                      <p className="text-[11px] text-text-secondary">
+                        Click any field to edit · Save to recompile
+                      </p>
+                    </>
+                  )}
                 </div>
 
                 {!resumeRow && isResumeEmpty(content) && (
@@ -2025,13 +2072,14 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
 
               <aside className="space-y-4 xl:sticky xl:top-6 xl:self-start">
                 <section className="rounded-2xl border border-border-color bg-bg-surface p-5">
-                  <p className="kicker">{resumeRow ? 'Replace' : 'Start here'}</p>
+                  <p className="kicker">Source</p>
                   <h3 className="mt-1 font-display text-[19px] font-semibold tracking-tight">
-                    {resumeRow ? 'Bring in a new version' : 'Start with your current resume'}
+                    Resume source
                   </h3>
                   <p className="mt-1 text-[12px] leading-relaxed text-text-secondary">
-                    Upload a PDF or paste text. The browser extracts it locally; only the edited
-                    sections are saved.
+                    {resumeRow
+                      ? 'Replace the saved resume with a new version. The browser extracts it locally; only the edited sections are saved.'
+                      : 'Start with your current resume. The browser extracts it locally; only the edited sections are saved.'}
                   </p>
                   <div className="mt-3 grid gap-2">
                     <button
@@ -2110,20 +2158,8 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
                     </button>
                   </div>
                   <p className="mt-3 text-[10px] leading-relaxed text-text-secondary">
-                    Based on Jake&apos;s Resume (MIT). The page above matches the exported PDF;
-                    the .tex file opens in Overleaf.
-                  </p>
-                </section>
-
-                <section className="rounded-2xl border border-border-color bg-bg-surface p-5">
-                  <p className="kicker">Format</p>
-                  <h3 className="mt-1 font-display text-[19px] font-semibold tracking-tight">
-                    Jake&apos;s Resume
-                  </h3>
-                  <p className="mt-1 text-[12px] leading-relaxed text-text-secondary">
-                    A single-column, ATS-friendly LaTeX resume. Preview shows the
-                    compiled PDF itself; switch to Edit to change any field, then
-                    save to recompile.
+                    Single-column, ATS-friendly LaTeX (MIT). The preview is the
+                    compiled PDF itself; the .tex file opens in Overleaf.
                   </p>
                 </section>
 
