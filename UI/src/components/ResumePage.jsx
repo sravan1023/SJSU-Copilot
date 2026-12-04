@@ -4,14 +4,9 @@ import {
   ChevronDown,
   ChevronUp,
   Download,
-  Eye,
   FileCode,
   FileText,
-  Github,
-  Linkedin,
   Loader2,
-  Mail,
-  Pencil,
   Plus,
   Save,
   Sparkles,
@@ -27,35 +22,34 @@ import {
   createLine,
   createSection,
   emptyResume,
+  formatAwardEntry,
+  formatEducationEntry,
+  formatExperienceEntry,
+  formatProjectEntry,
   isResumeEmpty,
   normalizeResumeContent,
+  parseAwardLine,
+  parseEducationLine,
+  parseExperienceLine,
+  parseProjectLine,
   parseResumeText,
-  resumeToLatexPayload,
   resumeToHtml,
+  resumeToLatexPayload,
   resumeToText,
 } from '../resume/resumeContent';
 import { supabase } from '../supabaseClient';
 
 const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8000';
 
-// The paper is a Jake's Resume document. This theme only styles the editable
-// surface; the exported PDF is compiled from the real LaTeX template.
-const EDIT_THEME = {
-  fontFamily: "'Times New Roman', Georgia, serif",
-  nameSize: '30px',
-  headingSize: '11px',
-  bodySize: '12px',
-  lineHeight: 1.45,
-  ink: '#111111',
-  accent: '#171717',
-  rule: '#8b8b8b',
-  pad: '2.6rem',
-};
-
 const INPUT =
   'h-9 w-full rounded-md border border-border-color bg-bg-main px-3 text-[13px] text-text-primary placeholder:text-text-secondary transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary';
 const TEXTAREA =
   'w-full resize-y rounded-md border border-border-color bg-bg-main px-3 py-2 text-[13px] leading-relaxed text-text-primary placeholder:text-text-secondary transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary';
+
+// Inline paper inputs: transparent until hovered or focused, so the page reads
+// as Jake's Resume while every field stays editable.
+const PAPER_INPUT =
+  'min-w-0 bg-transparent outline-none placeholder:text-[#b5b5b5] hover:bg-[#f7faff] focus:bg-[#eef4fb] rounded-sm px-1 -mx-1 transition-colors';
 
 function Field({ label, children, className = '' }) {
   return (
@@ -116,202 +110,89 @@ function LineInput({
   );
 }
 
-function linePlaceholder(section, line) {
-  const heading = section.heading.toLowerCase();
-  if (line.kind === 'entry') {
-    if (heading.includes('education')) return 'School, degree — dates';
-    if (heading.includes('project')) return 'Project name — dates';
-    return 'Role, company — dates';
-  }
-  if (line.kind === 'plain') {
-    if (heading.includes('summary')) return 'Write a short summary…';
-    if (heading.includes('skill')) return 'Python, React, SQL…';
-    return 'Write here…';
-  }
-  return 'Achievement or responsibility';
-}
-
-function JakeSection({ title, children }) {
+function JakeSection({ title, onAdd, addLabel, children }) {
   return (
-    <section className="mt-4">
-      <h2
-        className="border-b border-[#8b8b8b] pb-0.5 text-[11px] font-bold"
-        style={{ fontVariantCaps: 'small-caps' }}
-      >
-        {title}
-      </h2>
+    <section className="group/jsection mt-4">
+      <div className="flex items-center gap-2 border-b border-[#8b8b8b] pb-0.5">
+        <h2
+          className="min-w-0 flex-1 text-[11px] font-bold text-[#111]"
+          style={{ fontVariantCaps: 'small-caps' }}
+        >
+          {title}
+        </h2>
+        {onAdd && (
+          <button
+            type="button"
+            onClick={onAdd}
+            className="inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-0.5 text-[10px] font-medium text-[#777] hover:bg-[#eef4fb] hover:text-[#111]"
+          >
+            <Plus size={10} aria-hidden="true" />
+            {addLabel || 'Add'}
+          </button>
+        )}
+      </div>
       {children}
     </section>
   );
 }
 
-function Bullets({ items }) {
-  if (!items?.length) return null;
+function EntryControls({ onUp, onDown, upDisabled, downDisabled, onRemove, label }) {
   return (
-    <ul className="ml-4 mt-0.5 list-disc space-y-0.5 text-[11.5px] leading-snug">
-      {items.filter(Boolean).map((item, index) => (
-        <li key={`${item}-${index}`}>{item}</li>
-      ))}
-    </ul>
+    <span className="inline-flex shrink-0 items-center gap-0.5">
+      <button
+        type="button"
+        onClick={onUp}
+        disabled={upDisabled}
+        aria-label={`Move ${label} up`}
+        className="rounded p-0.5 text-[#999] hover:bg-[#eef4fb] hover:text-[#111] disabled:opacity-25"
+      >
+        <ChevronUp size={11} aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        onClick={onDown}
+        disabled={downDisabled}
+        aria-label={`Move ${label} down`}
+        className="rounded p-0.5 text-[#999] hover:bg-[#eef4fb] hover:text-[#111] disabled:opacity-25"
+      >
+        <ChevronDown size={11} aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        onClick={onRemove}
+        aria-label={`Remove ${label}`}
+        className="rounded p-0.5 text-[#999] hover:bg-[#fdecec] hover:text-[#a3261a]"
+      >
+        <Trash2 size={11} aria-hidden="true" />
+      </button>
+    </span>
   );
 }
 
-/** A close HTML rendering of the Jake's Resume PDF, using the same mapped payload. */
-function JakeResumePreview({ content }) {
-  const data = resumeToLatexPayload(content);
-  const linkedin = data.linkedin?.replace(/^https?:\/\//, '');
-  const github = data.github?.replace(/^https?:\/\//, '');
+// ── Block helpers ────────────────────────────────────────────────────────────
+// The stored document stays line-based (entry + bullets), so uploads, tailoring
+// and the LaTeX export keep working. These helpers split a section into Jake
+// blocks: one entry line plus its following detail lines.
 
-  return (
-    <article
-      className="resume-paper mx-auto w-full max-w-[8.5in] bg-white px-10 py-10 text-[#111] shadow-[0_1px_3px_rgba(16,24,40,0.08),0_18px_40px_-24px_rgba(16,24,40,0.28)]"
-      style={{ fontFamily: "'Times New Roman', Georgia, serif" }}
-      aria-label="Jake's Resume preview"
-    >
-      <header className="text-center">
-        <h1
-          className="text-[30px] font-bold leading-tight"
-          style={{ fontVariantCaps: 'small-caps' }}
-        >
-          {data.name || 'Your Name'}
-        </h1>
-        {data.contact_line && <p className="mt-0.5 text-[11px]">{data.contact_line}</p>}
-        {(data.email || linkedin || github) && (
-          <div className="mt-0.5 flex flex-wrap items-center justify-center gap-x-3 gap-y-0.5 text-[11px]">
-            {data.email && (
-              <a
-                href={`mailto:${data.email}`}
-                className="inline-flex items-center gap-1 hover:underline"
-              >
-                <Mail size={11} aria-hidden="true" />
-                {data.email}
-              </a>
-            )}
-            {linkedin && (
-              <a
-                href={data.linkedin}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 hover:underline"
-              >
-                <Linkedin size={11} aria-hidden="true" />
-                {linkedin}
-              </a>
-            )}
-            {github && (
-              <a
-                href={data.github}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 hover:underline"
-              >
-                <Github size={11} aria-hidden="true" />
-                {github}
-              </a>
-            )}
-          </div>
-        )}
-      </header>
-
-      {data.summary && (
-        <JakeSection title="Summary">
-          <p className="mt-1 text-[11.5px] leading-relaxed">{data.summary}</p>
-        </JakeSection>
-      )}
-
-      {data.education.length > 0 && (
-        <JakeSection title="Education">
-          {data.education.map((entry) => (
-            <div key={`${entry.institution}-${entry.dates}`} className="mt-2">
-              <div className="flex justify-between gap-4">
-                <p className="text-[12px] font-bold">{entry.institution}</p>
-                <p className="text-[11px] font-semibold">{entry.location}</p>
-              </div>
-              <div className="flex justify-between gap-4">
-                <p className="text-[11.5px] italic">{entry.degree}</p>
-                <p className="text-[11px] italic">{entry.dates}</p>
-              </div>
-              <Bullets items={entry.details} />
-            </div>
-          ))}
-        </JakeSection>
-      )}
-
-      {data.experience.length > 0 && (
-        <JakeSection title="Work Experience">
-          {data.experience.map((entry) => (
-            <div key={`${entry.company}-${entry.dates}`} className="mt-2">
-              <div className="flex justify-between gap-4">
-                <p className="text-[12px] font-bold">{entry.company}</p>
-                <p className="text-[11px] font-semibold">{entry.dates}</p>
-              </div>
-              <div className="flex justify-between gap-4">
-                <p className="text-[11.5px] italic">{entry.role}</p>
-                <p className="text-[11px] italic">{entry.location}</p>
-              </div>
-              <Bullets items={entry.bullets} />
-            </div>
-          ))}
-        </JakeSection>
-      )}
-
-      {data.projects.length > 0 && (
-        <JakeSection title="Personal Projects">
-          {data.projects.map((entry) => (
-            <div key={`${entry.name}-${entry.dates}`} className="mt-2">
-              <div className="flex justify-between gap-4">
-                <p className="text-[12px] font-bold">
-                  {entry.name}
-                  {entry.context && (
-                    <span className="font-normal italic"> | {entry.context}</span>
-                  )}
-                </p>
-                <p className="text-[11px] font-semibold">{entry.dates}</p>
-              </div>
-              <Bullets items={entry.bullets} />
-            </div>
-          ))}
-        </JakeSection>
-      )}
-
-      {data.awards.length > 0 && (
-        <JakeSection title="Awards & Honors">
-          {data.awards.map((entry) => (
-            <div
-              key={`${entry.title}-${entry.year}`}
-              className="mt-1 flex justify-between gap-4"
-            >
-              <p className="text-[12px] font-bold">
-                {entry.title}
-                {entry.org && <span className="font-normal italic"> | {entry.org}</span>}
-              </p>
-              <p className="text-[11px] font-semibold">{entry.year}</p>
-            </div>
-          ))}
-        </JakeSection>
-      )}
-
-      {data.skills.length > 0 && (
-        <JakeSection title="Technical Skills">
-          <div className="mt-0.5 space-y-0.5 text-[11.5px]">
-            {data.skills.map((skill) => (
-              <p key={`${skill.category}-${skill.items}`}>
-                {skill.category && <strong>{skill.category}: </strong>}
-                {skill.items}
-              </p>
-            ))}
-          </div>
-        </JakeSection>
-      )}
-
-      {data.extra_sections.map((section) => (
-        <JakeSection key={section.heading} title={section.heading}>
-          <Bullets items={section.items} />
-        </JakeSection>
-      ))}
-    </article>
-  );
+function splitBlocks(section) {
+  const blocks = [];
+  if (!section) return blocks;
+  for (const line of section.lines || []) {
+    if (line.kind === 'entry' || blocks.length === 0) {
+      blocks.push({ entryLine: line, details: [] });
+    } else {
+      blocks[blocks.length - 1].details.push(line);
+    }
+  }
+  return blocks;
 }
+
+function findSection(sections, pattern) {
+  return (sections || []).find((section) => pattern.test(section.heading));
+}
+
+const KNOWN_HEADINGS =
+  /^(summary|profile|objective|education|experience|work experience|professional experience|employment|projects?|project experience|skills|technical skills|technologies|awards?|honors?)$/i;
 
 export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
   const [resumeRow, setResumeRow] = useState(null);
@@ -322,7 +203,6 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
   const [dirty, setDirty] = useState(false);
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
-  const [editing, setEditing] = useState(true);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pasteText, setPasteText] = useState('');
   const [tailorKey, setTailorKey] = useState('');
@@ -346,10 +226,7 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
   const selectedRole =
     trackedRoles.find((job) => job.apply_url === tailorKey) || trackedRoles[0] || null;
 
-  const theme = EDIT_THEME;
-  const contactBits = [content.contact.email, content.contact.phone, content.contact.location].filter(
-    Boolean,
-  );
+  const contact = content.contact || {};
 
   useEffect(() => {
     let active = true;
@@ -371,7 +248,6 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
       } else if (data) {
         setResumeRow(data);
         setContent(normalizeResumeContent(data.content));
-        setEditing(false);
       } else {
         setContent(emptyResume());
       }
@@ -398,7 +274,7 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
     setError('');
   };
 
-  const setContact = (field, value) => {
+  const setContactField = (field, value) => {
     setContent((current) => ({
       ...current,
       contact: { ...current.contact, [field]: value },
@@ -406,53 +282,21 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
     markDirty();
   };
 
-  const setLinks = (value) => {
-    setContact(
-      'links',
-      value
-        .split(/[\n,·]+/)
-        .map((link) => link.trim())
-        .filter(Boolean),
-    );
-  };
-
-  const updateSection = (id, patch) => {
-    setContent((current) => ({
-      ...current,
-      sections: current.sections.map((section) =>
-        section.id === id ? { ...section, ...patch } : section,
-      ),
-    }));
-    markDirty();
-  };
-
-  const addSection = () => {
-    setContent((current) => ({
-      ...current,
-      sections: [
-        ...current.sections,
-        createSection('New section', [createLine('', 'bullet')]),
-      ],
-    }));
-    markDirty();
-  };
-
-  const removeSection = (id) => {
-    if (!window.confirm('Remove this section? You can add it back later.')) return;
-    setContent((current) => ({
-      ...current,
-      sections: current.sections.filter((section) => section.id !== id),
-    }));
-    markDirty();
-  };
-
-  const moveSection = (index, direction) => {
+  const setLinkFor = (pattern, value) => {
+    const clean = String(value || '').trim();
     setContent((current) => {
-      const next = [...current.sections];
-      const target = index + direction;
-      if (target < 0 || target >= next.length) return current;
-      [next[index], next[target]] = [next[target], next[index]];
-      return { ...current, sections: next };
+      const links = [...(current.contact?.links || [])];
+      const index = links.findIndex((link) => pattern.test(link));
+      const normalized =
+        clean && !/^(?:https?:\/\/|mailto:)/i.test(clean) ? `https://${clean}` : clean;
+      if (!normalized) {
+        if (index >= 0) links.splice(index, 1);
+      } else if (index >= 0) {
+        links[index] = normalized;
+      } else {
+        links.push(normalized);
+      }
+      return { ...current, contact: { ...current.contact, links } };
     });
     markDirty();
   };
@@ -474,56 +318,269 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
     markDirty();
   };
 
-  const addLine = (sectionId, kind = 'bullet') => {
+  const mutateSectionLines = (pattern, heading, mutate) => {
+    setContent((current) => {
+      let sections = current.sections || [];
+      let section = sections.find((item) => pattern.test(item.heading));
+      if (!section) {
+        section = createSection(heading, []);
+        sections = [...sections, section];
+      }
+      const nextLines = mutate(section.lines || [], section);
+      sections = sections.map((item) =>
+        item.id === section.id ? { ...item, lines: nextLines } : item,
+      );
+      return { ...current, sections };
+    });
+    markDirty();
+  };
+
+  // Update one Jake field by rebuilding that block's entry line.
+  const updateEntryField = (pattern, blockIndex, field, value, parse, format) => {
+    setContent((current) => {
+      const section = (current.sections || []).find((item) => pattern.test(item.heading));
+      if (!section) return current;
+      const blocks = splitBlocks(section);
+      const block = blocks[blockIndex];
+      if (!block) return current;
+      const parsed = parse(block.entryLine.text || '');
+      const text = format({ ...parsed, [field]: value });
+      return {
+        ...current,
+        sections: current.sections.map((item) =>
+          item.id === section.id
+            ? {
+                ...item,
+                lines: item.lines.map((line) =>
+                  line.id === block.entryLine.id ? { ...line, text, kind: 'entry' } : line,
+                ),
+              }
+            : item,
+        ),
+      };
+    });
+    markDirty();
+  };
+
+  const addEntryBlock = (pattern, heading) => {
+    mutateSectionLines(pattern, heading, (lines) => [...lines, createLine('', 'entry')]);
+  };
+
+  const removeEntryBlock = (pattern, blockIndex) => {
+    if (!window.confirm('Remove this entry? Its bullets go with it.')) return;
+    setContent((current) => {
+      const section = (current.sections || []).find((item) => pattern.test(item.heading));
+      if (!section) return current;
+      const blocks = splitBlocks(section);
+      const block = blocks[blockIndex];
+      if (!block) return current;
+      const removeIds = new Set([block.entryLine.id, ...block.details.map((line) => line.id)]);
+      return {
+        ...current,
+        sections: current.sections.map((item) =>
+          item.id === section.id
+            ? { ...item, lines: item.lines.filter((line) => !removeIds.has(line.id)) }
+            : item,
+        ),
+      };
+    });
+    markDirty();
+  };
+
+  const moveEntryBlock = (pattern, blockIndex, direction) => {
+    setContent((current) => {
+      const section = (current.sections || []).find((item) => pattern.test(item.heading));
+      if (!section) return current;
+      const blocks = splitBlocks(section);
+      const target = blockIndex + direction;
+      if (target < 0 || target >= blocks.length) return current;
+      const reordered = [...blocks];
+      [reordered[blockIndex], reordered[target]] = [reordered[target], reordered[blockIndex]];
+      return {
+        ...current,
+        sections: current.sections.map((item) =>
+          item.id === section.id
+            ? { ...item, lines: reordered.flatMap((block) => [block.entryLine, ...block.details]) }
+            : item,
+        ),
+      };
+    });
+    markDirty();
+  };
+
+  const addDetailLine = (pattern, heading, blockIndex) => {
+    setContent((current) => {
+      let sections = current.sections || [];
+      let section = sections.find((item) => pattern.test(item.heading));
+      if (!section) {
+        section = createSection(heading, [createLine('', 'entry')]);
+        sections = [...sections, section];
+      }
+      const blocks = splitBlocks(section);
+      const block = blocks[blockIndex] || blocks[blocks.length - 1];
+      const fresh = createLine('', 'bullet');
+      let lines;
+      if (!block) {
+        lines = [...(section.lines || []), fresh];
+      } else {
+        lines = [];
+        for (const line of section.lines) {
+          lines.push(line);
+          const isLastOfBlock =
+            line.id === block.entryLine.id ||
+            line.id === block.details[block.details.length - 1]?.id;
+          const isEndOfBlock =
+            block.details.length === 0
+              ? line.id === block.entryLine.id
+              : line.id === block.details[block.details.length - 1]?.id;
+          if (isLastOfBlock && isEndOfBlock) lines.push(fresh);
+        }
+      }
+      return {
+        ...current,
+        sections: sections.map((item) =>
+          item.id === section.id ? { ...item, lines } : item,
+        ),
+      };
+    });
+    markDirty();
+  };
+
+  const removeDetailLine = (pattern, lineId) => {
+    setContent((current) => {
+      const section = (current.sections || []).find((item) => pattern.test(item.heading));
+      if (!section) return current;
+      return {
+        ...current,
+        sections: current.sections.map((item) =>
+          item.id === section.id
+            ? { ...item, lines: item.lines.filter((line) => line.id !== lineId) }
+            : item,
+        ),
+      };
+    });
+    markDirty();
+  };
+
+  const updateSummary = (value) => {
+    setContent((current) => {
+      let sections = current.sections || [];
+      let section = sections.find((item) => /^(summary|profile|objective)$/i.test(item.heading));
+      if (!section) {
+        section = createSection('Summary', []);
+        sections = [...sections, section];
+      }
+      const firstId = section.lines[0]?.id;
+      const line = firstId
+        ? { ...section.lines[0], text: value, kind: 'plain' }
+        : createLine(value, 'plain');
+      const lines = firstId ? section.lines.map((l, i) => (i === 0 ? line : l)).slice(0, 1) : [line];
+      return {
+        ...current,
+        sections: sections.map((item) =>
+          item.id === section.id ? { ...item, lines } : item,
+        ),
+      };
+    });
+    markDirty();
+  };
+
+  const addSkillRow = () => {
+    mutateSectionLines(/^(skills|technical skills|technologies)$/i, 'Skills', (lines) => [
+      ...lines,
+      createLine('', 'plain'),
+    ]);
+  };
+
+  const updateSkillRow = (lineId, field, value) => {
+    setContent((current) => {
+      const section = (current.sections || []).find((item) =>
+        /^(skills|technical skills|technologies)$/i.test(item.heading),
+      );
+      if (!section) return current;
+      return {
+        ...current,
+        sections: current.sections.map((item) =>
+          item.id === section.id
+            ? {
+                ...item,
+                lines: item.lines.map((line) => {
+                  if (line.id !== lineId) return line;
+                  const colon = line.text.indexOf(':');
+                  const category = colon > 0 ? line.text.slice(0, colon).trim() : '';
+                  const items = colon > 0 ? line.text.slice(colon + 1).trim() : line.text;
+                  const nextCategory = field === 'category' ? value : category;
+                  const nextItems = field === 'items' ? value : items;
+                  const text =
+                    nextCategory && nextItems
+                      ? `${nextCategory}: ${nextItems}`
+                      : nextCategory || nextItems;
+                  return { ...line, text, kind: 'plain' };
+                }),
+              }
+            : item,
+        ),
+      };
+    });
+    markDirty();
+  };
+
+  const removeSkillRow = (lineId) => {
+    setContent((current) => {
+      const section = (current.sections || []).find((item) =>
+        /^(skills|technical skills|technologies)$/i.test(item.heading),
+      );
+      if (!section) return current;
+      return {
+        ...current,
+        sections: current.sections.map((item) =>
+          item.id === section.id
+            ? { ...item, lines: item.lines.filter((line) => line.id !== lineId) }
+            : item,
+        ),
+      };
+    });
+    markDirty();
+  };
+
+  const updateAwardField = (blockIndex, field, value) => {
+    updateEntryField(/^(awards?|honors?)$/i, blockIndex, field, value, parseAwardLine, formatAwardEntry);
+  };
+
+  const addAward = () => {
+    mutateSectionLines(/^(awards?|honors?)$/i, 'Awards', (lines) => [
+      ...lines,
+      createLine('', 'entry'),
+    ]);
+  };
+
+  const removeAward = (blockIndex) => {
+    removeEntryBlock(/^(awards?|honors?)$/i, blockIndex);
+  };
+
+  const updateExtraHeading = (sectionId, heading) => {
     setContent((current) => ({
       ...current,
       sections: current.sections.map((section) =>
-        section.id === sectionId
-          ? { ...section, lines: [...section.lines, createLine('', kind)] }
-          : section,
+        section.id === sectionId ? { ...section, heading } : section,
       ),
     }));
     markDirty();
   };
 
-  const addLineAfter = (sectionId, lineId) => {
+  const addExtraSection = () => {
     setContent((current) => ({
       ...current,
-      sections: current.sections.map((section) => {
-        if (section.id !== sectionId) return section;
-        const index = section.lines.findIndex((line) => line.id === lineId);
-        if (index < 0) return section;
-        const lines = [...section.lines];
-        lines.splice(index + 1, 0, createLine('', 'bullet'));
-        return { ...section, lines };
-      }),
+      sections: [...current.sections, createSection('New section', [createLine('', 'bullet')])],
     }));
     markDirty();
   };
 
-  const removeLine = (sectionId, lineId) => {
+  const removeExtraSection = (sectionId) => {
+    if (!window.confirm('Remove this section? You can add it back later.')) return;
     setContent((current) => ({
       ...current,
-      sections: current.sections.map((section) =>
-        section.id === sectionId
-          ? { ...section, lines: section.lines.filter((line) => line.id !== lineId) }
-          : section,
-      ),
-    }));
-    markDirty();
-  };
-
-  const moveLine = (sectionId, index, direction) => {
-    setContent((current) => ({
-      ...current,
-      sections: current.sections.map((section) => {
-        if (section.id !== sectionId) return section;
-        const next = [...section.lines];
-        const target = index + direction;
-        if (target < 0 || target >= next.length) return section;
-        [next[index], next[target]] = [next[target], next[index]];
-        return { ...section, lines: next };
-      }),
+      sections: current.sections.filter((section) => section.id !== sectionId),
     }));
     markDirty();
   };
@@ -580,7 +637,6 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
 
       setResumeRow(result.data);
       setDirty(false);
-      setEditing(false);
       setStatus('Saved just now');
     } catch (saveError) {
       setError(saveError?.message || 'Could not save your resume.');
@@ -605,7 +661,6 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
       const text = lines.map((line) => line.text).join('\n').trim();
       if (!text) throw new Error('No text found. The PDF may be a scan; paste the text instead.');
       setContent(parseResumeText(text));
-      setEditing(true);
       setDirty(true);
       setStatus('Parsed. Review the sections, then save.');
     } catch (uploadError) {
@@ -621,14 +676,12 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
     setContent(parseResumeText(text));
     setPasteText('');
     setPasteOpen(false);
-    setEditing(true);
     setDirty(true);
     setStatus('Parsed. Review the sections, then save.');
   };
 
   const startBlank = () => {
     setContent(emptyResume());
-    setEditing(true);
     setDirty(true);
     setStatus('Blank resume ready.');
   };
@@ -718,9 +771,31 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
   const statusLabel = saving
     ? 'Saving…'
     : status || (dirty ? 'Unsaved changes' : resumeRow ? 'Saved' : '');
-  const visibleSections = editing
-    ? content.sections
-    : content.sections.filter((section) => section.lines.some((line) => line.text));
+
+  const sections = content.sections || [];
+  const summarySection = findSection(sections, /^(summary|profile|objective)$/i);
+  const summaryText = (summarySection?.lines || []).map((line) => line.text).join(' ');
+  const educationSection = findSection(sections, /^education$/i);
+  const educationBlocks = splitBlocks(educationSection);
+  const experienceSection = findSection(sections, /^(experience|work experience|professional experience|employment)$/i);
+  const experienceBlocks = splitBlocks(experienceSection);
+  const projectsSection = findSection(sections, /^(projects?|project experience)$/i);
+  const projectsBlocks = splitBlocks(projectsSection);
+  const awardsSection = findSection(sections, /^(awards?|honors?)$/i);
+  const awardsBlocks = splitBlocks(awardsSection);
+  const skillsSection = findSection(sections, /^(skills|technical skills|technologies)$/i);
+  const extraSections = sections.filter(
+    (section) => section.heading && !KNOWN_HEADINGS.test(section.heading),
+  );
+
+  const linkedin = (contact.links || []).find((link) => /linkedin\.com/i.test(link)) || '';
+  const github = (contact.links || []).find((link) => /github\.com/i.test(link)) || '';
+
+  const detailPlaceholder = (heading) => {
+    const h = String(heading || '').toLowerCase();
+    if (h.includes('education')) return 'GPA, coursework, honors…';
+    return 'Achievement or responsibility…';
+  };
 
   return (
     <section
@@ -748,8 +823,8 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
                 Resume
               </h2>
               <p className="mt-2 max-w-2xl text-[14px] leading-relaxed text-text-secondary">
-                A real, ATS-safe resume in Jake&apos;s Resume format. Click any line to edit, then
-                export the matching PDF or LaTeX source.
+                A real, ATS-safe resume in Jake&apos;s Resume format. Click any field on the page
+                to edit it, then export the matching PDF or LaTeX source.
               </p>
               {statusLabel && (
                 <p
@@ -762,14 +837,6 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setEditing((value) => !value)}
-                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border-color bg-bg-surface px-3 text-[12px] font-medium text-text-primary transition-colors hover:border-text-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-              >
-                {editing ? <Eye size={14} aria-hidden="true" /> : <Pencil size={14} aria-hidden="true" />}
-                {editing ? 'Preview' : 'Edit'}
-              </button>
               <button
                 type="button"
                 onClick={() => exportResume('pdf')}
@@ -825,17 +892,10 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
               <div className="min-w-0">
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                   <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-text-secondary">
-                    Jake's Resume · ATS-safe
+                    Jake&apos;s Resume · ATS-safe
                   </p>
                   <p className="text-[11px] text-text-secondary">
-                    {editing ? (
-                      <>
-                        Click any line to edit
-                        <span className="hidden sm:inline"> · Enter adds a line</span>
-                      </>
-                    ) : (
-                      'Preview mode'
-                    )}
+                    Click any field to edit · what you see matches the PDF
                   </p>
                 </div>
 
@@ -868,298 +928,698 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
                   </div>
                 )}
 
-                {editing ? (
-                  <div className="overflow-x-auto pb-2">
+                <div className="overflow-x-auto pb-2">
                   <article
-                    className="resume-paper mx-auto w-full max-w-[8.5in] bg-white shadow-[0_1px_3px_rgba(16,24,40,0.08),0_18px_40px_-24px_rgba(16,24,40,0.28)]"
-                    aria-label="Resume document"
-                    style={{
-                      fontFamily: theme.fontFamily,
-                      color: theme.ink,
-                      padding: theme.pad,
-                    }}
+                    className="resume-paper mx-auto w-full max-w-[8.5in] bg-white px-10 py-10 text-[#111] shadow-[0_1px_3px_rgba(16,24,40,0.08),0_18px_40px_-24px_rgba(16,24,40,0.28)]"
+                    style={{ fontFamily: "'Times New Roman', Georgia, serif" }}
+                    aria-label="Jake's Resume document. Click any field to edit."
                   >
-                    <header>
-                      {editing ? (
+                    {/* ── Header ─────────────────────────────────────────── */}
+                    <header className="text-center">
+                      <input
+                        value={contact.name || ''}
+                        onChange={(event) => setContactField('name', event.target.value)}
+                        placeholder="Your Name"
+                        aria-label="Full name"
+                        className={`${PAPER_INPUT} w-full text-center text-[30px] font-bold leading-tight`}
+                        style={{ fontVariantCaps: 'small-caps' }}
+                      />
+                      <div className="mt-1 flex flex-wrap items-center justify-center gap-x-1 gap-y-0.5 text-[11px] text-[#333]">
                         <input
-                          value={content.contact.name}
-                          onChange={(event) => setContact('name', event.target.value)}
-                          placeholder="Your name"
-                          aria-label="Full name"
-                          className="w-full bg-transparent text-center font-bold leading-tight tracking-tight outline-none placeholder:text-[#a3a3a3] focus:bg-[#f3f7fc]"
-                          style={{
-                            fontSize: theme.nameSize,
-                            color: theme.accent,
-                            fontVariantCaps: 'small-caps',
-                          }}
+                          value={contact.phone || ''}
+                          onChange={(event) => setContactField('phone', event.target.value)}
+                          placeholder="phone"
+                          aria-label="Phone"
+                          size={Math.max(10, (contact.phone || 'phone').length)}
+                          className={`${PAPER_INPUT} min-w-[10ch] text-center`}
                         />
-                      ) : (
-                        <h1
-                          className="font-bold leading-tight tracking-tight"
-                          style={{ fontSize: theme.nameSize, color: theme.accent }}
-                        >
-                          {content.contact.name || 'Your name'}
-                        </h1>
-                      )}
-
-                      {editing ? (
-                        <div
-                          className="mt-1 flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5"
-                          style={{ fontSize: theme.bodySize, color: '#444' }}
-                        >
-                          <input
-                            value={content.contact.email}
-                            onChange={(event) => setContact('email', event.target.value)}
-                            placeholder="email"
-                            aria-label="Email"
-                            size={Math.max(10, (content.contact.email || 'email').length)}
-                            className="min-w-[8ch] bg-transparent outline-none placeholder:text-[#a3a3a3] focus:bg-[#f3f7fc]"
-                          />
-                          <span aria-hidden="true">·</span>
-                          <input
-                            value={content.contact.phone}
-                            onChange={(event) => setContact('phone', event.target.value)}
-                            placeholder="phone"
-                            aria-label="Phone"
-                            size={Math.max(9, (content.contact.phone || 'phone').length)}
-                            className="min-w-[8ch] bg-transparent outline-none placeholder:text-[#a3a3a3] focus:bg-[#f3f7fc]"
-                          />
-                          <span aria-hidden="true">·</span>
-                          <input
-                            value={content.contact.location}
-                            onChange={(event) => setContact('location', event.target.value)}
-                            placeholder="location"
-                            aria-label="Location"
-                            size={Math.max(8, (content.contact.location || 'location').length)}
-                            className="min-w-[8ch] bg-transparent outline-none placeholder:text-[#a3a3a3] focus:bg-[#f3f7fc]"
-                          />
-                        </div>
-                      ) : (
-                        <p
-                          className="mt-1"
-                          style={{ fontSize: theme.bodySize, color: '#444', lineHeight: 1.5 }}
-                        >
-                          {contactBits.join(' · ') || 'email · phone · location'}
-                        </p>
-                      )}
-
-                      {editing ? (
+                        <span aria-hidden="true">|</span>
                         <input
-                          value={(content.contact.links || []).join(' · ')}
-                          onChange={(event) => setLinks(event.target.value)}
-                          placeholder="linkedin.com/in/you · github.com/you"
-                          aria-label="Links"
-                          className="mt-0.5 w-full bg-transparent text-[11px] text-[#3c6f9f] outline-none placeholder:text-[#a3a3a3] focus:bg-[#f3f7fc]"
+                          value={contact.location || ''}
+                          onChange={(event) => setContactField('location', event.target.value)}
+                          placeholder="location"
+                          aria-label="Location"
+                          size={Math.max(10, (contact.location || 'location').length)}
+                          className={`${PAPER_INPUT} min-w-[10ch] text-center`}
                         />
-                      ) : (
-                        (content.contact.links || []).length > 0 && (
-                          <p className="mt-0.5 text-[11px] text-[#3c6f9f]">
-                            {(content.contact.links || []).map((link, index) => (
-                              <span key={link}>
-                                {index > 0 && ' · '}
-                                <a
-                                  href={link}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="hover:underline"
-                                >
-                                  {link.replace(/^https?:\/\//, '')}
-                                </a>
-                              </span>
-                            ))}
-                          </p>
-                        )
-                      )}
+                      </div>
+                      <div className="mt-0.5 flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[11px] text-[#333]">
+                        <input
+                          value={contact.email || ''}
+                          onChange={(event) => setContactField('email', event.target.value)}
+                          placeholder="email"
+                          aria-label="Email"
+                          size={Math.max(14, (contact.email || 'email').length)}
+                          className={`${PAPER_INPUT} min-w-[14ch] text-center`}
+                        />
+                        <input
+                          value={linkedin}
+                          onChange={(event) => setLinkFor(/linkedin\.com/i, event.target.value)}
+                          placeholder="linkedin.com/in/you"
+                          aria-label="LinkedIn URL"
+                          size={Math.max(16, (linkedin || 'linkedin.com/in/you').length)}
+                          className={`${PAPER_INPUT} min-w-[16ch] text-center`}
+                        />
+                        <input
+                          value={github}
+                          onChange={(event) => setLinkFor(/github\.com/i, event.target.value)}
+                          placeholder="github.com/you"
+                          aria-label="GitHub URL"
+                          size={Math.max(14, (github || 'github.com/you').length)}
+                          className={`${PAPER_INPUT} min-w-[14ch] text-center`}
+                        />
+                      </div>
                     </header>
 
-                    {visibleSections.map((section, sectionIndex) => (
-                      <section key={section.id} className="resume-section group/section mt-5">
-                        <div
-                          className="flex items-center gap-2 border-b pb-1"
-                          style={{ borderColor: theme.rule }}
-                        >
-                          {editing ? (
-                            <input
-                              value={section.heading}
-                              onChange={(event) =>
-                                updateSection(section.id, { heading: event.target.value })
-                              }
-                              aria-label="Section heading"
-                              className="min-w-0 flex-1 bg-transparent font-bold outline-none focus:bg-[#f3f7fc]"
-                              style={{
-                                fontSize: theme.headingSize,
-                                letterSpacing: '0.1em',
-                                color: theme.accent,
-                                fontVariantCaps: 'small-caps',
-                              }}
-                            />
-                          ) : (
-                            <h2
-                              className="min-w-0 flex-1 font-bold uppercase"
-                              style={{
-                                fontSize: theme.headingSize,
-                                letterSpacing: '0.1em',
-                                color: theme.accent,
-                              }}
-                            >
-                              {section.heading}
-                            </h2>
-                          )}
-                          {editing && (
-                            <div className="resume-section-controls flex shrink-0 items-center gap-0.5">
-                              <button
-                                type="button"
-                                onClick={() => moveSection(sectionIndex, -1)}
-                                disabled={sectionIndex === 0}
-                                aria-label="Move section up"
-                                className="rounded p-0.5 text-[#777] hover:bg-[#eef4fb] hover:text-[#111] disabled:opacity-25"
-                              >
-                                <ChevronUp size={13} aria-hidden="true" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => moveSection(sectionIndex, 1)}
-                                disabled={sectionIndex === content.sections.length - 1}
-                                aria-label="Move section down"
-                                className="rounded p-0.5 text-[#777] hover:bg-[#eef4fb] hover:text-[#111] disabled:opacity-25"
-                              >
-                                <ChevronDown size={13} aria-hidden="true" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => removeSection(section.id)}
-                                aria-label="Remove section"
-                                className="rounded p-0.5 text-[#777] hover:bg-[#fdecec] hover:text-[#a3261a]"
-                              >
-                                <Trash2 size={12} aria-hidden="true" />
-                              </button>
-                            </div>
-                          )}
-                        </div>
+                    {/* ── Summary ────────────────────────────────────────── */}
+                    <JakeSection title="Summary">
+                      <LineInput
+                        value={summaryText}
+                        onChange={(event) => updateSummary(event.target.value)}
+                        placeholder="One or two lines: year, major, what you build, what you want next…"
+                        ariaLabel="Summary"
+                        className="mt-1 w-full text-[11.5px] leading-relaxed"
+                        style={{ fontSize: '11.5px', lineHeight: 1.5 }}
+                      />
+                    </JakeSection>
 
-                        <div className="mt-1">
-                          {section.lines.map((line, lineIndex) => (
-                            <div
-                              key={line.id}
-                              className="resume-line group/line -mx-1 flex items-start gap-1 rounded-sm px-1 transition-colors focus-within:bg-[#f7faff] hover:bg-[#f7faff]"
-                            >
-                              {line.kind === 'bullet' && (
-                                <span
-                                  aria-hidden="true"
-                                  className="mt-[0.62em] flex h-1 w-1 shrink-0 items-center justify-center rounded-full bg-current"
+                    {/* ── Education ──────────────────────────────────────── */}
+                    <JakeSection
+                      title="Education"
+                      onAdd={() => addEntryBlock(/^education$/i, 'Education')}
+                      addLabel="Add school"
+                    >
+                      {educationBlocks.length === 0 && (
+                        <button
+                          type="button"
+                          onClick={() => addEntryBlock(/^education$/i, 'Education')}
+                          className="mt-2 inline-flex items-center gap-1 text-[11px] text-[#777] hover:text-[#111]"
+                        >
+                          <Plus size={11} aria-hidden="true" /> Add your school
+                        </button>
+                      )}
+                      {educationBlocks.map((block, blockIndex) => {
+                        const parsed = parseEducationLine(block.entryLine.text || '');
+                        return (
+                          <div key={block.entryLine.id} className="group mt-2">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="flex min-w-0 flex-1 items-start justify-between gap-4">
+                                <input
+                                  value={parsed.institution}
+                                  onChange={(event) =>
+                                    updateEntryField(
+                                      /^education$/i,
+                                      blockIndex,
+                                      'institution',
+                                      event.target.value,
+                                      parseEducationLine,
+                                      formatEducationEntry,
+                                    )
+                                  }
+                                  placeholder="School"
+                                  aria-label="School"
+                                  className={`${PAPER_INPUT} min-w-0 flex-1 text-[12px] font-bold`}
                                 />
-                              )}
-                              {editing ? (
+                                <input
+                                  value={parsed.location}
+                                  onChange={(event) =>
+                                    updateEntryField(
+                                      /^education$/i,
+                                      blockIndex,
+                                      'location',
+                                      event.target.value,
+                                      parseEducationLine,
+                                      formatEducationEntry,
+                                    )
+                                  }
+                                  placeholder="Location"
+                                  aria-label="School location"
+                                  className={`${PAPER_INPUT} w-32 shrink-0 text-right text-[11px] font-semibold`}
+                                />
+                              </div>
+                              <EntryControls
+                                label="school"
+                                upDisabled={blockIndex === 0}
+                                downDisabled={blockIndex === educationBlocks.length - 1}
+                                onUp={() => moveEntryBlock(/^education$/i, blockIndex, -1)}
+                                onDown={() => moveEntryBlock(/^education$/i, blockIndex, 1)}
+                                onRemove={() => removeEntryBlock(/^education$/i, blockIndex)}
+                              />
+                            </div>
+                            <div className="flex min-w-0 items-start justify-between gap-4">
+                              <input
+                                value={parsed.degree}
+                                onChange={(event) =>
+                                  updateEntryField(
+                                    /^education$/i,
+                                    blockIndex,
+                                    'degree',
+                                    event.target.value,
+                                    parseEducationLine,
+                                    formatEducationEntry,
+                                  )
+                                }
+                                placeholder="Degree, major"
+                                aria-label="Degree"
+                                className={`${PAPER_INPUT} min-w-0 flex-1 text-[11.5px] italic`}
+                              />
+                              <input
+                                value={parsed.dates}
+                                onChange={(event) =>
+                                  updateEntryField(
+                                    /^education$/i,
+                                    blockIndex,
+                                    'dates',
+                                    event.target.value,
+                                    parseEducationLine,
+                                    formatEducationEntry,
+                                  )
+                                }
+                                placeholder="Dates"
+                                aria-label="Education dates"
+                                className={`${PAPER_INPUT} w-32 shrink-0 text-right text-[11px] italic`}
+                              />
+                            </div>
+                            <ul className="ml-4 mt-0.5 list-disc space-y-0.5">
+                              {block.details.map((line) => (
+                                <li key={line.id} className="text-[11.5px] leading-snug">
+                                  <span className="flex items-start gap-1">
+                                    <LineInput
+                                      value={line.text}
+                                      onChange={(event) =>
+                                        updateLine(educationSection.id, line.id, {
+                                          text: event.target.value,
+                                          kind: 'bullet',
+                                        })
+                                      }
+                                      onEnter={() => addDetailLine(/^education$/i, 'Education', blockIndex)}
+                                      onBackspaceEmpty={() =>
+                                        removeDetailLine(/^education$/i, line.id)
+                                      }
+                                      placeholder={detailPlaceholder('education')}
+                                      ariaLabel="Education detail"
+                                      style={{ fontSize: '11.5px', lineHeight: 1.45 }}
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => removeDetailLine(/^education$/i, line.id)}
+                                      aria-label="Remove education detail"
+                                      className="shrink-0 rounded p-0.5 text-[#bbb] hover:bg-[#fdecec] hover:text-[#a3261a]"
+                                    >
+                                      <Trash2 size={10} aria-hidden="true" />
+                                    </button>
+                                  </span>
+                                </li>
+                              ))}
+                            </ul>
+                            <button
+                              type="button"
+                              onClick={() => addDetailLine(/^education$/i, 'Education', blockIndex)}
+                              className="ml-1 mt-0.5 inline-flex items-center gap-1 text-[10px] text-[#999] hover:text-[#111]"
+                            >
+                              <Plus size={10} aria-hidden="true" /> Add detail
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </JakeSection>
+
+                    {/* ── Work Experience ────────────────────────────────── */}
+                    <JakeSection
+                      title="Work Experience"
+                      onAdd={() =>
+                        addEntryBlock(
+                          /^(experience|work experience|professional experience|employment)$/i,
+                          'Experience',
+                        )
+                      }
+                      addLabel="Add role"
+                    >
+                      {experienceBlocks.length === 0 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            addEntryBlock(
+                              /^(experience|work experience|professional experience|employment)$/i,
+                              'Experience',
+                            )
+                          }
+                          className="mt-2 inline-flex items-center gap-1 text-[11px] text-[#777] hover:text-[#111]"
+                        >
+                          <Plus size={11} aria-hidden="true" /> Add your first role
+                        </button>
+                      )}
+                      {experienceBlocks.map((block, blockIndex) => {
+                        const parsed = parseExperienceLine(block.entryLine.text || '');
+                        const pattern =
+                          /^(experience|work experience|professional experience|employment)$/i;
+                        return (
+                          <div key={block.entryLine.id} className="group mt-2">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="flex min-w-0 flex-1 items-start justify-between gap-4">
+                                <input
+                                  value={parsed.company}
+                                  onChange={(event) =>
+                                    updateEntryField(
+                                      pattern,
+                                      blockIndex,
+                                      'company',
+                                      event.target.value,
+                                      parseExperienceLine,
+                                      formatExperienceEntry,
+                                    )
+                                  }
+                                  placeholder="Company"
+                                  aria-label="Company"
+                                  className={`${PAPER_INPUT} min-w-0 flex-1 text-[12px] font-bold`}
+                                />
+                                <input
+                                  value={parsed.dates}
+                                  onChange={(event) =>
+                                    updateEntryField(
+                                      pattern,
+                                      blockIndex,
+                                      'dates',
+                                      event.target.value,
+                                      parseExperienceLine,
+                                      formatExperienceEntry,
+                                    )
+                                  }
+                                  placeholder="Dates"
+                                  aria-label="Role dates"
+                                  className={`${PAPER_INPUT} w-32 shrink-0 text-right text-[11px] font-semibold`}
+                                />
+                              </div>
+                              <EntryControls
+                                label="role"
+                                upDisabled={blockIndex === 0}
+                                downDisabled={blockIndex === experienceBlocks.length - 1}
+                                onUp={() => moveEntryBlock(pattern, blockIndex, -1)}
+                                onDown={() => moveEntryBlock(pattern, blockIndex, 1)}
+                                onRemove={() => removeEntryBlock(pattern, blockIndex)}
+                              />
+                            </div>
+                            <div className="flex min-w-0 items-start justify-between gap-4">
+                              <input
+                                value={parsed.role}
+                                onChange={(event) =>
+                                  updateEntryField(
+                                    pattern,
+                                    blockIndex,
+                                    'role',
+                                    event.target.value,
+                                    parseExperienceLine,
+                                    formatExperienceEntry,
+                                  )
+                                }
+                                placeholder="Role"
+                                aria-label="Role"
+                                className={`${PAPER_INPUT} min-w-0 flex-1 text-[11.5px] italic`}
+                              />
+                              <input
+                                value={parsed.location}
+                                onChange={(event) =>
+                                  updateEntryField(
+                                    pattern,
+                                    blockIndex,
+                                    'location',
+                                    event.target.value,
+                                    parseExperienceLine,
+                                    formatExperienceEntry,
+                                  )
+                                }
+                                placeholder="Location"
+                                aria-label="Role location"
+                                className={`${PAPER_INPUT} w-32 shrink-0 text-right text-[11px] italic`}
+                              />
+                            </div>
+                            <ul className="ml-4 mt-0.5 list-disc space-y-0.5">
+                              {block.details.map((line) => (
+                                <li key={line.id} className="text-[11.5px] leading-snug">
+                                  <span className="flex items-start gap-1">
+                                    <LineInput
+                                      value={line.text}
+                                      onChange={(event) =>
+                                        updateLine(experienceSection.id, line.id, {
+                                          text: event.target.value,
+                                          kind: 'bullet',
+                                        })
+                                      }
+                                      onEnter={() => addDetailLine(pattern, 'Experience', blockIndex)}
+                                      onBackspaceEmpty={() => removeDetailLine(pattern, line.id)}
+                                      placeholder="What did you build, measure, or improve? Start with a verb…"
+                                      ariaLabel="Role achievement"
+                                      style={{ fontSize: '11.5px', lineHeight: 1.45 }}
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => removeDetailLine(pattern, line.id)}
+                                      aria-label="Remove bullet"
+                                      className="shrink-0 rounded p-0.5 text-[#bbb] hover:bg-[#fdecec] hover:text-[#a3261a]"
+                                    >
+                                      <Trash2 size={10} aria-hidden="true" />
+                                    </button>
+                                  </span>
+                                </li>
+                              ))}
+                            </ul>
+                            <button
+                              type="button"
+                              onClick={() => addDetailLine(pattern, 'Experience', blockIndex)}
+                              className="ml-1 mt-0.5 inline-flex items-center gap-1 text-[10px] text-[#999] hover:text-[#111]"
+                            >
+                              <Plus size={10} aria-hidden="true" /> Add bullet
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </JakeSection>
+
+                    {/* ── Projects ───────────────────────────────────────── */}
+                    <JakeSection
+                      title="Personal Projects"
+                      onAdd={() =>
+                        addEntryBlock(/^(projects?|project experience)$/i, 'Projects')
+                      }
+                      addLabel="Add project"
+                    >
+                      {projectsBlocks.length === 0 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            addEntryBlock(/^(projects?|project experience)$/i, 'Projects')
+                          }
+                          className="mt-2 inline-flex items-center gap-1 text-[11px] text-[#777] hover:text-[#111]"
+                        >
+                          <Plus size={11} aria-hidden="true" /> Add your first project
+                        </button>
+                      )}
+                      {projectsBlocks.map((block, blockIndex) => {
+                        const parsed = parseProjectLine(block.entryLine.text || '');
+                        const pattern = /^(projects?|project experience)$/i;
+                        return (
+                          <div key={block.entryLine.id} className="group mt-2">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="flex min-w-0 flex-1 items-start justify-between gap-4">
+                                <span className="flex min-w-0 flex-1 items-baseline gap-1 text-[12px]">
+                                  <input
+                                    value={parsed.name}
+                                    onChange={(event) =>
+                                      updateEntryField(
+                                        pattern,
+                                        blockIndex,
+                                        'name',
+                                        event.target.value,
+                                        parseProjectLine,
+                                        formatProjectEntry,
+                                      )
+                                    }
+                                    placeholder="Project name"
+                                    aria-label="Project name"
+                                    className={`${PAPER_INPUT} min-w-[8ch] flex-1 font-bold`}
+                                  />
+                                  <input
+                                    value={parsed.context}
+                                    onChange={(event) =>
+                                      updateEntryField(
+                                        pattern,
+                                        blockIndex,
+                                        'context',
+                                        event.target.value,
+                                        parseProjectLine,
+                                        formatProjectEntry,
+                                      )
+                                    }
+                                    placeholder="stack"
+                                    aria-label="Project context"
+                                    className={`${PAPER_INPUT} min-w-[6ch] flex-1 font-normal italic`}
+                                  />
+                                </span>
+                                <input
+                                  value={parsed.dates}
+                                  onChange={(event) =>
+                                    updateEntryField(
+                                      pattern,
+                                      blockIndex,
+                                      'dates',
+                                      event.target.value,
+                                      parseProjectLine,
+                                      formatProjectEntry,
+                                    )
+                                  }
+                                  placeholder="Dates"
+                                  aria-label="Project dates"
+                                  className={`${PAPER_INPUT} w-32 shrink-0 text-right text-[11px] font-semibold`}
+                                />
+                              </div>
+                              <EntryControls
+                                label="project"
+                                upDisabled={blockIndex === 0}
+                                downDisabled={blockIndex === projectsBlocks.length - 1}
+                                onUp={() => moveEntryBlock(pattern, blockIndex, -1)}
+                                onDown={() => moveEntryBlock(pattern, blockIndex, 1)}
+                                onRemove={() => removeEntryBlock(pattern, blockIndex)}
+                              />
+                            </div>
+                            <ul className="ml-4 mt-0.5 list-disc space-y-0.5">
+                              {block.details.map((line) => (
+                                <li key={line.id} className="text-[11.5px] leading-snug">
+                                  <span className="flex items-start gap-1">
+                                    <LineInput
+                                      value={line.text}
+                                      onChange={(event) =>
+                                        updateLine(projectsSection.id, line.id, {
+                                          text: event.target.value,
+                                          kind: 'bullet',
+                                        })
+                                      }
+                                      onEnter={() => addDetailLine(pattern, 'Projects', blockIndex)}
+                                      onBackspaceEmpty={() => removeDetailLine(pattern, line.id)}
+                                      placeholder="What does it do, and what did you use to build it?…"
+                                      ariaLabel="Project bullet"
+                                      style={{ fontSize: '11.5px', lineHeight: 1.45 }}
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => removeDetailLine(pattern, line.id)}
+                                      aria-label="Remove bullet"
+                                      className="shrink-0 rounded p-0.5 text-[#bbb] hover:bg-[#fdecec] hover:text-[#a3261a]"
+                                    >
+                                      <Trash2 size={10} aria-hidden="true" />
+                                    </button>
+                                  </span>
+                                </li>
+                              ))}
+                            </ul>
+                            <button
+                              type="button"
+                              onClick={() => addDetailLine(pattern, 'Projects', blockIndex)}
+                              className="ml-1 mt-0.5 inline-flex items-center gap-1 text-[10px] text-[#999] hover:text-[#111]"
+                            >
+                              <Plus size={10} aria-hidden="true" /> Add bullet
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </JakeSection>
+
+                    {/* ── Awards ─────────────────────────────────────────── */}
+                    <JakeSection
+                      title="Awards & Honors"
+                      onAdd={addAward}
+                      addLabel="Add award"
+                    >
+                      {awardsBlocks.length > 0 &&
+                        awardsBlocks.map((block, blockIndex) => {
+                          if (!block.entryLine.text && awardsBlocks.length > 1) {
+                            // Still render empty rows so they can be filled in.
+                          }
+                          const parsed = parseAwardLine(block.entryLine.text || '');
+                          return (
+                            <div
+                              key={block.entryLine.id}
+                              className="mt-1 flex items-start justify-between gap-2"
+                            >
+                              <div className="flex min-w-0 flex-1 items-baseline justify-between gap-4">
+                                <span className="flex min-w-0 flex-1 items-baseline gap-1 text-[12px]">
+                                  <input
+                                    value={parsed.title}
+                                    onChange={(event) =>
+                                      updateAwardField(blockIndex, 'title', event.target.value)
+                                    }
+                                    placeholder="Award"
+                                    aria-label="Award title"
+                                    className={`${PAPER_INPUT} min-w-[8ch] flex-1 font-bold`}
+                                  />
+                                  <input
+                                    value={parsed.org}
+                                    onChange={(event) =>
+                                      updateAwardField(blockIndex, 'org', event.target.value)
+                                    }
+                                    placeholder="organization"
+                                    aria-label="Award organization"
+                                    className={`${PAPER_INPUT} min-w-[6ch] flex-1 font-normal italic`}
+                                  />
+                                </span>
+                                <input
+                                  value={parsed.year}
+                                  onChange={(event) =>
+                                    updateAwardField(blockIndex, 'year', event.target.value)
+                                  }
+                                  placeholder="Year"
+                                  aria-label="Award year"
+                                  className={`${PAPER_INPUT} w-24 shrink-0 text-right text-[11px] font-semibold`}
+                                />
+                              </div>
+                              <EntryControls
+                                label="award"
+                                upDisabled={blockIndex === 0}
+                                downDisabled={blockIndex === awardsBlocks.length - 1}
+                                onUp={() =>
+                                  moveEntryBlock(/^(awards?|honors?)$/i, blockIndex, -1)
+                                }
+                                onDown={() =>
+                                  moveEntryBlock(/^(awards?|honors?)$/i, blockIndex, 1)
+                                }
+                                onRemove={() => removeAward(blockIndex)}
+                              />
+                            </div>
+                          );
+                        })}
+                    </JakeSection>
+
+                    {/* ── Skills ─────────────────────────────────────────── */}
+                    <JakeSection title="Technical Skills" onAdd={addSkillRow} addLabel="Add row">
+                      {(skillsSection?.lines || []).map((line) => {
+                        const colon = line.text.indexOf(':');
+                        const category = colon > 0 ? line.text.slice(0, colon).trim() : '';
+                        const items = colon > 0 ? line.text.slice(colon + 1).trim() : line.text;
+                        return (
+                          <div key={line.id} className="mt-0.5 flex items-baseline gap-1 text-[11.5px]">
+                            <input
+                              value={category}
+                              onChange={(event) =>
+                                updateSkillRow(line.id, 'category', event.target.value)
+                              }
+                              placeholder="Category"
+                              aria-label="Skill category"
+                              className={`${PAPER_INPUT} w-32 shrink-0 font-bold`}
+                            />
+                            {category && <span aria-hidden="true" className="shrink-0">:</span>}
+                            <span className="flex min-w-0 flex-1 items-start gap-1">
+                              <LineInput
+                                value={items}
+                                onChange={(event) =>
+                                  updateSkillRow(line.id, 'items', event.target.value)
+                                }
+                                onEnter={addSkillRow}
+                                onBackspaceEmpty={() =>
+                                  (skillsSection?.lines || []).length > 1 &&
+                                  removeSkillRow(line.id)
+                                }
+                                placeholder="Python, JavaScript, React, SQL, Git"
+                                ariaLabel="Skills"
+                                style={{ fontSize: '11.5px', lineHeight: 1.45 }}
+                              />
+                              <button
+                                type="button"
+                                onClick={() => removeSkillRow(line.id)}
+                                aria-label="Remove skill row"
+                                className="shrink-0 rounded p-0.5 text-[#bbb] hover:bg-[#fdecec] hover:text-[#a3261a]"
+                              >
+                                <Trash2 size={10} aria-hidden="true" />
+                              </button>
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </JakeSection>
+
+                    {/* ── Extra sections ─────────────────────────────────── */}
+                    {extraSections.map((section) => (
+                      <JakeSection
+                        key={section.id}
+                        title={
+                          <input
+                            value={section.heading}
+                            onChange={(event) =>
+                              updateExtraHeading(section.id, event.target.value)
+                            }
+                            aria-label="Section heading"
+                            className={`${PAPER_INPUT} min-w-0 flex-1 font-bold`}
+                          />
+                        }
+                        onAdd={() =>
+                          mutateSectionLines(
+                            new RegExp(`^${section.heading.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'),
+                            section.heading,
+                            (lines) => [...lines, createLine('', 'bullet')],
+                          )
+                        }
+                        addLabel="Add line"
+                      >
+                        <div className="mb-1 flex justify-end">
+                          <button
+                            type="button"
+                            onClick={() => removeExtraSection(section.id)}
+                            className="inline-flex items-center gap-1 text-[10px] text-[#999] hover:text-[#a3261a]"
+                          >
+                            <Trash2 size={10} aria-hidden="true" /> Remove section
+                          </button>
+                        </div>
+                        <ul className="ml-4 mt-0.5 list-disc space-y-0.5">
+                          {(section.lines || []).map((line) => (
+                            <li key={line.id} className="text-[11.5px] leading-snug">
+                              <span className="flex items-start gap-1">
                                 <LineInput
                                   value={line.text}
                                   onChange={(event) =>
-                                    updateLine(section.id, line.id, { text: event.target.value })
+                                    updateLine(section.id, line.id, {
+                                      text: event.target.value,
+                                      kind: 'bullet',
+                                    })
                                   }
-                                  onEnter={() => addLineAfter(section.id, line.id)}
-                                  onBackspaceEmpty={() => {
-                                    if (section.lines.length > 1) {
-                                      removeLine(section.id, line.id);
-                                    }
-                                  }}
-                                  placeholder={linePlaceholder(section, line)}
+                                  placeholder="Write here…"
                                   ariaLabel={`${section.heading} line`}
-                                  className={line.kind === 'entry' ? 'font-semibold' : ''}
-                                  style={{
-                                    fontSize: theme.bodySize,
-                                    lineHeight: theme.lineHeight,
-                                  }}
+                                  style={{ fontSize: '11.5px', lineHeight: 1.45 }}
                                 />
-                              ) : (
-                                <p
-                                  className={`min-w-0 flex-1 ${
-                                    line.kind === 'entry' ? 'font-semibold' : ''
-                                  }`}
-                                  style={{
-                                    fontSize: theme.bodySize,
-                                    lineHeight: theme.lineHeight,
-                                  }}
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setContent((current) => ({
+                                      ...current,
+                                      sections: current.sections.map((item) =>
+                                        item.id === section.id
+                                          ? {
+                                              ...item,
+                                              lines: item.lines.filter((l) => l.id !== line.id),
+                                            }
+                                          : item,
+                                      ),
+                                    }))
+                                  }
+                                  aria-label="Remove line"
+                                  className="shrink-0 rounded p-0.5 text-[#bbb] hover:bg-[#fdecec] hover:text-[#a3261a]"
                                 >
-                                  {line.text}
-                                </p>
-                              )}
-                              {editing && (
-                                <div className="resume-line-controls flex shrink-0 items-center gap-0.5 pt-0.5">
-                                  <select
-                                    value={line.kind}
-                                    onChange={(event) =>
-                                      updateLine(section.id, line.id, {
-                                        kind: event.target.value,
-                                      })
-                                    }
-                                    aria-label={`Style for ${section.heading} line`}
-                                    className="h-5 rounded border border-[#d6d6d6] bg-white px-1 text-[9px] text-[#444] focus:outline-none"
-                                  >
-                                    <option value="entry">Entry</option>
-                                    <option value="bullet">Bullet</option>
-                                    <option value="plain">Plain</option>
-                                  </select>
-                                  <button
-                                    type="button"
-                                    onClick={() => moveLine(section.id, lineIndex, -1)}
-                                    disabled={lineIndex === 0}
-                                    aria-label="Move line up"
-                                    className="rounded p-0.5 text-[#888] hover:bg-[#eef4fb] hover:text-[#111] disabled:opacity-25"
-                                  >
-                                    <ChevronUp size={11} aria-hidden="true" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => moveLine(section.id, lineIndex, 1)}
-                                    disabled={lineIndex === section.lines.length - 1}
-                                    aria-label="Move line down"
-                                    className="rounded p-0.5 text-[#888] hover:bg-[#eef4fb] hover:text-[#111] disabled:opacity-25"
-                                  >
-                                    <ChevronDown size={11} aria-hidden="true" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => removeLine(section.id, line.id)}
-                                    aria-label="Remove line"
-                                    className="rounded p-0.5 text-[#888] hover:bg-[#fdecec] hover:text-[#a3261a]"
-                                  >
-                                    <Trash2 size={11} aria-hidden="true" />
-                                  </button>
-                                </div>
-                              )}
-                            </div>
+                                  <Trash2 size={10} aria-hidden="true" />
+                                </button>
+                              </span>
+                            </li>
                           ))}
-                        </div>
-
-                        {editing && (
-                          <button
-                            type="button"
-                            onClick={() => addLine(section.id, 'bullet')}
-                            className="resume-add-line mt-1 ml-1 inline-flex items-center gap-1 text-[10px] text-[#7a7a7a] hover:text-[#111]"
-                          >
-                            <Plus size={10} aria-hidden="true" />
-                            Add line
-                          </button>
-                        )}
-                      </section>
+                        </ul>
+                      </JakeSection>
                     ))}
 
-                    {editing && (
-                      <button
-                        type="button"
-                        onClick={addSection}
-                        className="mt-7 inline-flex items-center gap-1 rounded border border-dashed border-[#c9c9c9] px-2.5 py-1 text-[10px] text-[#777] hover:border-[#888] hover:text-[#111]"
-                      >
-                        <Plus size={11} aria-hidden="true" />
-                        Add section
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={addExtraSection}
+                      className="mt-5 inline-flex items-center gap-1 rounded border border-dashed border-[#c9c9c9] px-2.5 py-1 text-[10px] text-[#777] hover:border-[#888] hover:text-[#111]"
+                    >
+                      <Plus size={11} aria-hidden="true" />
+                      Add section
+                    </button>
                   </article>
                 </div>
-                ) : (
-                  <div className="overflow-x-auto pb-2">
-                    <JakeResumePreview content={content} />
-                  </div>
-                )}
               </div>
 
               <aside className="space-y-4 xl:sticky xl:top-6 xl:self-start">
@@ -1249,8 +1709,8 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
                     </button>
                   </div>
                   <p className="mt-3 text-[10px] leading-relaxed text-text-secondary">
-                    Based on Jake&apos;s Resume (MIT). The preview above matches the exported
-                    PDF; the .tex file opens in Overleaf.
+                    Based on Jake&apos;s Resume (MIT). The page above matches the exported PDF;
+                    the .tex file opens in Overleaf.
                   </p>
                 </section>
 
@@ -1260,13 +1720,9 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
                     Jake&apos;s Resume
                   </h3>
                   <p className="mt-1 text-[12px] leading-relaxed text-text-secondary">
-                    A single-column, ATS-friendly LaTeX resume. The page above previews the same
-                    layout that the PDF export compiles, so what you see is what you apply with.
-                  </p>
-                  <p className="mt-3 text-[10px] leading-relaxed text-text-secondary">
-                    Based on Jake&apos;s Resume (MIT). Entry lines like
-                    <span className="font-medium text-text-primary"> Role, Company — Summer 2026</span>{' '}
-                    become the role, company and date columns automatically.
+                    A single-column, ATS-friendly LaTeX resume. Every field on the page edits in
+                    place — company, role, dates, bullets — so what you see is what you apply
+                    with.
                   </p>
                 </section>
 
