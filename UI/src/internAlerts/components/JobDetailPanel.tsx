@@ -14,6 +14,7 @@ import type { BoardJob, JobDetail } from '../types/jobs';
 import {
   initials,
   isNewJob,
+  jobTypeLabel,
   plainText,
   postedText,
   remoteLabel,
@@ -113,7 +114,9 @@ export default function JobDetailPanel({
       >
         <div className="flex items-start justify-between gap-4 border-b border-border-color px-6 py-5">
           <div className="min-w-0">
-            <p className="kicker">Internship · {job.company}</p>
+            <p className="kicker">
+              {jobTypeLabel(job.job_type || detail?.job_type)} · {job.company}
+            </p>
             <p className="mt-1 text-[12px] text-text-secondary">
               Live from the employer&apos;s board
             </p>

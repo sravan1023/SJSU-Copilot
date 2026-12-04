@@ -11,7 +11,8 @@ import type {
 const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8000';
 const FRESH_DAYS = 14;
 const MAX_POSTING_AGE_DAYS = 730;
-const FEED_LIMIT = 500;
+const FEED_LIMIT = 2000;
+const PAGE_SIZE = 1000;
 
 const FEED_SELECT = [
   'id',
@@ -43,25 +44,39 @@ function isRecentPosting(job: JobListing): boolean {
  */
 export async function fetchInternJobs(): Promise<JobsFeed> {
   const cutoff = new Date(Date.now() - FRESH_DAYS * 86_400_000).toISOString();
-  const { data, error, count } = await internAlertsSupabase
-    .from('job_listings')
-    .select(FEED_SELECT, { count: 'exact' })
-    .in('job_type', ['internship', 'new_grad'])
-    .gte('fetched_at', cutoff)
-    .order('posted_date', { ascending: false, nullsFirst: false })
-    .order('fetched_at', { ascending: false })
-    .limit(FEED_LIMIT)
-    .returns<JobListing[]>();
+  const buildQuery = () =>
+    internAlertsSupabase
+      .from('job_listings')
+      .select(FEED_SELECT, { count: 'exact' })
+      .in('job_type', ['internship', 'new_grad'])
+      .gte('fetched_at', cutoff)
+      .order('posted_date', { ascending: false, nullsFirst: false })
+      .order('fetched_at', { ascending: false })
+      .order('id', { ascending: true });
 
-  if (error) {
-    throw new Error(`Failed to load roles: ${error.message}`);
+  // PostgREST caps a response at the project's max-rows setting, so page
+  // explicitly. The dashboard can hold 2k rows without descriptions.
+  const rows: JobListing[] = [];
+  let total = 0;
+  for (let offset = 0; offset < FEED_LIMIT; offset += PAGE_SIZE) {
+    const end = Math.min(offset + PAGE_SIZE - 1, FEED_LIMIT - 1);
+    const { data, error, count } = await buildQuery()
+      .range(offset, end)
+      .returns<JobListing[]>();
+    if (error) {
+      throw new Error(`Failed to load roles: ${error.message}`);
+    }
+    if (offset === 0) total = count ?? 0;
+    const batch = data ?? [];
+    rows.push(...batch);
+    if (batch.length < PAGE_SIZE) break;
   }
 
-  const rows = (data ?? []).filter(
+  const visible = rows.filter(
     (job) => job.title && job.company && job.apply_url && isRecentPosting(job),
   );
-  const jobs: BoardJob[] = rows;
-  const lastFetchedAt = rows.reduce<string | null>((latest, job) => {
+  const jobs: BoardJob[] = visible;
+  const lastFetchedAt = visible.reduce<string | null>((latest, job) => {
     if (!job.fetched_at) return latest;
     return !latest || job.fetched_at > latest ? job.fetched_at : latest;
   }, null);
@@ -69,7 +84,7 @@ export async function fetchInternJobs(): Promise<JobsFeed> {
   return {
     jobs,
     lastFetchedAt,
-    total: count ?? rows.length,
+    total: total || visible.length,
   };
 }
 

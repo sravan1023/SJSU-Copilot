@@ -166,7 +166,9 @@ def _normalize_job_type(value: str) -> str:
     # Use word-boundary regex to avoid "internal"/"international" → internship
     if re.search(r"\bintern(ship)?\b", slug):
         return "internship"
-    if "new-grad" in slug or "entry" in slug:
+    if re.search(r"\b(co-?op|apprentice(?:ship)?|trainee|summer-(?:analyst|associate))\b", slug):
+        return "internship"
+    if "new-grad" in slug or "entry" in slug or "graduate" in slug:
         return "new_grad"
     if "full" in slug:
         return "full_time"
@@ -377,9 +379,16 @@ _ATS_BASE_URLS = {
 }
 
 # Regex: matches "intern" or "internship" but NOT "internal"/"international"
-_INTERN_RE = re.compile(r"\bintern(?:ship)?\b", re.IGNORECASE)
+# Regex: early-career titles, not just literal "intern". The feed labels these
+# as internships/new grad; co-ops, apprentices and summer analysts belong in the
+# same student-facing bucket.
+_INTERN_RE = re.compile(
+    r"\b(?:intern(?:ship)?s?|co[- ]?op|new\s*grad(?:uate)?|graduate|entry[- ]level|apprentice(?:ship)?|trainee|summer\s+(?:analyst|associate))\b",
+    re.IGNORECASE,
+)
 
-_ATS_CONCURRENCY = 15      # max parallel requests for fetching
+_ATS_CONCURRENCY = int(os.getenv("ATS_CONCURRENCY", "25"))
+_ATS_TIMEOUT = float(os.getenv("ATS_TIMEOUT", "10"))
 _DISCOVER_CONCURRENCY = 10  # max parallel requests for probing
 _DISCOVER_BATCH = 40        # max new slugs to probe per cycle
 _REPROBE_DAYS = 7           # re-probe not-found slugs after N days
@@ -388,23 +397,45 @@ _REPROBE_DAYS = 7           # re-probe not-found slugs after N days
 # ── Registry helpers ──────────────────────────────────────────────────────────
 
 async def _get_ats_registry(client: httpx.AsyncClient, *, active_only: bool = True) -> list[dict]:
-    """Read the ATS company registry from Supabase."""
-    params: dict = {"select": "slug,ats,display_name,found,last_probed_at"}
+    """Read the ATS company registry from Supabase, paginated.
+
+    PostgREST caps a response at the project's max-rows setting (1000 by
+    default). Once the registry grows past that, a single GET silently drops
+    boards, so page explicitly.
+    """
+    params: dict = {
+        "select": "slug,ats,display_name,found,last_probed_at",
+        "order": "ats.asc,slug.asc",
+    }
     if active_only:
         params["found"] = "eq.true"
         params["enabled"] = "eq.true"
+
+    rows: list[dict] = []
+    page_size = 1000
+    offset = 0
     try:
-        resp = await client.get(
-            f"{SUPABASE_URL}/rest/v1/ats_registry",
-            params=params,
-            headers=_sb_headers(),
-            timeout=10.0,
-        )
-        if resp.status_code >= 400:
-            return []
-        return resp.json()
+        while True:
+            params["limit"] = page_size
+            params["offset"] = offset
+            resp = await client.get(
+                f"{SUPABASE_URL}/rest/v1/ats_registry",
+                params=params,
+                headers=_sb_headers(),
+                timeout=15.0,
+            )
+            if resp.status_code >= 400:
+                break
+            batch = resp.json()
+            if not isinstance(batch, list):
+                break
+            rows.extend(batch)
+            if len(batch) < page_size:
+                break
+            offset += page_size
     except Exception:
-        return []
+        return rows
+    return rows
 
 
 async def _upsert_ats_registry(client: httpx.AsyncClient, rows: list[dict]) -> None:
@@ -587,23 +618,31 @@ def _normalize_ashby_job(job: dict, display: str) -> dict:
 async def _fetch_one_ats_board(
     client: httpx.AsyncClient, co: dict, sem: asyncio.Semaphore,
 ) -> list[dict]:
-    """Fetch intern-titled jobs from a single company's ATS board."""
+    """Fetch early-career jobs from a single company's ATS board."""
     slug, ats, display = co["slug"], co["ats"], co["display"]
     async with sem:
         try:
             if ats == "greenhouse":
-                url = f"{_ATS_BASE_URLS['greenhouse']}/{slug}/jobs?content=true"
-                resp = await client.get(url, timeout=FETCH_TIMEOUT)
+                # List only: content=true multiplies the response size for every
+                # open role, including the thousands we filter out. The details
+                # for the few early-career matches are fetched in a second pass.
+                url = f"{_ATS_BASE_URLS['greenhouse']}/{slug}/jobs"
+                resp = await client.get(url, timeout=_ATS_TIMEOUT)
                 if resp.status_code != 200:
                     return []
-                return [
-                    _normalize_greenhouse_job(j, display)
-                    for j in resp.json().get("jobs", [])
-                    if _INTERN_RE.search(j.get("title") or "")
-                ]
+                out = []
+                for job in resp.json().get("jobs", []):
+                    if not _INTERN_RE.search(job.get("title") or ""):
+                        continue
+                    normalized = _normalize_greenhouse_job(job, display)
+                    normalized["_ats"] = "greenhouse"
+                    normalized["_ats_slug"] = slug
+                    normalized["_ats_job_id"] = str(job.get("id") or "")
+                    out.append(normalized)
+                return out
             elif ats == "lever":
                 url = f"{_ATS_BASE_URLS['lever']}/{slug}?mode=json"
-                resp = await client.get(url, timeout=FETCH_TIMEOUT)
+                resp = await client.get(url, timeout=_ATS_TIMEOUT)
                 if resp.status_code != 200:
                     return []
                 data = resp.json()
@@ -614,7 +653,7 @@ async def _fetch_one_ats_board(
                 ]
             elif ats == "ashby":
                 url = f"{_ATS_BASE_URLS['ashby']}/{slug}"
-                resp = await client.get(url, timeout=FETCH_TIMEOUT)
+                resp = await client.get(url, timeout=_ATS_TIMEOUT)
                 if resp.status_code != 200:
                     return []
                 return [
@@ -628,7 +667,7 @@ async def _fetch_one_ats_board(
 
 
 async def _fetch_ats_internships(client: httpx.AsyncClient, registry: list[dict]) -> list[dict]:
-    """Fetch intern-titled jobs from all active ATS boards (concurrent)."""
+    """Fetch early-career jobs from all active ATS boards (concurrent)."""
     if not registry:
         return []
     boards = [{"slug": r["slug"], "ats": r["ats"], "display": r.get("display") or r.get("display_name", r["slug"])} for r in registry]
@@ -637,6 +676,51 @@ async def _fetch_ats_internships(client: httpx.AsyncClient, registry: list[dict]
         *[_fetch_one_ats_board(client, co, sem) for co in boards]
     )
     return [job for batch in batches for job in batch]
+
+
+async def _enrich_greenhouse_descriptions(
+    client: httpx.AsyncClient, jobs: list[dict],
+) -> None:
+    """Fetch descriptions only for the Greenhouse jobs that survived the filter.
+
+    The board list endpoint is cheap without `content=true`; the per-job
+    endpoint returns one description. Capping the number of detail requests
+    keeps a 2k-board scan bounded while the newest matches get full text.
+    """
+    limit = int(os.getenv("GREENHOUSE_DETAIL_LIMIT", "2500"))
+    concurrency = int(os.getenv("GREENHOUSE_DETAIL_CONCURRENCY", "25"))
+    targets = [
+        job
+        for job in jobs
+        if job.get("_ats") == "greenhouse"
+        and job.get("_ats_slug")
+        and job.get("_ats_job_id")
+        and not job.get("description")
+    ]
+    targets.sort(key=lambda job: str(job.get("posted_date") or ""), reverse=True)
+    targets = targets[:limit]
+    if not targets:
+        return
+
+    sem = asyncio.Semaphore(concurrency)
+
+    async def fetch(job: dict) -> None:
+        async with sem:
+            try:
+                url = (
+                    f"{_ATS_BASE_URLS['greenhouse']}/{job['_ats_slug']}"
+                    f"/jobs/{job['_ats_job_id']}"
+                )
+                resp = await client.get(url, timeout=_ATS_TIMEOUT)
+                if resp.status_code != 200:
+                    return
+                content = resp.json().get("content") or ""
+                if content:
+                    job["description"] = unescape(content)
+            except Exception:
+                pass
+
+    await asyncio.gather(*(fetch(job) for job in targets), return_exceptions=True)
 
 
 async def _run_rss_adapter(client: httpx.AsyncClient, source: dict) -> list[dict]:
@@ -702,23 +786,45 @@ async def _insert_job_listings(client: httpx.AsyncClient, rows: list[dict]) -> l
         return []
     sanitized = []
     seen_urls: set[str] = set()
+    seen_hashes: set[str] = set()
     for row in rows:
         url_key = str(row.get("apply_url") or "").strip().lower()
         if not url_key or url_key in seen_urls:
             continue
         seen_urls.add(url_key)
+        hash_key = str(row.get("dedupe_hash") or "").strip()
+        if not hash_key:
+            hash_key = build_dedupe_hash(row.get("title", ""), row.get("company", ""))
+        if hash_key in seen_hashes:
+            continue
+        seen_hashes.add(hash_key)
         copy = {k: v for k, v in row.items() if k not in ("id", "dedupe_hash")}
         sanitized.append(copy)
 
-    resp = await client.post(
-        f"{SUPABASE_URL}/rest/v1/job_listings",
-        json=sanitized,
-        params={"on_conflict": "dedupe_hash"},
-        headers={**_sb_headers(), "Prefer": "resolution=merge-duplicates,return=representation"},
-        timeout=15.0,
-    )
-    resp.raise_for_status()
-    return resp.json()
+    # A 1k-2k board scan can produce thousands of rows with full descriptions.
+    # One giant PostgREST POST times out; 100-row batches stay under the body
+    # and timeout limits while keeping the upsert atomic per batch.
+    batch_size = 100
+    for start in range(0, len(sanitized), batch_size):
+        batch = sanitized[start : start + batch_size]
+        resp = await client.post(
+            f"{SUPABASE_URL}/rest/v1/job_listings",
+            json=batch,
+            # apply_url is the stable identity for a posting. dedupe_hash is
+            # unique too, but two locations can share a title/company; the
+            # client-side hash pass keeps that from colliding within a batch.
+            params={"on_conflict": "apply_url"},
+            headers={**_sb_headers(), "Prefer": "resolution=merge-duplicates,return=minimal"},
+            timeout=30.0,
+        )
+        if resp.status_code >= 400:
+            print(
+                f"job batch {start}-{start + len(batch) - 1} failed: "
+                f"{resp.status_code} {resp.text[:800]}",
+                flush=True,
+            )
+        resp.raise_for_status()
+    return sanitized
 
 
 async def _create_fetch_run(client: httpx.AsyncClient, status: str, started_at: str) -> str | None:
@@ -861,6 +967,7 @@ async def run_job_fetch_cycle(query: dict | None = None, *, persist: bool | None
                     if (nf["slug"], nf["ats"]) not in known_keys:
                         registry.append({"slug": nf["slug"], "ats": nf["ats"], "display_name": nf["display"]})
                 ats_raw = await _fetch_ats_internships(client, registry)
+                await _enrich_greenhouse_descriptions(client, ats_raw)
                 jobs.extend([normalize_job(j, ats_source) for j in ats_raw])
             except Exception:
                 pass

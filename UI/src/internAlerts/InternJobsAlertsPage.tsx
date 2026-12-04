@@ -44,8 +44,8 @@ interface InternJobsAlertsPageProps {
 type DashboardTab = 'for-you' | 'all' | 'applications';
 
 const CATEGORY_DEFINITIONS = [
-  { label: 'Software Engineering', keywords: ['software', 'engineer', 'developer', 'frontend', 'backend', 'full stack', 'mobile'] },
-  { label: 'Data Analysis', keywords: ['data analyst', 'data analysis', 'analytics', 'analyst', 'sql'] },
+  { label: 'Software Engineering', keywords: ['software', 'developer', 'frontend', 'backend', 'full stack', 'full-stack', 'mobile', 'swe', 'site reliability'] },
+  { label: 'Data Analysis', keywords: ['data analyst', 'data analysis', 'analytics', 'business intelligence', 'sql', 'data science'] },
   { label: 'Machine Learning and AI', keywords: ['machine learning', 'ai', 'artificial intelligence', 'ml', 'data scientist'] },
   { label: 'Product Management', keywords: ['product manager', 'product', 'pm'] },
   { label: 'Accounting and Finance', keywords: ['accounting', 'finance', 'financial', 'audit'] },
@@ -84,7 +84,7 @@ const INTEREST_GROUPS = [
   {
     id: 'software',
     label: 'Software & data',
-    categories: ['Software Engineering', 'Data Analysis', 'Machine Learning and AI', 'Cybersecurity', 'Engineering and Development'],
+    categories: ['Software Engineering', 'Data Analysis', 'Machine Learning and AI', 'Cybersecurity'],
   },
   {
     id: 'product',
@@ -275,6 +275,8 @@ export default function InternJobsAlertsPage({
 }: InternJobsAlertsPageProps) {
   const [jobs, setJobs] = useState<BoardJob[]>([]);
   const [lastFetchedAt, setLastFetchedAt] = useState<string | null>(null);
+  const [totalRoles, setTotalRoles] = useState(0);
+  const [visibleCount, setVisibleCount] = useState(200);
   const [tab, setTab] = useState<DashboardTab>('for-you');
   const [interests, setInterests] = useState<string[]>(() => {
     const stored = loadInterests();
@@ -367,6 +369,16 @@ export default function InternJobsAlertsPage({
   }, [jobs, selectedCategory, newOnly, remoteOnly, query]);
 
   const hasFilters = Boolean(query.trim() || selectedCategory || newOnly || remoteOnly);
+  const roleCountLabel =
+    totalRoles > jobs.length + 50
+      ? `${jobs.length.toLocaleString()}+`
+      : (totalRoles || jobs.length).toLocaleString();
+  const visibleJobs = filteredJobs.slice(0, visibleCount);
+
+  useEffect(() => {
+    setVisibleCount(200);
+  }, [query, selectedCategory, newOnly, remoteOnly, tab]);
+
   const clearFilters = () => {
     setQuery('');
     setSelectedCategory(null);
@@ -463,16 +475,31 @@ export default function InternJobsAlertsPage({
           (Date.parse(a.posted_date || a.fetched_at) || 0),
     );
 
-    // Pick one role per category first so "For you" is not three versions of
-    // the same job family. Then fill any remaining slots.
+    // Pick one role per category and company first so "For you" is not three
+    // versions of the same job family or three roles from one employer.
     const picked: BoardJob[] = [];
-    const seen = new Set<string>();
+    const seenCategories = new Set<string>();
+    const seenCompanies = new Set<string>();
     for (const job of sorted) {
       const primary = categoriesFor(job)[0] || 'Other';
-      if (seen.has(primary)) continue;
+      if (seenCategories.has(primary) || seenCompanies.has(job.company)) continue;
       picked.push(job);
-      seen.add(primary);
+      seenCategories.add(primary);
+      seenCompanies.add(job.company);
       if (picked.length === 3) break;
+    }
+    if (picked.length < 3) {
+      const usedCategories = new Set(
+        picked.map((job) => categoriesFor(job)[0] || 'Other'),
+      );
+      for (const job of sorted) {
+        if (picked.some((entry) => entry.id === job.id)) continue;
+        const primary = categoriesFor(job)[0] || 'Other';
+        if (usedCategories.has(primary)) continue;
+        picked.push(job);
+        usedCategories.add(primary);
+        if (picked.length === 3) break;
+      }
     }
     if (picked.length < 3) {
       for (const job of sorted) {
@@ -541,6 +568,7 @@ export default function InternJobsAlertsPage({
       const feed = await fetchInternJobs();
       if (isMounted && !isMounted()) return;
       setJobs(feed.jobs);
+      setTotalRoles(feed.total);
       setLastFetchedAt(feed.lastFetchedAt);
     } catch (loadError) {
       if (isMounted && !isMounted()) return;
@@ -672,7 +700,7 @@ export default function InternJobsAlertsPage({
       let note = 'Feed updated just now.';
       if (start.started || start.running) {
         setCheckNote('Checking employer boards… this can take a minute.');
-        const deadline = Date.now() + 4 * 60 * 1000;
+        const deadline = Date.now() + 10 * 60 * 1000;
         let finished = false;
         while (Date.now() < deadline) {
           await new Promise((resolve) => setTimeout(resolve, 4000));
@@ -698,7 +726,7 @@ export default function InternJobsAlertsPage({
 
   const tabs: Array<{ id: DashboardTab; label: string; count?: number }> = [
     { id: 'for-you', label: 'For you' },
-    { id: 'all', label: 'All roles', count: jobs.length },
+    { id: 'all', label: 'All roles', count: totalRoles || jobs.length },
     { id: 'applications', label: 'My applications', count: trackedJobs.length },
   ];
 
@@ -730,14 +758,14 @@ export default function InternJobsAlertsPage({
                 Intern Alerts
               </h2>
               <p className="mt-2 max-w-xl text-[14px] leading-relaxed text-text-secondary">
-                <span className="sm:hidden">Live roles from employer job boards.</span>
+                <span className="sm:hidden">Early-career roles from employer job boards.</span>
                 <span className="hidden sm:inline">
-                  Live internships and new-grad roles from employer job boards. Find the ones
+                  Internships, co-ops and new-grad roles from employer job boards. Find the ones
                   worth your time, then save or track them here.
                 </span>
               </p>
               <p className="mt-3 text-[14px] text-text-secondary">
-                <span className="font-medium text-text-primary">{jobs.length} roles</span>
+                <span className="font-medium text-text-primary">{roleCountLabel} roles</span>
                 {newCount > 0 && (
                   <>
                     {' · '}
@@ -1130,7 +1158,7 @@ export default function InternJobsAlertsPage({
 
                 <p className="mt-3 text-[12px] text-text-secondary" aria-live="polite">
                   {filteredJobs.length === jobs.length
-                    ? `${jobs.length} roles`
+                    ? `${roleCountLabel} roles`
                     : `${filteredJobs.length} of ${jobs.length} roles`}
                   {selectedCategory && (
                     <>
@@ -1157,12 +1185,25 @@ export default function InternJobsAlertsPage({
                     action={{ label: 'Clear filters', onClick: clearFilters }}
                   />
                 ) : (
-                  <JobList
-                    jobs={filteredJobs}
-                    tracked={tracked}
-                    onOpen={openJob}
-                    onToggleSaved={toggleSaved}
-                  />
+                  <>
+                    <JobList
+                      jobs={visibleJobs}
+                      tracked={tracked}
+                      onOpen={openJob}
+                      onToggleSaved={toggleSaved}
+                    />
+                    {filteredJobs.length > visibleCount && (
+                      <div className="mt-6 text-center">
+                        <button
+                          type="button"
+                          onClick={() => setVisibleCount((count) => count + 200)}
+                          className="inline-flex h-9 items-center rounded-full border border-border-color bg-bg-surface px-4 text-[12px] font-medium text-text-primary transition-colors hover:border-text-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                        >
+                          Show 200 more roles
+                        </button>
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
             </div>

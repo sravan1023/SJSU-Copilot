@@ -148,6 +148,12 @@ export function remoteLabel(status: string | null): string {
   return '';
 }
 
+export function jobTypeLabel(type: string | null | undefined): string {
+  if (type === 'new_grad') return 'New grad';
+  if (type === 'internship') return 'Internship';
+  return 'Early career';
+}
+
 export function sourceLabel(source: string | null): string {
   if (!source || source === 'ATS Board') return 'Employer site';
   return source;
