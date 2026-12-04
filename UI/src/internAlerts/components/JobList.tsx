@@ -1,13 +1,12 @@
 import { ArrowUpRight, Bookmark, BookmarkCheck } from 'lucide-react';
 import type { BoardJob } from '../types/jobs';
+import CompanyLogo from './CompanyLogo';
 import {
-  initials,
   isNewJob,
   jobKey,
   postedText,
   remoteLabel,
   statusLabel,
-  tintFor,
   type TrackMap,
 } from '../lib/jobDisplay';
 
@@ -66,12 +65,7 @@ export default function JobList({ jobs, tracked, onOpen, onToggleSaved }: JobLis
                 aria-label={`View details for ${job.title} at ${job.company}`}
                 className="group flex min-w-0 flex-1 items-start gap-3 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:gap-4"
               >
-                <span
-                  aria-hidden="true"
-                  className={`mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[12px] font-semibold text-text-primary ${tintFor(job.company)}`}
-                >
-                  {initials(job.company)}
-                </span>
+                <CompanyLogo company={job.company} size={42} className="mt-0.5" />
 
                 <span className="min-w-0 flex-1">
                   <span className="flex flex-wrap items-center gap-x-2 gap-y-1">

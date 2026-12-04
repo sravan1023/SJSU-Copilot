@@ -498,9 +498,9 @@ export default function InternJobsAlertsPage({
       picked.push(job);
       seenCategories.add(primary);
       seenCompanies.add(job.company);
-      if (picked.length === 5) break;
+      if (picked.length === 4) break;
     }
-    if (picked.length < 5) {
+    if (picked.length < 4) {
       const usedCategories = new Set(
         picked.map((job) => categoriesFor(job)[0] || 'Other'),
       );
@@ -510,14 +510,14 @@ export default function InternJobsAlertsPage({
         if (usedCategories.has(primary)) continue;
         picked.push(job);
         usedCategories.add(primary);
-        if (picked.length === 5) break;
+        if (picked.length === 4) break;
       }
     }
-    if (picked.length < 5) {
+    if (picked.length < 4) {
       for (const job of sorted) {
         if (picked.some((entry) => entry.id === job.id)) continue;
         picked.push(job);
-        if (picked.length === 5) break;
+        if (picked.length === 4) break;
       }
     }
     return picked;
@@ -977,7 +977,7 @@ export default function InternJobsAlertsPage({
                 </div>
 
                 {topMatches.length > 0 ? (
-                  <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+                  <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                     {topMatches.map((job) => (
                       <JobMatchCard
                         key={job.id}

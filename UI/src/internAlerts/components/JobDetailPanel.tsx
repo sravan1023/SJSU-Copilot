@@ -11,8 +11,8 @@ import {
   X,
 } from 'lucide-react';
 import type { BoardJob, JobDetail } from '../types/jobs';
+import CompanyLogo from './CompanyLogo';
 import {
-  initials,
   isNewJob,
   jobTypeLabel,
   plainText,
@@ -20,7 +20,6 @@ import {
   remoteLabel,
   sourceLabel,
   statusLabel,
-  tintFor,
   type TrackRecord,
   type TrackStatus,
 } from '../lib/jobDisplay';
@@ -134,12 +133,7 @@ export default function JobDetailPanel({
 
         <div className="min-h-0 flex-1 overflow-y-auto px-6 py-6">
           <div className="flex items-start gap-3">
-            <span
-              aria-hidden="true"
-              className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-[13px] font-semibold text-text-primary ${tintFor(job.company)}`}
-            >
-              {initials(job.company)}
-            </span>
+            <CompanyLogo company={job.company} size={48} />
             <div className="min-w-0 pt-0.5">
               <p className="text-[14px] font-semibold text-text-primary">{job.company}</p>
               <p className="mt-0.5 text-[12px] text-text-secondary">

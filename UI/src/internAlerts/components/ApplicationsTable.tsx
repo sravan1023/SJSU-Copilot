@@ -1,10 +1,9 @@
 import { useMemo, useState } from 'react';
 import { ArrowUpRight, Search } from 'lucide-react';
 import type { BoardJob } from '../types/jobs';
+import CompanyLogo from './CompanyLogo';
 import {
-  initials,
   statusLabel,
-  tintFor,
   updatedText,
   type TrackRecord,
   type TrackStatus,
@@ -147,12 +146,7 @@ export default function ApplicationsTable({
                       onClick={() => onOpen(job)}
                       className="flex min-w-0 items-center gap-2.5 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     >
-                      <span
-                        aria-hidden="true"
-                        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-[10px] font-semibold text-text-primary ${tintFor(job.company)}`}
-                      >
-                        {initials(job.company)}
-                      </span>
+                      <CompanyLogo company={job.company} size={30} />
                       <span className="min-w-0">
                         <span className="block truncate text-[12px] font-semibold text-text-primary">
                           {job.company}

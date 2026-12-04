@@ -1,9 +1,8 @@
 import { ArrowRight } from 'lucide-react';
 import type { BoardJob } from '../types/jobs';
+import CompanyLogo from './CompanyLogo';
 import {
-  initials,
   statusLabel,
-  tintFor,
   type TrackRecord,
   type TrackStatus,
 } from '../lib/jobDisplay';
@@ -89,12 +88,7 @@ export default function PipelineRail({
                     onClick={() => onOpen(job)}
                     className="flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-bg-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                   >
-                    <span
-                      aria-hidden="true"
-                      className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[9px] font-semibold text-text-primary ${tintFor(job.company)}`}
-                    >
-                      {initials(job.company)}
-                    </span>
+                    <CompanyLogo company={job.company} size={24} className="mt-0.5" />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[11px] font-semibold text-text-primary">
                         {job.company}

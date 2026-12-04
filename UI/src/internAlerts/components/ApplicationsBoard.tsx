@@ -1,9 +1,8 @@
 import { ArrowRight, Briefcase } from 'lucide-react';
 import type { BoardJob } from '../types/jobs';
+import CompanyLogo from './CompanyLogo';
 import {
-  initials,
   statusLabel,
-  tintFor,
   updatedText,
   type TrackRecord,
   type TrackStatus,
@@ -96,12 +95,7 @@ export default function ApplicationsBoard({
                       className="w-full text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                     >
                       <div className="flex items-start gap-2">
-                        <span
-                          aria-hidden="true"
-                          className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[9px] font-semibold text-text-primary ${tintFor(job.company)}`}
-                        >
-                          {initials(job.company)}
-                        </span>
+                        <CompanyLogo company={job.company} size={28} className="mt-0.5" />
                         <span className="min-w-0">
                           <span className="block truncate text-[10.5px] font-semibold uppercase tracking-[0.08em] text-text-secondary">
                             {job.company}
