@@ -43,6 +43,7 @@ import {
   buildResumeProfile,
   explainJobMatch,
   scoreJob,
+  updateMatchCorpus,
   type ResumeProfile,
 } from './lib/resumeMatch';
 
@@ -625,6 +626,7 @@ export default function InternJobsAlertsPage({
       const feed = await fetchInternJobs();
       if (isMounted && !isMounted()) return;
       setJobs(feed.jobs);
+      updateMatchCorpus(feed.jobs);
       setTotalRoles(feed.total);
       setLastFetchedAt(feed.lastFetchedAt);
     } catch (loadError) {

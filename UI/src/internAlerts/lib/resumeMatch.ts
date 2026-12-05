@@ -1,9 +1,17 @@
 // Resume-to-job match scoring for the Job Board. This runs entirely in the
 // browser on the student's saved resume; no role/candidate pair is sent to a
-// model. The percentage is weighted keyword coverage: the resume terms are
-// extracted by section, the role terms come from its title (and any
-// non-generic feed tags), and the two vectors are compared with a small
-// category prior.
+// model.
+//
+// The score is an IDF-weighted keyword similarity, not a probability:
+//   1. Resume terms are extracted by section (skills and titles weigh most).
+//   2. Role terms come from the title plus skills the title implies
+//      ("machine learning" implies python), because the feed has no JD.
+//   3. Rare terms (kubernetes) count more than ubiquitous ones (software)
+//      via IDF computed over the live feed.
+//   4. Coverage (how much of the role you have) carries the score; cosine
+//      similarity (how central those terms are to your resume) refines it.
+//   5. Seniority and field mismatches are penalized so a student resume does
+//      not top-rank staff roles.
 // @ts-expect-error resumeContent is a plain JS module shared with the resume page.
 import { normalizeResumeContent, resumeToLatexPayload } from '../../resume/resumeContent';
 import type { BoardJob } from '../types/jobs';
@@ -15,43 +23,76 @@ const STOP = new Set(
   roles job jobs candidate candidates responsibility responsibilities requirement requirements
   preferred required plus etc via per across including include includes strong good ability skills
   skill knowledge familiarity proficiency proficient excellent great new grad graduate summer fall
-  spring internship intern co op 2024 2025 2026 2027`
+  spring internship intern interns co op 2024 2025 2026 2027`
     .split(/\s+/)
     .filter(Boolean),
 );
 
-// Generic role words carry less evidence than domain words. They still matter,
-// but a title full of them should not look like a perfect match on its own.
+/** Generic title words: real signal, but weak on their own. */
 const TITLE_GENERIC = new Set(
   `engineer engineering software developer development intern internship new grad graduate senior
-  staff lead principal associate summer fall spring co op analyst manager product program`
+  staff lead principal associate junior entry summer fall spring co op analyst manager product
+  program`
     .split(/\s+/)
     .filter(Boolean),
 );
 
+/** Domain terms that actually discriminate one role from another. */
 const TITLE_SPECIFIC = new Set(
   `machine learning ai artificial intelligence data analytics science backend back end frontend
   front end fullstack full stack cloud security cyber embedded firmware infrastructure platform
-  distributed systems system network mobile ios android nlp vision robotics quantitative devops
-  reliability database api web gpu compiler graphics research algorithms algorithm test testing
-  automation kubernetes docker aws azure gcp java python cpp csharp javascript typescript react
-  node sql nosql spark hadoop terraform linux git`
+  distributed system systems network mobile ios android nlp vision robotics quantitative devops
+  reliability database api web gpu compiler graphics research algorithm test testing automation
+  kubernetes docker aws azure gcp java python cpp csharp c javascript typescript react node sql
+  nosql spark hadoop terraform linux git machine learning operations mlops llm genai qa sre
+  microservices kafka redis postgres postgresql spark pytorch tensorflow swift kotlin golang rust
+  scala php ruby rails django flask spring nodejs nextjs html css ios android`
     .split(/\s+/)
     .filter(Boolean),
 );
+
+/** Never stem these: the stemmer would mangle them (kubernetes -> kubernet). */
+const PROTECTED = new Set<string>([
+  ...TITLE_SPECIFIC,
+  ...TITLE_GENERIC,
+  'analytics',
+  'analysis',
+  'physics',
+  'mathematics',
+  'economics',
+  'logistics',
+  'nodejs',
+  'nextjs',
+  'reactjs',
+  'vuejs',
+  'cplusplus',
+  'cplusplus',
+  'cpp',
+  'csharp',
+  'golang',
+  'devops',
+  'mlops',
+  'sre',
+  'qa',
+  'api',
+  'apis',
+  'ios',
+  'aws',
+  'gcp',
+  'azure',
+]);
 
 const NOISE_TAG =
   /^(strong|good|broad swe|adjacent|technical \/ adjacent|unverified flat technical title|explicit title signal|entry-level|not)$/i;
 
-// Aliases are deliberately narrow. They map the short forms students actually
-// use into the same vocabulary as employer titles without inventing meaning.
+/** Canonicalize the short forms students and titles actually use. */
 const ALIASES: Record<string, string[]> = {
   ml: ['phrase:machine learning', 'ml'],
   ai: ['phrase:artificial intelligence', 'ai'],
   llm: ['phrase:large language model', 'llm'],
   llms: ['phrase:large language model', 'llm'],
-  nlp: ['phrase:natural language processing', 'nlp'],
   genai: ['phrase:generative ai', 'genai'],
+  'gen ai': ['phrase:generative ai'],
   mlops: ['phrase:ml ops', 'mlops'],
   swe: ['phrase:software engineer', 'phrase:software engineering', 'swe'],
   js: ['javascript'],
@@ -63,7 +104,9 @@ const ALIASES: Record<string, string[]> = {
   nodejs: ['nodejs'],
   react: ['react'],
   reactjs: ['react'],
+  'react.js': ['react'],
   nextjs: ['nextjs'],
+  'next.js': ['nextjs'],
   postgres: ['postgresql'],
   postgresql: ['postgresql'],
   k8s: ['kubernetes'],
@@ -72,12 +115,15 @@ const ALIASES: Record<string, string[]> = {
   gcp: ['gcp', 'phrase:google cloud'],
   azure: ['azure'],
   qa: ['qa', 'phrase:quality assurance'],
-  sre: ['sre', 'phrase:site reliability engineer', 'phrase:site reliability engineering'],
+  sre: ['sre', 'phrase:site reliability engineer'],
   devops: ['devops'],
   frontend: ['frontend', 'phrase:front end'],
+  'front-end': ['frontend'],
   backend: ['backend', 'phrase:back end'],
+  'back-end': ['backend'],
   fullstack: ['fullstack', 'phrase:full stack'],
-  microservices: ['microservices', 'phrase:micro services'],
+  'full-stack': ['fullstack'],
+  microservices: ['microservices'],
   analysis: ['analytics'],
   analytics: ['analytics'],
   developer: ['develop'],
@@ -86,6 +132,30 @@ const ALIASES: Record<string, string[]> = {
   researcher: ['research'],
   consultant: ['consult'],
   manager: ['manage'],
+  testing: ['test'],
+  automated: ['automation'],
+  golang: ['golang', 'go'],
+  cpp: ['cpp'],
+  csharp: ['csharp'],
+  'c/c++': ['cpp', 'c'],
+  'rust/c++': ['rust', 'cpp'],
+  cicd: ['phrase:ci cd'],
+  'ci/cd': ['phrase:ci cd'],
+  rest: ['phrase:rest api', 'api'],
+  graphql: ['graphql', 'api'],
+  etl: ['etl', 'phrase:data pipeline'],
+  nlp: ['nlp', 'phrase:natural language processing'],
+  cv: ['phrase:computer vision'],
+  rl: ['phrase:reinforcement learning'],
+  // Plural forms that stemming must not leave split (both sides are protected
+  // vocabulary, so without these "systems" never meets resume "system").
+  systems: ['system'],
+  services: ['service'],
+  operations: ['operation'],
+  networks: ['network'],
+  apis: ['api'],
+  models: ['model'],
+  pipelines: ['pipeline', 'phrase:data pipeline'],
 };
 
 const PHRASES = [
@@ -94,6 +164,7 @@ const PHRASES = [
   'artificial intelligence',
   'data science',
   'data engineering',
+  'data analysis',
   'data analytics',
   'data pipeline',
   'data pipelines',
@@ -171,65 +242,110 @@ const PHRASES = [
   'financial modeling',
 ];
 
+/**
+ * Skills a title implies, so "frontend engineer" can match a resume that says
+ * React/TypeScript without saying "frontend". Implied terms weigh less than
+ * literal title terms: matching them helps, missing them hurts only a little.
+ */
+const ROLE_IMPLIED: Array<[RegExp, string[]]> = [
+  [/machine learning|deep learning|\bml\b/, ['python', 'phrase:machine learning', 'pytorch', 'tensorflow', 'statistics']],
+  [/artificial intelligence|\bai\b|generative ai|llm/, ['python', 'phrase:artificial intelligence', 'phrase:machine learning', 'pytorch']],
+  [/natural language|nlp/, ['python', 'nlp', 'phrase:natural language processing', 'phrase:machine learning']],
+  [/computer vision/, ['python', 'phrase:computer vision', 'pytorch', 'phrase:machine learning']],
+  [/data engineer|data platform|data pipeline/, ['sql', 'python', 'spark', 'etl', 'phrase:data pipeline', 'phrase:data engineering']],
+  [/data scientist/, ['python', 'statistics', 'phrase:machine learning', 'sql', 'phrase:data science']],
+  [/data analyst|analytics|business intelligence/, ['sql', 'python', 'analytics', 'tableau', 'excel']],
+  [/frontend|front end|web\b|ui\b.*engineer|client platform/, ['javascript', 'typescript', 'react', 'html', 'css', 'frontend']],
+  [/\bbackend\b|back end|server/, ['python', 'java', 'nodejs', 'sql', 'api', 'backend', 'microservices']],
+  [/full.?stack/, ['javascript', 'typescript', 'react', 'nodejs', 'sql', 'fullstack']],
+  [/\bmobile\b/, ['swift', 'kotlin', 'ios', 'android', 'react native']],
+  [/\bios\b/, ['swift', 'ios', 'xcode']],
+  [/\bandroid\b/, ['kotlin', 'java', 'android']],
+  [/devops|sre|platform engineer|infrastructure|reliability/, ['docker', 'kubernetes', 'aws', 'linux', 'phrase:ci cd', 'terraform']],
+  [/cloud/, ['aws', 'docker', 'kubernetes', 'cloud']],
+  [/embedded|firmware|hardware/, ['c', 'cpp', 'firmware', 'embedded', 'rtos']],
+  [/security|cyber|infosec/, ['security', 'network', 'cryptography', 'linux']],
+  [/distributed|systems|infrastructure|platform/, ['phrase:distributed systems', 'microservices', 'docker', 'kubernetes', 'systems']],
+  [/\bapi\b/, ['api', 'phrase:rest api', 'nodejs', 'python']],
+  [/database|sql/, ['sql', 'postgresql', 'database']],
+  [/test|qa|quality/, ['test', 'phrase:quality assurance', 'phrase:test automation', 'selenium', 'pytest']],
+  [/network/, ['network', 'tcp', 'linux']],
+  [/robotics/, ['python', 'cpp', 'ros', 'phrase:computer vision']],
+  [/quant|trading/, ['python', 'statistics', 'cpp', 'mathematics']],
+  [/product/, ['product', 'analytics', 'sql', 'stakeholder management']],
+];
+
+const SENIOR_RE = /\b(senior|sr\.?|staff|principal|lead|manager|director|vp|vice president|chief|architect|distinguished|partner)\b/i;
+const ENTRY_RE = /\b(intern|internship|co-?op|new grad|entry|junior|university|grad)\b/i;
+
 type TermVector = Map<string, number>;
 const JOB_VECTORS = new Map<string, TermVector>();
+
+/* Corpus IDF: rare terms count more than ubiquitous ones. */
+let CORPUS_N = 0;
+let CORPUS_VERSION = 0;
+const CORPUS_DF = new Map<string, number>();
+const CORPUS_IDF = new Map<string, number>();
+let CORPUS_MEDIAN_IDF = 3;
+
+function idfOf(term: string): number {
+  return CORPUS_IDF.get(term) ?? CORPUS_MEDIAN_IDF;
+}
+
+/** Recompute document frequencies over the live feed. Cheap for ~2k roles. */
+export function updateMatchCorpus(jobs: BoardJob[]): void {
+  CORPUS_N = jobs.length;
+  CORPUS_VERSION += 1;
+  CORPUS_DF.clear();
+  CORPUS_IDF.clear();
+  JOB_VECTORS.clear();
+  JOB_IMPLIED.clear();
+  if (jobs.length === 0) {
+    CORPUS_MEDIAN_IDF = 3;
+    return;
+  }
+  for (const job of jobs) {
+    const base = jobBaseVector(job);
+    for (const term of base.keys()) {
+      CORPUS_DF.set(term, (CORPUS_DF.get(term) || 0) + 1);
+    }
+  }
+  const values: number[] = [];
+  for (const [term, df] of CORPUS_DF) {
+    const idf = Math.log(1 + CORPUS_N / (1 + df)) + 1;
+    CORPUS_IDF.set(term, idf);
+    values.push(idf);
+  }
+  values.sort((a, b) => a - b);
+  CORPUS_MEDIAN_IDF = values.length > 0 ? values[Math.floor(values.length / 2)] : 3;
+}
+
+export function matchCorpusVersion(): number {
+  return CORPUS_VERSION;
+}
 
 const CATEGORY_KEYWORDS: Array<[string, string[]]> = [
   [
     'Machine Learning and AI',
     [
-      'machine learning',
-      'artificial intelligence',
-      'deep learning',
-      'computer vision',
-      'natural language processing',
-      'data scientist',
-      'ml engineer',
-      'ai engineer',
-      'generative ai',
-      'large language model',
-      ' llm ',
-      ' nlp ',
-      ' ml ',
-      ' ai ',
+      'machine learning', 'artificial intelligence', 'deep learning', 'computer vision',
+      'natural language processing', 'data scientist', 'ml engineer', 'ai engineer',
+      'generative ai', 'large language model', ' llm ', ' nlp ', ' ml ', ' ai ',
     ],
   ],
   [
     'Data Analysis',
     [
-      'data analyst',
-      'analytics',
-      'business intelligence',
-      'data engineer',
-      'data engineering',
-      'data platform',
-      'data pipeline',
-      'data warehouse',
-      ' etl ',
-      ' sql ',
+      'data analyst', 'analytics', 'business intelligence', 'data engineer',
+      'data engineering', 'data platform', 'data pipeline', 'data warehouse', ' etl ', ' sql ',
     ],
   ],
   [
     'Software Engineering',
     [
-      'software',
-      'developer',
-      'frontend',
-      'front end',
-      'backend',
-      'back end',
-      'full stack',
-      'fullstack',
-      'mobile',
-      'swe',
-      'platform',
-      'infrastructure',
-      'devops',
-      'site reliability',
-      'embedded',
-      'firmware',
-      'cloud',
-      ' api ',
+      'software', 'developer', 'frontend', 'front end', 'backend', 'back end',
+      'full stack', 'fullstack', 'mobile', 'swe', 'platform', 'infrastructure',
+      'devops', 'site reliability', 'embedded', 'firmware', 'cloud', ' api ',
     ],
   ],
   ['Cybersecurity', ['security', 'cyber', 'infosec', 'information security']],
@@ -238,17 +354,8 @@ const CATEGORY_KEYWORDS: Array<[string, string[]]> = [
   [
     'Engineering and Development',
     [
-      'engineer',
-      'engineering',
-      'systems',
-      'hardware',
-      'mechanical',
-      'electrical',
-      'civil',
-      'chemical',
-      'manufacturing',
-      'operations',
-      'research',
+      'engineer', 'engineering', 'systems', 'hardware', 'mechanical', 'electrical',
+      'civil', 'chemical', 'manufacturing', 'operations', 'research',
     ],
   ],
 ];
@@ -257,18 +364,23 @@ function normalizeText(value: string): string {
   return String(value || '')
     .toLowerCase()
     .replace(/&/g, ' and ')
+    .replace(/c\+\+/g, ' cpp ')
+    .replace(/c#/g, ' csharp ')
     .replace(/[^a-z0-9+#]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
 
 function stem(word: string): string {
+  if (PROTECTED.has(word)) return word;
   if (word.length <= 4 || /[+#]$/.test(word)) return word;
-  if (word.endsWith('ies')) return `${word.slice(0, -3)}y`;
-  if (word.endsWith('ing') && word.length > 5) return word.slice(0, -3);
-  if (word.endsWith('ment') && word.length > 6) return word.slice(0, -4);
-  if (word.endsWith('ed') && word.length > 4) return word.slice(0, -2);
-  if (word.endsWith('es') && word.length > 4) return word.slice(0, -2);
+  if (word.endsWith('ies') && word.length > 5) return `${word.slice(0, -3)}y`;
+  if (word.endsWith('ing') && word.length > 6) return word.slice(0, -3);
+  if (word.endsWith('ment') && word.length > 7) return word.slice(0, -4);
+  if (word.endsWith('ed') && word.length > 5) return word.slice(0, -2);
+  if (word.endsWith('es') && word.length > 5 && /(ches|shes|sses|xes|zes)$/.test(word)) {
+    return word.slice(0, -2);
+  }
   if (word.endsWith('s') && !word.endsWith('ss') && word.length > 3) return word.slice(0, -1);
   return word;
 }
@@ -323,7 +435,18 @@ function titleTokenWeight(term: string): number {
   return 0.9;
 }
 
-function jobVector(job: BoardJob): TermVector {
+/** Terms we recognize as skills. Anything else in a title is usually a team or
+ * product name (DeepMind, ChatGPT, Behavior) and must not dominate the score
+ * just because it is rare. */
+function isSkillTerm(term: string): boolean {
+  if (term.startsWith('phrase:')) return true;
+  return TITLE_SPECIFIC.has(term) || TITLE_GENERIC.has(term);
+}
+
+/** Literal title terms (what the score covers). Cached by role id. */
+const JOB_IMPLIED = new Map<string, TermVector>();
+
+function jobBaseVector(job: BoardJob): TermVector {
   const key = `${job.id}:${job.title}`;
   const cached = JOB_VECTORS.get(key);
   if (cached) return cached;
@@ -331,9 +454,34 @@ function jobVector(job: BoardJob): TermVector {
   const vector: TermVector = new Map();
   addText(vector, job.title, 1, titleTokenWeight);
   for (const tag of job.tags || []) {
-    if (!NOISE_TAG.test(tag.trim())) addText(vector, tag, 0.8);
+    const trimmed = tag.trim();
+    if (!trimmed || NOISE_TAG.test(trimmed)) continue;
+    addText(vector, trimmed, 0.6);
   }
   JOB_VECTORS.set(key, vector);
+  return vector;
+}
+
+/**
+ * Skills the title implies ("frontend" implies React). Matched implied skills
+ * add a small bonus; missing ones never sink the score, because the feed has
+ * no JD to prove the role actually needs them.
+ */
+function jobImpliedVector(job: BoardJob): TermVector {
+  const key = `${job.id}:${job.title}`;
+  const cached = JOB_IMPLIED.get(key);
+  if (cached) return cached;
+
+  const vector: TermVector = new Map();
+  const titleLower = ` ${normalizeText(job.title)} `;
+  for (const [pattern, skills] of ROLE_IMPLIED) {
+    if (pattern.test(titleLower)) {
+      for (const skill of skills) {
+        addTerm(vector, skill.startsWith('phrase:') ? skill : stem(skill), 0.35);
+      }
+    }
+  }
+  JOB_IMPLIED.set(key, vector);
   return vector;
 }
 
@@ -491,49 +639,102 @@ export function explainJobMatch(
   profile: ResumeProfile | null,
 ): JobMatchDetails | null {
   if (!profile || profile.vector.size === 0) return null;
-  const role = jobVector(job);
-  if (role.size === 0) return null;
+  const literal = jobBaseVector(job);
+  if (literal.size === 0) return null;
+  const implied = jobImpliedVector(job);
+
+  const hasCorpus = CORPUS_N > 0;
+  const weigh = (term: string, jobWeight: number): number => {
+    let idf = hasCorpus ? idfOf(term) : 1;
+    let weight = jobWeight;
+    if (!isSkillTerm(term)) {
+      // Team/product names: keep them visible in the evidence, but cap their
+      // influence so missing "deepmind" cannot sink an otherwise strong match.
+      weight = Math.min(weight, 0.4);
+      idf = Math.min(idf, 2.5);
+    }
+    return weight * idf;
+  };
 
   let total = 0;
   let matched = 0;
   let matchedTerms = 0;
-  let specificWeight = 0;
-  let neutralWeight = 0;
-  let genericWeight = 0;
+  let dot = 0;
+  let jobNormSq = 0;
   const matchedEntries: Array<[string, number]> = [];
   const missingEntries: Array<[string, number]> = [];
 
-  for (const [term, weight] of role) {
-    total += weight;
-    if (profile.vector.has(term)) {
-      matched += weight;
+  for (const [term, jobWeight] of literal) {
+    const weighted = weigh(term, jobWeight);
+    total += weighted;
+    jobNormSq += weighted * weighted;
+    const resumeWeight = profile.vector.get(term) || 0;
+    if (resumeWeight > 0) {
+      matched += weighted;
       matchedTerms += 1;
-      matchedEntries.push([term, weight]);
+      dot += weighted * resumeWeight * idfOf(term);
+      matchedEntries.push([term, weighted]);
     } else {
-      missingEntries.push([term, weight]);
-    }
-    if (term.startsWith('phrase:') || TITLE_SPECIFIC.has(term)) {
-      specificWeight += weight;
-    } else if (TITLE_GENERIC.has(term)) {
-      genericWeight += weight;
-    } else {
-      neutralWeight += weight;
+      missingEntries.push([term, weighted]);
     }
   }
   if (total === 0) return null;
 
-  // A title made only of "software engineer" is fully covered by almost every
-  // software resume. Evidence weighting keeps that from looking like a perfect
-  // match while still letting specific titles reach the top band.
-  const evidence = specificWeight + neutralWeight * 0.5 + genericWeight * 0.2;
-  const confidence = Math.min(1, evidence / 3.8);
+  // Implied skills are bonus-only: matching "docker" on a platform role helps,
+  // but the feed never proves the role needs it, so missing it never hurts.
+  let impliedTotal = 0;
+  let impliedMatched = 0;
+  for (const [term, jobWeight] of implied) {
+    const weighted = weigh(term, jobWeight);
+    impliedTotal += weighted;
+    jobNormSq += weighted * weighted;
+    const resumeWeight = profile.vector.get(term) || 0;
+    if (resumeWeight > 0) {
+      impliedMatched += weighted;
+      matchedTerms += 1;
+      dot += weighted * resumeWeight * idfOf(term);
+      matchedEntries.push([term, weighted]);
+    } else {
+      missingEntries.push([term, weighted]);
+    }
+  }
+  const impliedBonus =
+    impliedTotal > 0 ? (impliedMatched / impliedTotal) * 8 : 0;
+
+  let resumeNormSq = 0;
+  for (const [, resumeWeight] of profile.vector) {
+    // Norm uses the median IDF so resume-only terms do not inflate it.
+    const weighted = resumeWeight * CORPUS_MEDIAN_IDF;
+    resumeNormSq += weighted * weighted;
+  }
+  const cosine =
+    resumeNormSq > 0 && jobNormSq > 0
+      ? dot / (Math.sqrt(resumeNormSq) * Math.sqrt(jobNormSq))
+      : 0;
+
   const coverage = matched / total;
-  const categoryMatch = profile.categories.has(categoryOf(job.title));
-  const depthBonus = matchedTerms >= 5 ? 5 : matchedTerms >= 3 ? 3 : 0;
+  // Generic titles ("software engineer") carry little IDF evidence, so they
+  // cannot reach the top band on coverage alone.
+  const confidence = Math.min(1, total / 14);
+  const category = categoryOf(job.title);
+  const categoryMatch = profile.categories.has(category);
+  const categoryMismatch =
+    category !== 'Other' &&
+    profile.categories.size > 0 &&
+    ![...profile.categories].some((c) => c === category);
+  const seniorPenalty = SENIOR_RE.test(job.title) ? -12 : 0;
+  const entryBonus = ENTRY_RE.test(job.title) ? 2 : 0;
+  const depthBonus = matchedTerms >= 6 ? 4 : matchedTerms >= 4 ? 2 : 0;
+
   const raw =
-    coverage * 100 * (0.55 + 0.45 * confidence) +
-    (categoryMatch ? 8 : 0) +
-    depthBonus;
+    coverage * 80 * (0.5 + 0.5 * confidence) +
+    impliedBonus +
+    Math.min(12, Math.max(0, cosine) * 40) +
+    (categoryMatch ? 5 : 0) +
+    (categoryMismatch ? -6 : 0) +
+    depthBonus +
+    seniorPenalty +
+    entryBonus;
   const score = Math.max(0, Math.min(97, Math.round(raw)));
 
   return {
@@ -549,7 +750,7 @@ export function explainJobMatch(
   };
 }
 
-/** A 0–100 weighted keyword-coverage score, or null without a saved resume. */
+/** A 0–97 IDF-weighted keyword score, or null without a saved resume. */
 export function scoreJob(job: BoardJob, profile: ResumeProfile | null): number | null {
   return explainJobMatch(job, profile)?.score ?? null;
 }
