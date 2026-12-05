@@ -4,13 +4,20 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 // MapLibre builds its worker's address at runtime, so the bundler never sees
 // the file. Ship it as an asset and point MapLibre at it.
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
-import { ArrowLeft, ArrowUpRight, Building2, UtensilsCrossed, X } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, Building2, Satellite, UtensilsCrossed, X } from 'lucide-react';
 import BuildingsPanel from './BuildingsPanel';
 import FoodPanel, { FoodCard } from './FoodPanel';
 import { BUILDINGS, KIND_LABELS, buildingByCode, directionsUrl, searchBuildings } from './buildings';
 import { FoodApiError, NO_FILTERS, cuisineFacets, fetchFood, filterFood, readSaved, writeSaved } from './food';
 import {
+  AERIAL_LAYER_ID,
+  AERIAL_SOURCE_ID,
+  BUILDING_LIGHT,
+  SKY,
   STYLE_URL,
+  aerialLayer,
+  aerialSource,
+  buildingColor,
   boundsContain,
   boundsOfPoints,
   coverZoom,
@@ -18,9 +25,11 @@ import {
   extrusionLayer,
   padBounds,
   prefersReducedMotion,
+  readMapGround,
   readMapMode,
   toLngLatBounds,
   webglAvailable,
+  writeMapGround,
   writeMapMode,
 } from './mapView';
 
@@ -146,6 +155,10 @@ export default function CampusMapPage({ onBack, focusCode = null, showFood = tru
   const [tilesDown, setTilesDown] = useState(false);
   const [mode, setMode] = useState(() => readMapMode() ?? (prefersReducedMotion() ? '2d' : '3d'));
   const [has3d, setHas3d] = useState(null);
+  // The ground under the buildings: the aerial photo, or the plain vector map.
+  const [ground, setGround] = useState(readMapGround);
+  const groundRef = useRef(ground);
+  useEffect(() => { groundRef.current = ground; }, [ground]);
   const view = mode === '3d' && has3d !== false ? '3d' : '2d';
   const viewRef = useRef(view);
   const navRef = useRef(null);
@@ -281,11 +294,26 @@ export default function CampusMapPage({ onBack, focusCode = null, showFood = tru
     map.on('load', () => {
       loaded = true;
       setTilesDown(false);
+      const firstSymbol = map.getStyle().layers.find((l) => l.type === 'symbol')?.id;
+      // The photo goes in first so it sits below the buildings, and above the
+      // basemap's flat fills and roads; place and street labels stay on top. A
+      // failed tile only logs (see the error handler) and the basemap shows.
+      try {
+        map.addSource(AERIAL_SOURCE_ID, aerialSource(padBounds(AREA, 1.5)));
+        map.addLayer(aerialLayer(groundRef.current === 'aerial'), firstSymbol);
+      } catch (err) {
+        console.warn('Campus map: aerial photo is off', err);
+      }
+      try {
+        map.setLight(BUILDING_LIGHT);
+        map.setSky(SKY);
+      } catch (err) {
+        console.warn('Campus map: light and sky are off', err);
+      }
       if (map.getSource('openmaptiles')) {
-        const firstSymbol = map.getStyle().layers.find((l) => l.type === 'symbol')?.id;
         // Added in the current mode: the mode effect does not re-run for a
         // flat map, so a 2D map must not start with the buildings showing.
-        const layer = extrusionLayer();
+        const layer = extrusionLayer(buildingColor(groundRef.current, document.documentElement.classList.contains('dark')));
         map.addLayer({ ...layer, layout: { visibility: viewRef.current === '3d' ? 'visible' : 'none' } }, firstSymbol);
         setHas3d(true);
       } else {
@@ -360,6 +388,33 @@ export default function CampusMapPage({ onBack, focusCode = null, showFood = tru
     navRef.current = new maplibregl.NavigationControl({ showCompass: is3d, visualizePitch: is3d });
     map.addControl(navRef.current, 'top-right');
   }, [view, canDraw]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (map?.getLayer(AERIAL_LAYER_ID)) {
+      map.setLayoutProperty(AERIAL_LAYER_ID, 'visibility', ground === 'aerial' ? 'visible' : 'none');
+    }
+  }, [ground, canDraw]);
+
+  // Roofs follow the theme too: see buildingColor.
+  useEffect(() => {
+    const map = mapRef.current;
+    const root = document.documentElement;
+    const apply = () => {
+      if (map?.getLayer('campus-3d-buildings')) {
+        map.setPaintProperty('campus-3d-buildings', 'fill-extrusion-color', buildingColor(ground, root.classList.contains('dark')));
+      }
+    };
+    apply();
+    const mo = new MutationObserver(apply);
+    mo.observe(root, { attributes: true, attributeFilter: ['class'] });
+    return () => mo.disconnect();
+  }, [ground, has3d, canDraw]);
+
+  const chooseGround = (next) => {
+    setGround(next);
+    writeMapGround(next);
+  };
 
   const chooseMode = (next) => {
     setMode(next);
@@ -510,7 +565,7 @@ export default function CampusMapPage({ onBack, focusCode = null, showFood = tru
             {/* MapLibre's CSS makes its container position: relative, outside any
                 cascade layer, so it beats Tailwind's .absolute. The wrapper does
                 the positioning, and `isolate` keeps pins under the overlays. */}
-            <div className="campus-map absolute inset-0 isolate">
+            <div className={`campus-map absolute inset-0 isolate${ground === 'aerial' ? ' is-aerial' : ''}`}>
               <div ref={mapEl} className="h-full w-full" aria-label="Map of the SJSU campus" role="region" />
             </div>
             {(!canDraw || initFailed || tilesDown) && (
@@ -518,21 +573,35 @@ export default function CampusMapPage({ onBack, focusCode = null, showFood = tru
                 {!canDraw || initFailed ? NO_WEBGL : TILES_DOWN}
               </p>
             )}
-            {has3d === true && (
-              <button
-                type="button"
-                aria-pressed={mode === '3d'}
-                aria-label="3D buildings"
-                title={mode === '3d' ? 'Switch to a flat map' : 'Show buildings in 3D'}
-                onClick={() => chooseMode(mode === '3d' ? '2d' : '3d')}
-                className={`absolute right-[10px] z-[400] h-[29px] w-[29px] rounded border text-[11px] font-bold shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-                  view === '3d' ? 'top-[108px]' : 'top-[78px]'
-                } ${
-                  mode === '3d' ? 'border-primary bg-primary text-on-brand' : 'border-border-color bg-bg-surface text-text-primary hover:bg-bg-hover'
-                }`}
-              >
-                3D
-              </button>
+            {has3d !== null && (
+              <div className={`absolute right-[10px] z-[400] flex flex-col gap-[5px] ${view === '3d' ? 'top-[108px]' : 'top-[78px]'}`}>
+                {has3d === true && (
+                  <button
+                    type="button"
+                    aria-pressed={mode === '3d'}
+                    aria-label="3D buildings"
+                    title={mode === '3d' ? 'Switch to a flat map' : 'Show buildings in 3D'}
+                    onClick={() => chooseMode(mode === '3d' ? '2d' : '3d')}
+                    className={`h-[29px] w-[29px] rounded border text-[11px] font-bold shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                      mode === '3d' ? 'border-primary bg-primary text-on-brand' : 'border-border-color bg-bg-surface text-text-primary hover:bg-bg-hover'
+                    }`}
+                  >
+                    3D
+                  </button>
+                )}
+                <button
+                  type="button"
+                  aria-pressed={ground === 'aerial'}
+                  aria-label="Aerial photo"
+                  title={ground === 'aerial' ? 'Switch to the plain map' : 'Show the aerial photo'}
+                  onClick={() => chooseGround(ground === 'aerial' ? 'map' : 'aerial')}
+                  className={`flex h-[29px] w-[29px] items-center justify-center rounded border shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                    ground === 'aerial' ? 'border-primary bg-primary text-on-brand' : 'border-border-color bg-bg-surface text-text-primary hover:bg-bg-hover'
+                  }`}
+                >
+                  <Satellite size={15} aria-hidden="true" />
+                </button>
+              </div>
             )}
             {tab === 'food' && (
               <div aria-hidden="true" className="pointer-events-none absolute left-3 top-3 z-[400] flex items-center gap-3 rounded-md border border-border-color bg-bg-surface/95 px-2.5 py-1.5 text-[11.5px] text-text-secondary shadow-sm">

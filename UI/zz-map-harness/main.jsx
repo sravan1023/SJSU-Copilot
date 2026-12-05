@@ -10,6 +10,8 @@ const qs = new URLSearchParams(location.search);
 if (qs.get('dark')) document.documentElement.classList.add('dark');
 if (qs.get('mode')) localStorage.setItem('sjsu-copilot-map-mode', qs.get('mode'));
 else localStorage.removeItem('sjsu-copilot-map-mode');
+if (qs.get('ground')) localStorage.setItem('sjsu-copilot-map-ground', qs.get('ground'));
+else localStorage.removeItem('sjsu-copilot-map-ground');
 const log = [];
 const pre = document.createElement('pre');
 pre.id = 'harness-log';
@@ -24,7 +26,7 @@ maplibregl.Map.prototype.fire = function (ev, ...rest) {
   const t = typeof ev === 'string' ? ev : ev?.type;
   if (['load', 'style.load', 'error', 'idle'].includes(t)) {
     put(`${Math.round(performance.now())}ms ${t}${t === 'error' ? ': ' + (ev.error?.message || ev.error) : ''}` +
-      (t === 'idle' ? ` pitch=${this.getPitch().toFixed(0)} zoom=${this.getZoom().toFixed(2)} layer3d=${this.getLayer('campus-3d-buildings') ? this.getLayoutProperty('campus-3d-buildings', 'visibility') ?? 'visible' : 'none'}` : ''));
+      (t === 'idle' ? ` pitch=${this.getPitch().toFixed(0)} zoom=${this.getZoom().toFixed(2)} aerial=${this.getLayer('campus-aerial') ? this.getLayoutProperty('campus-aerial', 'visibility') ?? 'visible' : 'none'} attrib=${(document.querySelector('.maplibregl-ctrl-attrib-inner')?.textContent || '').slice(0, 260)} layer3d=${this.getLayer('campus-3d-buildings') ? this.getLayoutProperty('campus-3d-buildings', 'visibility') ?? 'visible' : 'none'}` : ''));
   }
   return fire.call(this, ev, ...rest);
 };

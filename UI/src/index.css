@@ -479,9 +479,19 @@ div[data-radix-portal] > * {
   font-family: var(--font-sans);
   background: var(--bg-main);
 }
+/* The credit sits on busy photo, so it gets a near-solid light bar in both themes. */
+.campus-map .maplibregl-ctrl-attrib {
+  background: rgba(255, 255, 255, 0.88);
+}
+.campus-map .maplibregl-ctrl-attrib,
+.campus-map .maplibregl-ctrl-attrib a {
+  color: #1f2937;
+}
+
 /* Dark mode: the light basemap, inverted to sit on navy. Markers and controls
-   are separate elements, so they keep their colours. */
-.dark .maplibregl-canvas {
+   are separate elements, so they keep their colours. The aerial photo is never
+   inverted. */
+.dark .campus-map:not(.is-aerial) .maplibregl-canvas {
   filter: invert(1) hue-rotate(180deg) brightness(0.92) contrast(0.88);
 }
 
