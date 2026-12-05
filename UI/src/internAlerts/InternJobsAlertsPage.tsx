@@ -353,6 +353,18 @@ export default function InternJobsAlertsPage({
     }
     if (newOnly) list = list.filter(isNewJob);
     if (remoteOnly) list = list.filter((job) => job.remote_status === 'remote');
+    const excludedTerms = excludeQuery
+      .split(',')
+      .map((term) => term.trim().toLowerCase())
+      .filter(Boolean);
+    if (excludedTerms.length > 0) {
+      list = list.filter(
+        (job) =>
+          !excludedTerms.some((term) =>
+            `${job.title} ${job.company}`.toLowerCase().includes(term),
+          ),
+      );
+    }
     const needle = query.trim().toLowerCase();
     if (needle) {
       list = list.filter((job) =>
@@ -370,9 +382,11 @@ export default function InternJobsAlertsPage({
       }
       return postedTime(b) - postedTime(a);
     });
-  }, [jobs, selectedCategory, newOnly, remoteOnly, query, sortBy, resumeProfile]);
+  }, [jobs, selectedCategory, newOnly, remoteOnly, excludeQuery, query, sortBy, resumeProfile]);
 
-  const hasFilters = Boolean(query.trim() || selectedCategory || newOnly || remoteOnly);
+  const hasFilters = Boolean(
+    query.trim() || excludeQuery.trim() || selectedCategory || newOnly || remoteOnly,
+  );
   const roleCountLabel =
     totalRoles > jobs.length + 50
       ? `${jobs.length.toLocaleString()}+`
@@ -385,6 +399,7 @@ export default function InternJobsAlertsPage({
 
   const clearFilters = () => {
     setQuery('');
+    setExcludeQuery('');
     setSelectedCategory(null);
     setNewOnly(false);
     setRemoteOnly(false);
