@@ -119,6 +119,16 @@ export function linksIn(value) {
   return links;
 }
 
+// \resumeSubheading has four slots. Jake's original fills them
+// {School}{City, ST}{Degree}{Dates}; this app's export and many forks put the
+// dates top right instead. Take the dates from whichever slot reads as dates.
+const DATES_RE = /\b(?:19|20)\d{2}\b|\b(?:present|current|now|expected)\b/i;
+
+function datesAndLocation(entry) {
+  if (!DATES_RE.test(entry.b) && DATES_RE.test(entry.d)) return { dates: entry.d, location: entry.b };
+  return { dates: entry.b, location: entry.d };
+}
+
 function splitEntries(body) {
   const re = /\\resume(Entry|Subheading)\s*\{([^{}]*)\}\s*\{([^{}]*)\}\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g;
   const entries = [];
@@ -245,12 +255,25 @@ function parseHeader(preamble) {
   };
 }
 
+/** "**Languages**: Python" or "**Languages:** Python" → "Languages: Python",
+ *  the form the Skills editor reads and writes. */
+function plainSkillRow(line) {
+  const bold = line.match(/^\*\*(.+?)\*\*\s*:?\s*(.*)$/);
+  if (!bold || !bold[2]) return line;
+  return `${bold[1].replace(/:\s*$/, '').trim()}: ${bold[2].trim()}`;
+}
+
 function parseSkills(body) {
   return body
     .replace(/\\resumeTextStart(?:\\small)?/g, '')
     .replace(/\\resumeTextEnd/g, '')
+    // Jake's original wraps the rows in \begin{itemize}[leftmargin=…] and
+    // \small{\item{…}}; drop the wrapper so its options don't become a skill.
+    .replace(/\\begin\{itemize\}(?:\[[^\]]*\])?/g, '')
+    .replace(/\\end\{itemize\}/g, '')
+    .replace(/\\(?:small|item)\b/g, '')
     .split(/\\\\/)
-    .map((line) => cleanInline(line))
+    .map((line) => plainSkillRow(cleanInline(line)))
     .filter(Boolean);
 }
 
@@ -284,11 +307,8 @@ export function parseLatexResume(source) {
     if (/^(education)$/.test(lower)) {
       const lines = [];
       for (const entry of splitEntries(body)) {
-        const school = entry.macro === 'Entry' ? entry.a : entry.a;
-        const dates = entry.b;
-        const degree = entry.macro === 'Entry' ? entry.c : entry.c;
-        const location = entry.macro === 'Entry' ? entry.d : entry.d;
-        const canonical = formatEducationEntry({ institution: school, dates, degree, location });
+        const { dates, location } = datesAndLocation(entry);
+        const canonical = formatEducationEntry({ institution: entry.a, dates, degree: entry.c, location });
         if (canonical) lines.push(createLine(canonical, 'entry'));
         for (const detail of itemsIn(entry.body)) lines.push(createLine(detail, 'bullet'));
       }
@@ -299,11 +319,12 @@ export function parseLatexResume(source) {
       const lines = [];
       for (const entry of splitEntries(body)) {
         const isJake = entry.macro === 'Subheading';
+        const { dates, location } = datesAndLocation(entry);
         const canonical = formatExperienceEntry({
           company: isJake ? entry.c : entry.a,
-          dates: entry.b,
+          dates,
           role: isJake ? entry.a : entry.c,
-          location: entry.d,
+          location,
         });
         if (canonical) lines.push(createLine(canonical, 'entry'));
         for (const bullet of itemsIn(entry.body)) lines.push(createLine(bullet, 'bullet'));
@@ -315,11 +336,12 @@ export function parseLatexResume(source) {
       const lines = [];
       for (const entry of splitEntries(body)) {
         const isJake = entry.macro === 'Subheading';
+        const { dates, location } = datesAndLocation(entry);
         const canonical = formatExperienceEntry({
           company: isJake ? entry.c : entry.a,
-          dates: entry.b,
+          dates,
           role: isJake ? entry.a : entry.c,
-          location: entry.d,
+          location,
         });
         if (canonical) lines.push(createLine(canonical, 'entry'));
         for (const bullet of itemsIn(entry.body)) lines.push(createLine(bullet, 'bullet'));
