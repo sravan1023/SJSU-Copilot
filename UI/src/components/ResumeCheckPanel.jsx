@@ -37,7 +37,7 @@ function ScoreRing({ score, band, hint }) {
         <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${style.chip}`}>
           {band}
         </span>
-        <p className="mt-1.5 max-w-sm text-[12px] leading-relaxed text-text-secondary">
+        <p className="mt-1.5 max-w-sm text-[13px] leading-relaxed text-text-secondary">
           {hint}
         </p>
       </div>
@@ -48,14 +48,14 @@ function ScoreRing({ score, band, hint }) {
 function Finding({ finding, onFix }) {
   const must = finding.level === 'must';
   return (
-    <li className="flex items-start gap-2.5 rounded-lg border border-border-color bg-bg-main px-3 py-2.5">
+    <li className="flex items-start gap-3 border-t border-border-color py-3 first:border-t-0 first:pt-1">
       {must ? (
         <AlertTriangle size={14} aria-hidden="true" className="mt-0.5 shrink-0 text-danger" />
       ) : (
         <Sparkles size={14} aria-hidden="true" className="mt-0.5 shrink-0 text-primary" />
       )}
       <div className="min-w-0 flex-1">
-        <p className="text-[12px] font-semibold text-text-primary">
+        <p className="text-[13.5px] font-semibold text-text-primary">
           {finding.title}
           <span
             className={`ml-2 inline-flex items-center rounded-full px-1.5 py-px align-middle text-[9px] font-bold uppercase tracking-wide ${
@@ -65,14 +65,14 @@ function Finding({ finding, onFix }) {
             {must ? 'Must fix' : 'Tip'}
           </span>
         </p>
-        <p className="mt-0.5 text-[11px] leading-relaxed text-text-secondary">{finding.detail}</p>
+        <p className="mt-0.5 text-[12.5px] leading-relaxed text-text-secondary">{finding.detail}</p>
       </div>
       <button
         type="button"
         onClick={onFix}
-        className="inline-flex shrink-0 items-center gap-0.5 rounded px-1.5 py-1 text-[11px] font-medium text-primary hover:bg-primary-soft/40"
+        className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[12.5px] font-medium text-primary hover:bg-primary-soft/50"
       >
-        Fix <ArrowRight size={11} aria-hidden="true" />
+        Fix <ArrowRight size={13} aria-hidden="true" />
       </button>
     </li>
   );
@@ -82,53 +82,51 @@ export default function ResumeCheckPanel({ report, onFix }) {
   const { score, band, mustFix, tips, categories, words } = report;
   return (
     <div className="space-y-4 pb-2">
-      <section className="rounded-2xl border border-border-color bg-bg-surface p-5">
+      <section className="rounded-lg border border-border-color bg-bg-surface p-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <ScoreRing score={score} band={band.label} hint={band.hint} />
           <dl className="flex shrink-0 gap-6 text-center">
             <div>
-              <dt className="text-[10px] font-semibold uppercase tracking-[0.12em] text-text-secondary">
+              <dt className="text-[12px] font-medium text-text-secondary">
                 Must fix
               </dt>
-              <dd className="mt-0.5 font-display text-[22px] font-semibold text-text-primary">
+              <dd className="mt-0.5 font-mono text-[22px] font-medium text-text-primary">
                 {mustFix}
               </dd>
             </div>
             <div>
-              <dt className="text-[10px] font-semibold uppercase tracking-[0.12em] text-text-secondary">
+              <dt className="text-[12px] font-medium text-text-secondary">
                 Tips
               </dt>
-              <dd className="mt-0.5 font-display text-[22px] font-semibold text-text-primary">
+              <dd className="mt-0.5 font-mono text-[22px] font-medium text-text-primary">
                 {tips}
               </dd>
             </div>
             <div>
-              <dt className="text-[10px] font-semibold uppercase tracking-[0.12em] text-text-secondary">
+              <dt className="text-[12px] font-medium text-text-secondary">
                 Words
               </dt>
-              <dd className="mt-0.5 font-display text-[22px] font-semibold text-text-primary">
+              <dd className="mt-0.5 font-mono text-[22px] font-medium text-text-primary">
                 {words}
               </dd>
             </div>
           </dl>
         </div>
-        <p className="mt-3 border-t border-border-color pt-3 text-[11px] leading-relaxed text-text-secondary">
-          Scored like applicant software reads it: contact info, sections, bullet
-          impact, dates, polish and length. It updates as you edit — nothing
-          leaves your browser.
+        <p className="mt-4 border-t border-border-color pt-3 text-[12px] leading-relaxed text-text-secondary">
+          Points for contact info, sections, bullet impact, dates, polish and length.
         </p>
       </section>
 
       {categories.map((category) => (
         <section
           key={category.id}
-          className="rounded-2xl border border-border-color bg-bg-surface p-5"
+          className="rounded-lg border border-border-color bg-bg-surface p-5"
         >
           <div className="flex items-baseline justify-between gap-3">
             <h3 className="font-display text-[16px] font-semibold tracking-tight text-text-primary">
               {category.title}
             </h3>
-            <p className="shrink-0 text-[11px] font-medium text-text-secondary">
+            <p className="shrink-0 font-mono text-[12px] text-text-secondary">
               {category.earned}/{category.points}
             </p>
           </div>
@@ -143,7 +141,7 @@ export default function ResumeCheckPanel({ report, onFix }) {
             />
           </div>
           {category.findings.length > 0 ? (
-            <ul className="mt-3 space-y-2">
+            <ul className="mt-3">
               {category.findings.map((finding, index) => (
                 <Finding
                   key={`${finding.title}-${index}`}
