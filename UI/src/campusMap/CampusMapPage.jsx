@@ -1,11 +1,30 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import L from 'leaflet';
-import 'leaflet/dist/leaflet.css';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import * as maplibregl from 'maplibre-gl';
+import 'maplibre-gl/dist/maplibre-gl.css';
+// MapLibre builds its worker's address at runtime, so the bundler never sees
+// the file. Ship it as an asset and point MapLibre at it.
+import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { ArrowLeft, ArrowUpRight, Building2, UtensilsCrossed, X } from 'lucide-react';
 import BuildingsPanel from './BuildingsPanel';
 import FoodPanel, { FoodCard } from './FoodPanel';
 import { BUILDINGS, KIND_LABELS, buildingByCode, directionsUrl, searchBuildings } from './buildings';
 import { FoodApiError, NO_FILTERS, cuisineFacets, fetchFood, filterFood, readSaved, writeSaved } from './food';
+import {
+  STYLE_URL,
+  boundsContain,
+  boundsOfPoints,
+  coverZoom,
+  extendBounds,
+  extrusionLayer,
+  padBounds,
+  prefersReducedMotion,
+  readMapMode,
+  toLngLatBounds,
+  webglAvailable,
+  writeMapMode,
+} from './mapView';
+
+maplibregl.setWorkerUrl(workerUrl);
 
 // Campus map: every building is a pin labelled with the code students see in
 // room numbers, so "HGH 229" leads straight to the right roof. The Food tab puts
@@ -14,12 +33,34 @@ import { FoodApiError, NO_FILTERS, cuisineFacets, fetchFood, filterFood, readSav
 
 // The widest view: 2nd Street to 12th, Santa Clara Street to William Street.
 // Zooming out stops once the screen is filled by it.
-const VIEW = L.latLngBounds([37.3314, -121.8880], [37.3387, -121.8734]);
+const VIEW = { south: 37.3314, west: -121.888, north: 37.3387, east: -121.8734 };
 // Dragging stops at the area: the view, stretched to keep every place (North
 // Garage sits just above it) a little way in from the edge. The screen always
-// stays inside the area, so nothing past it shows.
-const AREA = L.latLngBounds(VIEW.getSouthWest(), VIEW.getNorthEast())
-  .extend(L.latLngBounds(BUILDINGS.map((b) => [b.lat, b.lng])).pad(0.1));
+// stays inside the area, so nothing past it shows (a tilted 3D view can).
+const AREA = extendBounds(VIEW, padBounds(boundsOfPoints(BUILDINGS), 0.1));
+
+const MAPLIBRE = '<a href="https://maplibre.org/" target="_blank" rel="noreferrer">MapLibre</a>';
+const OPENFREEMAP ='<a href="https://openfreemap.org" target="_blank" rel="noreferrer">OpenFreeMap</a>';
+const OPENMAPTILES = '<a href="https://openmaptiles.org/" target="_blank" rel="noreferrer">&copy; OpenMapTiles</a>';
+const OSM = '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">&copy; OpenStreetMap</a> contributors';
+
+const TILES_DOWN = 'Map tiles are unavailable right now. The list and walking directions still work.';
+const NO_WEBGL = "The map can't be drawn on this device. The list and walking directions still work.";
+
+const subscribeQuery = (query) => (notify) => {
+  const mq = window.matchMedia(query);
+  mq.addEventListener('change', notify);
+  return () => mq.removeEventListener('change', notify);
+};
+
+/** Whether a media query matches, kept current as the window changes. */
+function useMediaQuery(query) {
+  return useSyncExternalStore(
+    useMemo(() => subscribeQuery(query), [query]),
+    () => window.matchMedia(query).matches,
+    () => false,
+  );
+}
 
 // Buildings | Food. One control, shown above the map on phones and at the top
 // of the panel on wider screens; only one of the two copies is ever displayed.
@@ -48,18 +89,37 @@ function LayerSwitch({ tabs, className = '' }) {
   );
 }
 
-function pinIcon(b) {
-  return L.divIcon({ className: `campus-pin kind-${b.kind}`, html: `<span>${b.code}</span>`, iconSize: null });
+// MapLibre owns each marker element's transform and opacity, so the look and
+// its states live on an inner span (see index.css). The map is a mouse and touch
+// view of what the list already offers, so the pins are hidden from assistive
+// tech and out of the tab order; the list is the keyboard path.
+function pinElement(className, title, text, onClick) {
+  const el = document.createElement('div');
+  el.className = className;
+  el.title = title;
+  el.setAttribute('aria-hidden', 'true');
+  el.tabIndex = -1;
+  const span = document.createElement('span');
+  if (text) span.textContent = text;
+  el.appendChild(span);
+  el.addEventListener('click', onClick);
+  return el;
 }
 
-function flyTo(map, lat, lng) {
-  if (map) map.setView([lat, lng], Math.max(map.getZoom(), 18), { animate: true });
+function makeMarker(el, lat, lng) {
+  return new maplibregl.Marker({ element: el, anchor: 'center' }).setLngLat([lng, lat]);
 }
 
-const foodIcon = () => L.divIcon({ className: 'food-pin', html: '<span></span>', iconSize: null });
+function flyTo(map, mode, lat, lng) {
+  // Not essential: with reduced motion MapLibre jumps instead of flying.
+  if (map) map.flyTo({ center: [lng, lat], zoom: Math.max(map.getZoom(), 17), pitch: mode === '3d' ? 55 : 0 });
+}
 
 export default function CampusMapPage({ onBack, focusCode = null, showFood = true }) {
   const [tab, setTab] = useState('buildings');
+  // Tailwind's md breakpoint is 48rem; matching it in rem keeps this in step
+  // with the CSS layout when the browser's default font size is not 16px.
+  const narrow = useMediaQuery('(width < 48rem)');
 
   // Buildings
   const [selected, setSelected] = useState(() => buildingByCode(focusCode)?.code ?? null);
@@ -76,9 +136,20 @@ export default function CampusMapPage({ onBack, focusCode = null, showFood = tru
   const mapEl = useRef(null);
   const mapRef = useRef(null);
   const markersRef = useRef(new Map());
-  const foodLayerRef = useRef(null);
   const foodMarkersRef = useRef(new Map());
   const loadRef = useRef(null);
+
+  // Map state. 3D is the default; a saved choice wins; reduced motion with no
+  // saved choice starts flat. has3d is null until the basemap has loaded.
+  const [canDraw] = useState(() => webglAvailable());
+  const [initFailed, setInitFailed] = useState(false);
+  const [tilesDown, setTilesDown] = useState(false);
+  const [mode, setMode] = useState(() => readMapMode() ?? (prefersReducedMotion() ? '2d' : '3d'));
+  const [has3d, setHas3d] = useState(null);
+  const view = mode === '3d' && has3d !== false ? '3d' : '2d';
+  const viewRef = useRef(view);
+  const navRef = useRef(null);
+  useEffect(() => { viewRef.current = view; }, [view]);
 
   const shown = useMemo(() => {
     const pool = kind ? BUILDINGS.filter((b) => b.kind === kind) : BUILDINGS;
@@ -99,8 +170,9 @@ export default function CampusMapPage({ onBack, focusCode = null, showFood = tru
     setFoodStatus((s) => ({ ...s, loading: !refresh, refreshing: refresh, error: '' }));
     try {
       const res = await fetchFood({ refresh }, ctrl.signal);
+      if (ctrl.signal.aborted) return;
       // Only what the map can show: the area, not the radius the server was asked for.
-      setPlaces(res.places.filter((p) => AREA.contains([p.lat, p.lon])));
+      setPlaces(res.places.filter((p) => boundsContain(AREA, p.lat, p.lon)));
       setFoodStatus({
         loading: false,
         refreshing: false,
@@ -108,7 +180,7 @@ export default function CampusMapPage({ onBack, focusCode = null, showFood = tru
         notice: refresh ? (res.refreshFailed ? 'OpenStreetMap was busy; showing the saved list' : 'Updated from OpenStreetMap just now') : '',
       });
     } catch (err) {
-      if (err?.name === 'AbortError') return;
+      if (ctrl.signal.aborted || err?.name === 'AbortError') return;
       const message = err instanceof FoodApiError ? err.message : 'Could not load places to eat.';
       // A failed update keeps the list that was already there.
       setFoodStatus((s) => (refresh ? { ...s, refreshing: false, notice: message } : { loading: false, refreshing: false, error: message, notice: '' }));
@@ -123,7 +195,7 @@ export default function CampusMapPage({ onBack, focusCode = null, showFood = tru
     if (id === 'food' && places === null && !foodStatus.loading) loadFood();
     // Each tab keeps its own selection; coming back to one returns the map to it.
     const back = id === 'food' ? place && { lat: place.lat, lng: place.lon } : current;
-    if (back) flyTo(mapRef.current, back.lat, back.lng);
+    if (back) flyTo(mapRef.current, viewRef.current, back.lat, back.lng);
   };
 
   // From a food card to the building it sits in. The map moves even when that
@@ -132,14 +204,14 @@ export default function CampusMapPage({ onBack, focusCode = null, showFood = tru
     const b = buildingByCode(code);
     setTab('buildings');
     setSelected(code);
-    if (b) flyTo(mapRef.current, b.lat, b.lng);
+    if (b) flyTo(mapRef.current, viewRef.current, b.lat, b.lng);
   };
 
   // On phones the list sits below the map, so a pick there scrolls back up to
   // the map and the card under it. Wider screens show both side by side.
   const mapBoxRef = useRef(null);
   const revealMap = () => {
-    if (window.matchMedia('(max-width: 767px)').matches) mapBoxRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    if (narrow) mapBoxRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   };
   const pickBuilding = (code) => { setSelected(code); revealMap(); };
   const pickPlace = (id) => { setFoodId(id); revealMap(); };
@@ -155,76 +227,168 @@ export default function CampusMapPage({ onBack, focusCode = null, showFood = tru
   };
 
   // ── Map ──────────────────────────────────────────────────────────────────
-  // The map is made once; pins call back into React to select.
+  // The map is made once; pins call back into React to select. This effect must
+  // stay above the selection effects below: it fits the view synchronously, so
+  // a fly-to for an entry-point selection is never cancelled by a later fit.
   useEffect(() => {
-    // Fractional zoom, so the area can fill the view exactly.
-    const map = L.map(mapEl.current, { zoomControl: false, zoomSnap: 0.25, maxBoundsViscosity: 1 });
-    L.control.zoom({ position: 'topright' }).addTo(map);
+    if (!canDraw || !mapEl.current) return undefined;
+    const box = mapEl.current;
+    let map;
+    try {
+      map = new maplibregl.Map({
+        container: box,
+        style: STYLE_URL,
+        maxBounds: toLngLatBounds(AREA),
+        renderWorldCopies: false,
+        maxZoom: 19,
+        attributionControl: false,
+      });
+    } catch (err) {
+      console.warn('Campus map could not start', err);
+      queueMicrotask(() => setInitFailed(true));
+      return undefined;
+    }
+    // Credit is always shown in full, also at phone width.
+    let attribution = new maplibregl.AttributionControl({ compact: false, customAttribution: MAPLIBRE });
+    map.addControl(attribution, 'bottom-right');
 
     // Close in, and drag to explore. Recomputed when the space changes.
-    map.setMaxBounds(AREA);
     let fitted = false;
     const fit = () => {
-      map.invalidateSize();
-      map.setMinZoom(0); // getBoundsZoom never returns below the current minimum
-      const z = map.getBoundsZoom(VIEW, true);
+      map.resize();
+      if (!box.clientWidth || !box.clientHeight) return;
+      const z = Math.min(coverZoom(VIEW, box.clientWidth, box.clientHeight), 19);
       map.setMinZoom(z);
-      if (!fitted) map.setView(VIEW.getCenter(), z);
-      else if (map.getZoom() < z) map.setZoom(z);
-      fitted = true;
+      if (!fitted) {
+        map.jumpTo({ center: [(VIEW.west + VIEW.east) / 2, (VIEW.south + VIEW.north) / 2], zoom: z });
+        fitted = true;
+      } else if (map.getZoom() < z) {
+        map.setZoom(z);
+      }
     };
     fit();
     const resize = new ResizeObserver(fit);
-    resize.observe(mapEl.current);
+    resize.observe(box);
 
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      bounds: AREA, // no tiles are fetched outside the area
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-    }).addTo(map);
+    let loaded = false;
+    map.on('error', (e) => {
+      if (loaded) {
+        console.warn('Campus map', e?.error ?? e);
+        return;
+      }
+      setTilesDown(true);
+    });
+    map.on('load', () => {
+      loaded = true;
+      setTilesDown(false);
+      if (map.getSource('openmaptiles')) {
+        const firstSymbol = map.getStyle().layers.find((l) => l.type === 'symbol')?.id;
+        // Added in the current mode: the mode effect does not re-run for a
+        // flat map, so a 2D map must not start with the buildings showing.
+        const layer = extrusionLayer();
+        map.addLayer({ ...layer, layout: { visibility: viewRef.current === '3d' ? 'visible' : 'none' } }, firstSymbol);
+        setHas3d(true);
+      } else {
+        console.warn('Campus map: no building source, 3D is off');
+        setHas3d(false);
+      }
+      // Once the tiles' own credit has arrived, make sure all three are named.
+      map.once('idle', () => {
+        const text = box.querySelector('.maplibregl-ctrl-attrib-inner')?.textContent ?? '';
+        const missing = [];
+        if (!/OpenFreeMap/i.test(text)) missing.push(OPENFREEMAP);
+        if (!/OpenMapTiles/i.test(text)) missing.push(OPENMAPTILES);
+        if (!/OpenStreetMap/i.test(text)) missing.push(OSM);
+        if (!missing.length) return;
+        map.removeControl(attribution);
+        attribution = new maplibregl.AttributionControl({ compact: false, customAttribution: [MAPLIBRE, ...missing] });
+        map.addControl(attribution, 'bottom-right');
+      });
+    });
 
     const markers = markersRef.current;
     for (const b of BUILDINGS) {
-      const m = L.marker([b.lat, b.lng], { icon: pinIcon(b), title: b.name, alt: b.name, riseOnHover: true })
-        // A building tapped while looking at food switches back to buildings.
-        .on('click', () => { setTab('buildings'); setSelected(b.code); })
-        .addTo(map);
+      // A building tapped while looking at food switches back to buildings.
+      const el = pinElement(`campus-pin kind-${b.kind}`, b.name, b.code, () => { setTab('buildings'); setSelected(b.code); });
+      const m = makeMarker(el, b.lat, b.lng).addTo(map);
       markers.set(b.code, m);
     }
-    foodLayerRef.current = L.layerGroup();
     mapRef.current = map;
     const foodMarkers = foodMarkersRef.current;
     return () => {
       resize.disconnect();
-      map.remove();
+      for (const m of markers.values()) m.remove();
       markers.clear();
       foodMarkers.clear();
-      foodLayerRef.current = null;
+      map.remove();
+      navRef.current = null;
       mapRef.current = null;
     };
-  }, []);
+  }, [canDraw]);
 
-  // Food pins are made once per load and shown only on the Food tab.
+  // 2D or 3D: the building layer, how the map may be turned, and the controls.
   useEffect(() => {
-    const layer = foodLayerRef.current;
-    if (!layer || !places) return;
-    layer.clearLayers();
-    foodMarkersRef.current.clear();
-    for (const p of places) {
-      const m = L.marker([p.lat, p.lon], { icon: foodIcon(), title: p.name, alt: p.name, riseOnHover: true })
-        .on('click', () => setFoodId(p.id))
-        .addTo(layer);
-      foodMarkersRef.current.set(p.id, m);
+    const map = mapRef.current;
+    if (!map) return;
+    const is3d = view === '3d';
+    if (map.getLayer('campus-3d-buildings')) {
+      map.setLayoutProperty('campus-3d-buildings', 'visibility', is3d ? 'visible' : 'none');
     }
-  }, [places]);
+    if (is3d) {
+      map.setMaxPitch(60);
+      map.dragRotate.enable();
+      map.touchPitch.enable();
+      map.touchZoomRotate.enableRotation();
+      map.keyboard.enableRotation();
+      map.easeTo({ pitch: 55 });
+    } else {
+      map.dragRotate.disable();
+      map.touchPitch.disable();
+      map.touchZoomRotate.disableRotation();
+      map.keyboard.disableRotation();
+      if (map.getPitch() === 0 && map.getBearing() === 0) {
+        map.setMaxPitch(0);
+      } else {
+        // easeTo first: it interrupts any running flight, and that fires a
+        // moveend which must not be mistaken for the end of this ease.
+        map.easeTo({ pitch: 0, bearing: 0 });
+        map.once('moveend', () => { if (viewRef.current === '2d') map.setMaxPitch(0); });
+      }
+    }
+    // The compass only makes sense once the map can be turned.
+    if (navRef.current) map.removeControl(navRef.current);
+    navRef.current = new maplibregl.NavigationControl({ showCompass: is3d, visualizePitch: is3d });
+    map.addControl(navRef.current, 'top-right');
+  }, [view, canDraw]);
+
+  const chooseMode = (next) => {
+    setMode(next);
+    writeMapMode(next); // an explicit choice; the default is never saved
+  };
+
+  // Food pins are made once per load, and sit on the map only on the Food tab.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !places) return undefined;
+    const made = foodMarkersRef.current;
+    for (const p of places) {
+      const el = pinElement('food-pin', p.name, '', () => setFoodId(p.id));
+      made.set(p.id, makeMarker(el, p.lat, p.lon));
+    }
+    return () => {
+      for (const m of made.values()) m.remove();
+      made.clear();
+    };
+  }, [places, canDraw]);
 
   useEffect(() => {
     const map = mapRef.current;
-    const layer = foodLayerRef.current;
-    if (!map || !layer) return;
-    if (tab === 'food') layer.addTo(map);
-    else map.removeLayer(layer);
-  }, [tab]);
+    if (!map) return;
+    for (const m of foodMarkersRef.current.values()) {
+      if (tab === 'food') m.addTo(map);
+      else m.remove();
+    }
+  }, [tab, places, canDraw]);
 
   // Selection and filters show on the pins. On the Food tab every building
   // label fades back so the food stands out, but stays for orientation.
@@ -237,9 +401,11 @@ export default function CampusMapPage({ onBack, focusCode = null, showFood = tru
       const on = !food && code === selected;
       el.classList.toggle('is-selected', on);
       el.classList.toggle('is-dim', food || (!shownCodes.has(code) && !on));
-      m.setZIndexOffset(on ? 1000 : 0);
+      // Small values: the map is its own stacking context, and MapLibre's
+      // controls (z-index 2, later in the DOM) must stay above every pin.
+      el.style.zIndex = on ? '2' : '';
     }
-  }, [selected, shownCodes, tab]);
+  }, [selected, shownCodes, tab, canDraw]);
 
   const shownFoodIds = useMemo(() => new Set(shownFood.map((p) => p.id)), [shownFood]);
   useEffect(() => {
@@ -249,17 +415,17 @@ export default function CampusMapPage({ onBack, focusCode = null, showFood = tru
       if (!el) continue;
       el.classList.toggle('is-selected', id === foodId);
       el.classList.toggle('is-hidden', !shownFoodIds.has(id) && id !== foodId);
-      m.setZIndexOffset(id === foodId ? 1000 : 500);
+      el.style.zIndex = id === foodId ? '2' : '1';
     }
-  }, [shownFoodIds, foodId, tab, places]);
+  }, [shownFoodIds, foodId, tab, places, canDraw]);
 
   // The map moves to a new selection.
   useEffect(() => {
     const b = buildingByCode(selected);
-    if (b) flyTo(mapRef.current, b.lat, b.lng);
+    if (b) flyTo(mapRef.current, viewRef.current, b.lat, b.lng);
   }, [selected]);
   useEffect(() => {
-    if (place) flyTo(mapRef.current, place.lat, place.lon);
+    if (place) flyTo(mapRef.current, viewRef.current, place.lat, place.lon);
   }, [place]);
 
   const tabs = showFood
@@ -293,7 +459,7 @@ export default function CampusMapPage({ onBack, focusCode = null, showFood = tru
         </div>
       </header>
 
-      {tabs && <LayerSwitch tabs={tabs} className="mx-4 my-3 md:hidden" />}
+      {tabs && narrow && <LayerSwitch tabs={tabs} className="mx-4 my-3" />}
 
       {/* Phones scroll the page: map on top, list below. Wider screens pin both. */}
       <div className="flex flex-col md:min-h-0 md:flex-1 md:flex-row">
@@ -301,7 +467,7 @@ export default function CampusMapPage({ onBack, focusCode = null, showFood = tru
           aria-label="Places"
           className="order-2 flex flex-col border-border-color md:order-1 md:min-h-0 md:w-[22rem] md:flex-none md:border-r"
         >
-          {tabs && <LayerSwitch tabs={tabs} className="mx-4 mt-4 hidden md:grid" />}
+          {tabs && !narrow && <LayerSwitch tabs={tabs} className="mx-4 mt-4" />}
           <div
             id="map-panel"
             role={tabs ? 'tabpanel' : undefined}
@@ -341,7 +507,33 @@ export default function CampusMapPage({ onBack, focusCode = null, showFood = tru
 
         <div ref={mapBoxRef} className="relative order-1 shrink-0 scroll-mt-2 md:order-2 md:min-h-0 md:flex-1">
           <div className="relative h-[44vh] md:absolute md:inset-0 md:h-auto">
-            <div ref={mapEl} className="absolute inset-0" aria-label="Map of the SJSU campus" role="region" />
+            {/* MapLibre's CSS makes its container position: relative, outside any
+                cascade layer, so it beats Tailwind's .absolute. The wrapper does
+                the positioning, and `isolate` keeps pins under the overlays. */}
+            <div className="campus-map absolute inset-0 isolate">
+              <div ref={mapEl} className="h-full w-full" aria-label="Map of the SJSU campus" role="region" />
+            </div>
+            {(!canDraw || initFailed || tilesDown) && (
+              <p role="status" className="absolute left-1/2 top-1/2 z-[400] w-fit max-w-[85%] -translate-x-1/2 -translate-y-1/2 rounded-md border border-border-color bg-bg-surface/95 px-3 py-2 text-center text-[13px] text-text-secondary shadow-sm">
+                {!canDraw || initFailed ? NO_WEBGL : TILES_DOWN}
+              </p>
+            )}
+            {has3d === true && (
+              <button
+                type="button"
+                aria-pressed={mode === '3d'}
+                aria-label="3D buildings"
+                title={mode === '3d' ? 'Switch to a flat map' : 'Show buildings in 3D'}
+                onClick={() => chooseMode(mode === '3d' ? '2d' : '3d')}
+                className={`absolute right-[10px] z-[400] h-[29px] w-[29px] rounded border text-[11px] font-bold shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                  view === '3d' ? 'top-[108px]' : 'top-[78px]'
+                } ${
+                  mode === '3d' ? 'border-primary bg-primary text-on-brand' : 'border-border-color bg-bg-surface text-text-primary hover:bg-bg-hover'
+                }`}
+              >
+                3D
+              </button>
+            )}
             {tab === 'food' && (
               <div aria-hidden="true" className="pointer-events-none absolute left-3 top-3 z-[400] flex items-center gap-3 rounded-md border border-border-color bg-bg-surface/95 px-2.5 py-1.5 text-[11.5px] text-text-secondary shadow-sm">
                 <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full border-2 border-white bg-[#0B1F3A] shadow" />Place to eat</span>

@@ -3,10 +3,12 @@ import { ArrowUpRight, Bookmark, ChevronDown, Clock, Globe, Phone, RefreshCw, Se
 import {
   CATEGORY_GROUPS,
   FLAGS,
+  NO_FILTERS,
   categoryLabel,
   cuisineLabel,
   hiddenFilterCount,
   nearestBuilding,
+  safeWebsite,
   shortStreet,
   walkingUrl,
   type FlagKey,
@@ -151,7 +153,7 @@ export default function FoodPanel({
           {(hidden > 0 || filters.group || filters.query) && (
             <button
               type="button"
-              onClick={() => onFilters({ query: '', group: null, flags: [], cuisine: '', savedOnly: false })}
+              onClick={() => onFilters(NO_FILTERS)}
               className="rounded-sm text-[12.5px] text-primary hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               Clear all
@@ -253,7 +255,7 @@ export default function FoodPanel({
                 <p className="italic">Nothing on campus matches.</p>
                 <button
                   type="button"
-                  onClick={() => onFilters({ query: '', group: null, flags: [], cuisine: '', savedOnly: false })}
+                  onClick={() => onFilters(NO_FILTERS)}
                   className="mt-2 font-medium not-italic text-primary hover:underline"
                 >
                   Clear filters
@@ -292,6 +294,7 @@ interface FoodCardProps {
 export function FoodCard({ place, saved, onToggleSaved, onClose, onShowBuilding }: FoodCardProps) {
   const cuisines = place.cuisines.map(cuisineLabel).join(', ');
   const near = nearestBuilding(place);
+  const website = safeWebsite(place.website);
   return (
     <div className="relative z-[500] mx-4 mt-3 rounded-lg border border-border-color bg-bg-surface p-4 md:absolute md:bottom-4 md:left-4 md:m-0 md:max-w-sm md:shadow-[0_10px_30px_-12px_rgba(14,27,44,0.45)]">
       <div className="flex items-start justify-between gap-3">
@@ -305,7 +308,7 @@ export function FoodCard({ place, saved, onToggleSaved, onClose, onShowBuilding 
         </button>
       </div>
 
-      {(near || place.address || place.opening_hours || place.phone || place.website) && (
+      {(near || place.address || place.opening_hours || place.phone || website) && (
         <div className="mt-3 space-y-1.5 text-[12.5px] text-text-secondary">
           {near && (
             <p>
@@ -326,7 +329,7 @@ export function FoodCard({ place, saved, onToggleSaved, onClose, onShowBuilding 
               <span className="break-words">{place.opening_hours.replace(/;\s*/g, '; ')}</span>
             </p>
           )}
-          {(place.phone || place.website) && (
+          {(place.phone || website) && (
             <p className="flex flex-wrap gap-x-4 gap-y-1">
               {place.phone && (
                 <a href={`tel:${place.phone}`} className="inline-flex items-center gap-1 hover:text-text-primary">
@@ -334,8 +337,8 @@ export function FoodCard({ place, saved, onToggleSaved, onClose, onShowBuilding 
                   {place.phone}
                 </a>
               )}
-              {place.website && (
-                <a href={place.website} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-primary hover:underline">
+              {website && (
+                <a href={website} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-primary hover:underline">
                   <Globe size={12} aria-hidden="true" />
                   Website
                 </a>

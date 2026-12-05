@@ -400,14 +400,15 @@ div[data-radix-portal] > * {
 }
 
 /* ── Campus map pins ───────────────────────────────────────────────────────
-   Leaflet places each marker's box at the building; the label is centred on it. */
+   MapLibre centres each marker element on its building and writes its own
+   transform (and opacity) onto that element, so the look lives on the inner
+   span: dimming and the hover and selected scaling are applied there. */
 .campus-pin {
   background: none;
   border: none;
 }
 .campus-pin span {
-  position: absolute;
-  transform: translate(-50%, -50%);
+  display: block;
   padding: 2px 6px;
   border: 1.5px solid #FFFFFF;
   border-radius: 6px;
@@ -417,17 +418,17 @@ div[data-radix-portal] > * {
   white-space: nowrap;
   box-shadow: 0 1px 4px rgba(14, 27, 44, 0.35);
   cursor: pointer;
-  transition: transform 120ms ease, background-color 120ms ease;
+  transition: transform 120ms ease, background-color 120ms ease, opacity 120ms ease;
 }
 .campus-pin.kind-parking span { background: #4F5D6E; }
 .campus-pin.kind-housing span { background: #2E6E9E; }
-.campus-pin:hover span { transform: translate(-50%, -50%) scale(1.08); }
+.campus-pin:hover span { transform: scale(1.08); }
 .campus-pin.is-selected span {
   background: var(--sjsu-gold);
   color: #0B1F3A;
-  transform: translate(-50%, -50%) scale(1.18);
+  transform: scale(1.18);
 }
-.campus-pin.is-dim { opacity: 0.28; }
+.campus-pin.is-dim span { opacity: 0.28; }
 /* The list's building code, drawn like its pin so the two read as one thing. */
 .code-badge {
   display: inline-block;
@@ -441,17 +442,17 @@ div[data-radix-portal] > * {
 .code-badge.kind-housing { background: #2E6E9E; }
 .code-badge.is-selected { background: var(--sjsu-gold); color: #0B1F3A; }
 /* Food pins: a round dot, so it never reads as a building label. Navy with a
-   white ring, apart from the orange food icons the map tiles already draw; the
-   chosen one turns gold like a chosen building. ::after widens the tap target. */
+   white ring; the chosen one turns gold like a chosen building. ::after widens
+   the tap target. */
 .food-pin {
   background: none;
   border: none;
 }
 .food-pin span {
-  position: absolute;
+  position: relative;
+  display: block;
   width: 12px;
   height: 12px;
-  transform: translate(-50%, -50%);
   border: 2px solid #FFFFFF;
   border-radius: 9999px;
   background: #0B1F3A;
@@ -465,7 +466,7 @@ div[data-radix-portal] > * {
   inset: -8px;
   border-radius: 9999px;
 }
-.food-pin:hover span { transform: translate(-50%, -50%) scale(1.25); }
+.food-pin:hover span { transform: scale(1.25); }
 .food-pin.is-selected span {
   width: 16px;
   height: 16px;
@@ -473,12 +474,14 @@ div[data-radix-portal] > * {
   border-color: #0B1F3A;
 }
 .food-pin.is-hidden { display: none; }
-.leaflet-container {
+/* Scoped so it outranks maplibre-gl.css, which loads later with the map. */
+.campus-map .maplibregl-map {
   font-family: var(--font-sans);
   background: var(--bg-main);
 }
-/* Dark mode: the light map tiles, inverted to sit on navy. */
-.dark .leaflet-tile-pane {
+/* Dark mode: the light basemap, inverted to sit on navy. Markers and controls
+   are separate elements, so they keep their colours. */
+.dark .maplibregl-canvas {
   filter: invert(1) hue-rotate(180deg) brightness(0.92) contrast(0.88);
 }
 

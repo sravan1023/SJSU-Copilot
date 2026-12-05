@@ -55,11 +55,28 @@ export async function fetchFood({ refresh = false } = {}, signal?: AbortSignal):
     if (e instanceof DOMException && e.name === 'AbortError') throw e;
     throw new FoodApiError('Could not reach the server.');
   }
-  const body = await res.json().catch(() => null);
+  const body = await res.json().catch((e: unknown) => {
+    // Aborted while the body was streaming in: not a bad response.
+    if (e instanceof DOMException && e.name === 'AbortError') throw e;
+    return null;
+  });
   if (!res.ok) {
     throw new FoodApiError(typeof body?.detail === 'string' ? body.detail : 'Could not load places to eat.');
   }
   return { places: (body?.restaurants ?? []) as FoodPlace[], refreshFailed: Boolean(body?.refresh_error) };
+}
+
+/** A link that is safe to open: OSM's website tag is free text ("a;b", no scheme, "javascript:"). */
+export function safeWebsite(raw: string | null): string | null {
+  const first = raw?.split(';')[0]?.trim();
+  if (!first) return null;
+  const withScheme = first.startsWith('//') ? `https:${first}` : /^[a-z][a-z0-9+.-]*:/i.test(first) && !/^[^/?#]*:\d+(\/|$)/.test(first) ? first : `https://${first}`;
+  try {
+    const url = new URL(withScheme);
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : null;
+  } catch {
+    return null;
+  }
 }
 
 // ── Labels ─────────────────────────────────────────────────────────────────
