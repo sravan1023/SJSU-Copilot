@@ -19,7 +19,7 @@ import ApplicationsTable from './components/ApplicationsTable';
 import JobDetailPanel, { type PrepMode } from './components/JobDetailPanel';
 import JobList from './components/JobList';
 import JobMatchCard from './components/JobMatchCard';
-import PipelineRail, { type NextAction, type PipelineCounts } from './components/PipelineRail';
+import { type NextAction, type PipelineCounts } from './components/PipelineRail';
 import {
   fetchInternJobs,
   fetchInternJobsStatus,
@@ -909,8 +909,7 @@ export default function InternJobsAlertsPage({
               action={{ label: 'Check for new roles', onClick: checkForNewRoles }}
             />
           ) : tab === 'for-you' ? (
-            <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_16rem]">
-              <div className="space-y-7">
+            <div className="space-y-7">
                 <div className="rounded-2xl border border-border-color bg-bg-surface p-5">
                   <div className="flex flex-wrap items-start justify-between gap-4">
                     <div>
@@ -1008,6 +1007,27 @@ export default function InternJobsAlertsPage({
                     onClick={() => setTab('applications')}
                   />
                 </div>
+
+                {nextAction && (
+                  <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-sjsu-gold/50 bg-gold-soft/40 px-5 py-3.5">
+                    <div className="min-w-0 flex-1">
+                      <p className="kicker">Next step</p>
+                      <p className="mt-1 font-display text-[16px] font-semibold leading-snug text-text-primary">
+                        {nextAction.text}
+                      </p>
+                      <p className="mt-0.5 text-[12px] leading-relaxed text-text-secondary">
+                        {nextAction.job.company} · {nextAction.job.title}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => openJob(nextAction.job)}
+                      className="inline-flex shrink-0 items-center gap-1 text-[13px] font-medium text-primary hover:underline"
+                    >
+                      Open role <ArrowRight size={13} aria-hidden="true" />
+                    </button>
+                  </div>
+                )}
 
                 <section aria-labelledby="top-matches">
                   <div className="flex flex-wrap items-end justify-between gap-3">
@@ -1115,18 +1135,6 @@ export default function InternJobsAlertsPage({
                     </p>
                   )}
                 </section>
-              </div>
-
-              <div className="min-w-0 lg:sticky lg:top-6 lg:self-start">
-                <PipelineRail
-                  counts={pipelineCounts}
-                  recent={trackedEntries}
-                  nextAction={nextAction}
-                  onOpen={openJob}
-                  onViewAll={() => setTab('applications')}
-                  onBrowse={openAllRoles}
-                />
-              </div>
             </div>
           ) : tab === 'all' ? (
             <div className="grid gap-6 lg:grid-cols-[15rem_minmax(0,1fr)]">
