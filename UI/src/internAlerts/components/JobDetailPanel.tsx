@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { BoardJob, JobDetail } from '../types/jobs';
 import JobFitRead from './JobFitRead';
+import type { JobMatchDetails } from '../lib/resumeMatch';
 import CompanyLogo from './CompanyLogo';
 import {
   isNewJob,
@@ -35,6 +36,7 @@ interface JobDetailPanelProps {
   tracked: TrackRecord | null;
   matchedCategories: string[];
   totalJobs: number;
+  matchDetails: JobMatchDetails | null;
   resumeReady: boolean;
   resumeBrief: string;
   autoAnalyze: boolean;
@@ -65,6 +67,7 @@ export default function JobDetailPanel({
   tracked,
   matchedCategories,
   totalJobs,
+  matchDetails,
   resumeReady,
   resumeBrief,
   autoAnalyze,
@@ -232,6 +235,42 @@ export default function JobDetailPanel({
               One of {totalJobs} roles in the live feed. This list is built from the
               employer&apos;s own posting, not a paid placement.
             </p>
+            {matchDetails && (
+              <div className="mt-3 rounded-xl border border-border-color bg-bg-main p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="kicker">Keyword match</p>
+                  <span className="text-[11px] font-semibold text-text-primary">
+                    {matchDetails.score}%
+                  </span>
+                </div>
+                {matchDetails.matched.length > 0 ? (
+                  <>
+                    <p className="mt-1 text-[11px] text-text-secondary">
+                      {matchDetails.matchedCount} role terms found in your resume:
+                    </p>
+                    <div className="mt-1.5 flex flex-wrap gap-1">
+                      {matchDetails.matched.map((term) => (
+                        <span
+                          key={term}
+                          className="rounded-full bg-success-soft px-2 py-0.5 text-[10px] font-medium text-success"
+                        >
+                          {term}
+                        </span>
+                      ))}
+                    </div>
+                  </>
+                ) : (
+                  <p className="mt-1 text-[11px] text-text-secondary">
+                    No role keywords were found in your resume.
+                  </p>
+                )}
+                {matchDetails.missing.length > 0 && (
+                  <p className="mt-2 text-[10.5px] leading-relaxed text-text-secondary">
+                    Not in your resume: {matchDetails.missing.join(', ')}
+                  </p>
+                )}
+              </div>
+            )}
           </section>
 
           <JobFitRead

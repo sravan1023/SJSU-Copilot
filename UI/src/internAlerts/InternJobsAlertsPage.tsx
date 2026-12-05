@@ -35,7 +35,12 @@ import {
 } from './lib/jobDisplay';
 import type { BoardJob, JobDetail } from './types/jobs';
 import { internAlertsSupabase } from './lib/supabase';
-import { buildResumeProfile, scoreJob, type ResumeProfile } from './lib/resumeMatch';
+import {
+  buildResumeProfile,
+  explainJobMatch,
+  scoreJob,
+  type ResumeProfile,
+} from './lib/resumeMatch';
 
 interface InternJobsAlertsPageProps {
   onBack: () => void;
@@ -1044,6 +1049,10 @@ export default function InternJobsAlertsPage({
                             ? 'New in your fields'
                             : 'Fresh from employer boards'}
                         </h3>
+                        <p className="mt-1 text-[11.5px] leading-relaxed text-text-secondary">
+                          New roles from the live feed. Match % is weighted keyword overlap with
+                          your resume.
+                        </p>
                       </div>
                       <button
                         type="button"
@@ -1284,6 +1293,7 @@ export default function InternJobsAlertsPage({
           tracked={activeRecord}
           matchedCategories={activeCategories}
           totalJobs={jobs.length}
+          matchDetails={explainJobMatch(activeJob, resumeProfile)}
           resumeReady={resumeReady}
           resumeBrief={resumeProfile?.brief || ''}
           autoAnalyze={autoAnalyzeJobId === activeJob.id}

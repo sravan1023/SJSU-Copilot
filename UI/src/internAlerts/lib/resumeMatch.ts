@@ -455,8 +455,41 @@ export function buildResumeProfile(content: unknown): ResumeProfile {
   };
 }
 
-/** A 0–100 weighted keyword-coverage score, or null without a saved resume. */
-export function scoreJob(job: BoardJob, profile: ResumeProfile | null): number | null {
+function displayTerm(term: string): string {
+  return term.startsWith('phrase:') ? term.slice(7) : term;
+}
+
+function pickDisplayTerms(entries: Array<[string, number]>, limit = 6): string[] {
+  const sorted = [...entries].sort((a, b) => b[1] - a[1]);
+  const labels: string[] = [];
+  const covered = new Set<string>();
+  for (const [term] of sorted) {
+    if (!term.startsWith('phrase:')) continue;
+    const label = displayTerm(term);
+    labels.push(label);
+    for (const word of label.split(' ')) covered.add(word);
+    if (labels.length === limit) return labels;
+  }
+  for (const [term] of sorted) {
+    if (term.startsWith('phrase:') || covered.has(term)) continue;
+    labels.push(displayTerm(term));
+    if (labels.length === limit) break;
+  }
+  return labels;
+}
+
+export interface JobMatchDetails {
+  score: number;
+  matched: string[];
+  missing: string[];
+  matchedCount: number;
+}
+
+/** The same score `scoreJob` returns, plus the evidence a reader can inspect. */
+export function explainJobMatch(
+  job: BoardJob,
+  profile: ResumeProfile | null,
+): JobMatchDetails | null {
   if (!profile || profile.vector.size === 0) return null;
   const role = jobVector(job);
   if (role.size === 0) return null;
@@ -467,11 +500,17 @@ export function scoreJob(job: BoardJob, profile: ResumeProfile | null): number |
   let specificWeight = 0;
   let neutralWeight = 0;
   let genericWeight = 0;
+  const matchedEntries: Array<[string, number]> = [];
+  const missingEntries: Array<[string, number]> = [];
+
   for (const [term, weight] of role) {
     total += weight;
     if (profile.vector.has(term)) {
       matched += weight;
       matchedTerms += 1;
+      matchedEntries.push([term, weight]);
+    } else {
+      missingEntries.push([term, weight]);
     }
     if (term.startsWith('phrase:') || TITLE_SPECIFIC.has(term)) {
       specificWeight += weight;
@@ -495,5 +534,22 @@ export function scoreJob(job: BoardJob, profile: ResumeProfile | null): number |
     coverage * 100 * (0.55 + 0.45 * confidence) +
     (categoryMatch ? 8 : 0) +
     depthBonus;
-  return Math.max(0, Math.min(97, Math.round(raw)));
+  const score = Math.max(0, Math.min(97, Math.round(raw)));
+
+  return {
+    score,
+    matched: pickDisplayTerms(matchedEntries),
+    missing: pickDisplayTerms(
+      missingEntries.filter(
+        ([term]) => term.startsWith('phrase:') || TITLE_SPECIFIC.has(term),
+      ),
+      5,
+    ),
+    matchedCount: matchedTerms,
+  };
+}
+
+/** A 0–100 weighted keyword-coverage score, or null without a saved resume. */
+export function scoreJob(job: BoardJob, profile: ResumeProfile | null): number | null {
+  return explainJobMatch(job, profile)?.score ?? null;
 }

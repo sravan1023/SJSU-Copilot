@@ -9,7 +9,7 @@ import {
   statusLabel,
   type TrackMap,
 } from '../lib/jobDisplay';
-import { scoreJob, type ResumeProfile } from '../lib/resumeMatch';
+import { explainJobMatch, type ResumeProfile } from '../lib/resumeMatch';
 
 interface JobListProps {
   jobs: BoardJob[];
@@ -65,7 +65,8 @@ export default function JobList({
         const workplace = remoteLabel(job.remote_status);
         const showWorkplace =
           workplace && !(job.location || '').toLowerCase().includes(workplace.toLowerCase());
-        const match = scoreJob(job, resumeProfile);
+        const details = explainJobMatch(job, resumeProfile);
+        const match = details?.score ?? null;
         const matchTone =
           match === null
             ? ''
@@ -118,9 +119,13 @@ export default function JobList({
                         <span aria-hidden="true">·</span>
                         <span
                           className={`rounded-full px-1.5 py-px text-[10px] font-semibold ${matchTone}`}
-                          title="Weighted resume keyword match"
+                          title={
+                            details?.matched.length
+                              ? `Matched: ${details.matched.join(', ')}`
+                              : 'Weighted resume keyword match'
+                          }
                         >
-                          {match}% match
+                          {match}% keyword match
                         </span>
                       </>
                     )}
