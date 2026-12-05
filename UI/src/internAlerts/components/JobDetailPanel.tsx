@@ -4,10 +4,6 @@ import {
   BookmarkCheck,
   ChevronDown,
   ExternalLink,
-  FileText,
-  ListChecks,
-  MessagesSquare,
-  Sparkles,
   X,
 } from 'lucide-react';
 import type { BoardJob, JobDetail } from '../types/jobs';
@@ -26,8 +22,6 @@ import {
   type TrackStatus,
 } from '../lib/jobDisplay';
 
-export type PrepMode = 'cover' | 'resume' | 'interview';
-
 interface JobDetailPanelProps {
   job: BoardJob;
   detail: JobDetail | null;
@@ -42,13 +36,9 @@ interface JobDetailPanelProps {
   autoAnalyze: boolean;
   onClose: () => void;
   onSetStatus: (status: TrackStatus | null) => void;
-  onPrep: (mode: PrepMode) => void;
 }
 
 const META_LABEL = 'text-[10px] font-semibold uppercase tracking-[0.12em] text-text-secondary';
-const PREP_BUTTON =
-  'inline-flex flex-col items-start gap-1 rounded-lg border border-border-color bg-bg-surface px-2.5 py-2 text-left text-[11px] font-medium text-text-primary transition-colors hover:border-text-secondary hover:bg-bg-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-primary';
-
 function Meta({ label, value }: { label: string; value: string }) {
   return (
     <div className="min-w-0">
@@ -73,7 +63,6 @@ export default function JobDetailPanel({
   autoAnalyze,
   onClose,
   onSetStatus,
-  onPrep,
 }: JobDetailPanelProps) {
   const closeRef = useRef<HTMLButtonElement>(null);
 
@@ -280,37 +269,6 @@ export default function JobDetailPanel({
             resumeBrief={resumeBrief}
             autoAnalyze={autoAnalyze}
           />
-
-          <section
-            className="mt-5 rounded-2xl border border-primary/20 bg-primary-soft/40 p-4"
-            aria-labelledby="job-prep"
-          >
-            <p
-              id="job-prep"
-              className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-text-secondary"
-            >
-              <Sparkles size={12} aria-hidden="true" />
-              Prep with Copilot
-            </p>
-            <p className="mt-1 text-[12px] leading-relaxed text-text-secondary">
-              Tailor your application to this posting. Copilot uses the role description and
-              your notes; nothing is sent automatically.
-            </p>
-            <div className="mt-3 grid grid-cols-3 gap-2">
-              <button type="button" onClick={() => onPrep('cover')} className={PREP_BUTTON}>
-                <FileText size={14} aria-hidden="true" className="text-primary" />
-                Cover letter
-              </button>
-              <button type="button" onClick={() => onPrep('resume')} className={PREP_BUTTON}>
-                <ListChecks size={14} aria-hidden="true" className="text-primary" />
-                Resume bullets
-              </button>
-              <button type="button" onClick={() => onPrep('interview')} className={PREP_BUTTON}>
-                <MessagesSquare size={14} aria-hidden="true" className="text-primary" />
-                Interview prep
-              </button>
-            </div>
-          </section>
 
           <section className="mt-7" aria-labelledby="job-about">
             <h3 id="job-about" className="kicker border-b border-border-color pb-2">

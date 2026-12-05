@@ -16,7 +16,7 @@ import {
 import ServiceHeader from '../components/ServiceHeader';
 import ApplicationsBoard from './components/ApplicationsBoard';
 import ApplicationsTable from './components/ApplicationsTable';
-import JobDetailPanel, { type PrepMode } from './components/JobDetailPanel';
+import JobDetailPanel from './components/JobDetailPanel';
 import JobList from './components/JobList';
 import JobMatchCard from './components/JobMatchCard';
 import { type PipelineCounts } from './components/PipelineRail';
@@ -30,7 +30,6 @@ import {
   isNewJob,
   jobKey,
   loadTracked,
-  plainText,
   saveTracked,
   updatedText,
   type TrackMap,
@@ -167,31 +166,6 @@ function categoriesFor(job: BoardJob): string[] {
   return MATCHERS.filter((matcher) => matches(job, matcher.re)).map((matcher) => matcher.label);
 }
 
-function buildPrepPrompt(job: BoardJob, detail: JobDetail | null, mode: PrepMode): string {
-  const location = job.location || detail?.location || 'Not listed';
-  const description = detail?.description ? plainText(detail.description) : '';
-  const areas = categoriesFor(job);
-  const brief = [
-    `Role: ${job.title}`,
-    `Company: ${job.company}`,
-    `Location: ${location}`,
-    areas.length > 0 ? `Role area: ${areas.slice(0, 2).join(', ')}` : '',
-    job.apply_url ? `Posting: ${job.apply_url}` : '',
-    description ? `\nJob description:\n${description.slice(0, 3500)}` : '',
-  ]
-    .filter(Boolean)
-    .join('\n');
-
-  const ask =
-    mode === 'cover'
-      ? 'Draft a cover letter for this role. Keep it under 250 words, specific to the company and role, and in my voice. Use my notes only if they are relevant. Do not invent experience or skills.'
-      : mode === 'resume'
-        ? 'Rewrite three resume bullets to match this role. Use only experience I have listed or that appears in my notes; if you need details, ask me first. Keep each bullet under 30 words and lead with impact.'
-        : 'Help me prepare for an interview for this role. Give me six likely questions with a short outline for each answer, plus three questions to ask the interviewer.';
-
-  return `${ask}\n\n${brief}`;
-}
-
 function FilterChip({
   active,
   onClick,
@@ -245,7 +219,6 @@ function EmptyState({
 
 export default function InternJobsAlertsPage({
   onBack,
-  onPrepJob,
   major = '',
 }: InternJobsAlertsPageProps) {
   const [jobs, setJobs] = useState<BoardJob[]>([]);
@@ -1392,9 +1365,6 @@ export default function InternJobsAlertsPage({
             setAutoAnalyzeJobId(null);
           }}
           onSetStatus={(status) => setStatus(activeJob, status)}
-          onPrep={(mode) => {
-            if (onPrepJob) onPrepJob(buildPrepPrompt(activeJob, detail, mode));
-          }}
         />
       )}
     </section>
