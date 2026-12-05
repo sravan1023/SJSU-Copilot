@@ -14,7 +14,6 @@ const NotesHomePage = lazy(() => import('./components/NotesHomePage'));
 // Lazy as well: the map library loads only when the map is opened.
 const CampusMapPage = lazy(() => import('./campusMap/CampusMapPage'));
 const FacultyHoursPage = lazy(() => import('./facultyHours/FacultyHoursPage.tsx'));
-const NearbyDiningPage = lazy(() => import('./dining/NearbyDiningPage.tsx'));
 import Login from './components/Login';
 import Signup from './components/Signup';
 import VerifyEmail from './components/VerifyEmail';
@@ -1523,7 +1522,6 @@ export default function App() {
         onFacultyHoursClick={closingNav(() => setCurrentPage('faculty-hours'))}
         onDegreeProgressClick={closingNav(() => setCurrentPage('degree'))}
         onCampusMapClick={closingNav(() => { setMapFocus({ code: null, nonce: Date.now() }); setCurrentPage('map'); })}
-        onNearbyDiningClick={closingNav(() => setCurrentPage('dining'))}
         onLogout={handleLogout}
         user={user}
         capabilities={sidebarCapabilities}
@@ -1609,11 +1607,7 @@ export default function App() {
         </Suspense>
       ) : currentPage === 'map' && can.campusMap ? (
         <Suspense fallback={<div className="flex-1 bg-bg-main" />}>
-          <CampusMapPage key={mapFocus.nonce} focusCode={mapFocus.code} onBack={() => setCurrentPage('chat')} />
-        </Suspense>
-      ) : currentPage === 'dining' && can.nearbyDining ? (
-        <Suspense fallback={<div className="flex-1 bg-bg-main" />}>
-          <NearbyDiningPage onBack={() => setCurrentPage('chat')} />
+          <CampusMapPage key={mapFocus.nonce} focusCode={mapFocus.code} showFood={Boolean(can.nearbyDining)} onBack={() => setCurrentPage('chat')} />
         </Suspense>
       ) : currentPage === 'notes' && can.notes ? (
         <Suspense fallback={<div className="flex-1 bg-bg-main" />}>

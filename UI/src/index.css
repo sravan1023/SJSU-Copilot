@@ -428,6 +428,51 @@ div[data-radix-portal] > * {
   transform: translate(-50%, -50%) scale(1.18);
 }
 .campus-pin.is-dim { opacity: 0.28; }
+/* The list's building code, drawn like its pin so the two read as one thing. */
+.code-badge {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--brand);
+  color: #FFFFFF;
+  font: 600 11px/1.45 var(--font-mono);
+}
+.code-badge.kind-parking { background: #4F5D6E; }
+.code-badge.kind-housing { background: #2E6E9E; }
+.code-badge.is-selected { background: var(--sjsu-gold); color: #0B1F3A; }
+/* Food pins: a round dot, so it never reads as a building label. Navy with a
+   white ring, apart from the orange food icons the map tiles already draw; the
+   chosen one turns gold like a chosen building. ::after widens the tap target. */
+.food-pin {
+  background: none;
+  border: none;
+}
+.food-pin span {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  transform: translate(-50%, -50%);
+  border: 2px solid #FFFFFF;
+  border-radius: 9999px;
+  background: #0B1F3A;
+  box-shadow: 0 1px 3px rgba(14, 27, 44, 0.45);
+  cursor: pointer;
+  transition: transform 120ms ease, background-color 120ms ease;
+}
+.food-pin span::after {
+  content: '';
+  position: absolute;
+  inset: -8px;
+  border-radius: 9999px;
+}
+.food-pin:hover span { transform: translate(-50%, -50%) scale(1.25); }
+.food-pin.is-selected span {
+  width: 16px;
+  height: 16px;
+  background: var(--sjsu-gold);
+  border-color: #0B1F3A;
+}
+.food-pin.is-hidden { display: none; }
 .leaflet-container {
   font-family: var(--font-sans);
   background: var(--bg-main);
