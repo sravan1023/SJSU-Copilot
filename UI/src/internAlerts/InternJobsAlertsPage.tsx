@@ -532,9 +532,9 @@ export default function InternJobsAlertsPage({
       picked.push(job);
       seenCategories.add(primary);
       seenCompanies.add(job.company);
-      if (picked.length === 4) break;
+      if (picked.length === 6) break;
     }
-    if (picked.length < 4) {
+    if (picked.length < 6) {
       const usedCategories = new Set(
         picked.map((job) => categoriesFor(job)[0] || 'Other'),
       );
@@ -544,17 +544,24 @@ export default function InternJobsAlertsPage({
         if (usedCategories.has(primary)) continue;
         picked.push(job);
         usedCategories.add(primary);
-        if (picked.length === 4) break;
+        if (picked.length === 6) break;
       }
     }
-    if (picked.length < 4) {
+    if (picked.length < 6) {
       for (const job of sorted) {
         if (picked.some((entry) => entry.id === job.id)) continue;
         picked.push(job);
-        if (picked.length === 4) break;
+        if (picked.length === 6) break;
       }
     }
-    return picked;
+    const postedTime = (job: BoardJob) =>
+      Date.parse(job.posted_date || job.fetched_at) || 0;
+    return picked.sort((a, b) => {
+      const diff =
+        (scoreJob(b, resumeProfile) ?? -1) - (scoreJob(a, resumeProfile) ?? -1);
+      if (diff !== 0) return diff;
+      return postedTime(b) - postedTime(a);
+    });
   }, [jobs, tracked, preferredCategories, interestCategories, passed, resumeProfile]);
 
   const topMatchIds = useMemo(() => new Set(topMatches.map((job) => job.id)), [topMatches]);
@@ -1053,7 +1060,7 @@ export default function InternJobsAlertsPage({
                   </div>
 
                   {topMatches.length > 0 ? (
-                    <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                    <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                       {topMatches.map((job) => (
                         <JobMatchCard
                           key={job.id}
