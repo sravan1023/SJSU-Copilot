@@ -3,10 +3,11 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
+from urllib.parse import urlsplit
 
 from auth import Principal, require_capability, require_user
 from ratelimit import rate_limited
-from services import job_fit
+from services import job_description, job_fit
 from services.intern_jobs_pipeline import execute_intern_jobs_pipeline
 from services.job_fetcher import run_job_fetch_cycle
 
@@ -33,6 +34,25 @@ class JobFitRequest(BaseModel):
     location: str = Field(default="", max_length=160)
     tags: list[str] = Field(default_factory=list, max_length=8)
     resume_brief: str = Field(min_length=20, max_length=5000)
+
+
+class JobDescriptionRequest(BaseModel):
+    url: str = Field(min_length=8, max_length=2048)
+
+
+@router.post("/jobs/description")
+async def job_description_for_url(
+    req: JobDescriptionRequest,
+    _principal: Principal = Depends(rate_limited),
+):
+    """Read one employer posting on demand; the board snapshot has no JDs."""
+    parsed = urlsplit(req.url.strip())
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise HTTPException(status_code=422, detail="url must be an http(s) URL")
+    result = await job_description.get_description(req.url.strip())
+    if result is None:
+        raise HTTPException(status_code=404, detail="job description is unavailable")
+    return result
 
 
 @router.post("/jobs/fit")

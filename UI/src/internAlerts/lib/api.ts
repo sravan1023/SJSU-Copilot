@@ -178,15 +178,39 @@ export async function fetchInternJobs(): Promise<JobsFeed> {
 }
 
 /** Descriptions are fetched one at a time so the feed stays small. */
+interface JobDescriptionResponse {
+  description?: string;
+}
+
+/** On-demand backend fetch of the employer's page for a board role. */
+async function fetchRemoteDescription(job: BoardJob): Promise<string | null> {
+  try {
+    const response = await fetch(`${API_BASE}/api/jobs/description`, {
+      method: 'POST',
+      headers: await authedJsonHeaders(),
+      body: JSON.stringify({ url: job.apply_url }),
+    });
+    if (!response.ok) return null;
+    const body = (await response.json()) as JobDescriptionResponse;
+    return typeof body.description === 'string' ? body.description : null;
+  } catch {
+    return null;
+  }
+}
+
+async function remoteJobDetail(job: BoardJob): Promise<JobDetail> {
+  return { ...job, description: await fetchRemoteDescription(job) };
+}
+
 export async function fetchJobDetail(id: string): Promise<JobDetail | null> {
   if (!id) return null;
   if (remoteJobs.has(id)) {
-    return { ...remoteJobs.get(id)!, description: null };
+    return remoteJobDetail(remoteJobs.get(id)!);
   }
   if (remoteJobs.size === 0) {
     try {
       await fetchBoardFeed();
-      if (remoteJobs.has(id)) return { ...remoteJobs.get(id)!, description: null };
+      if (remoteJobs.has(id)) return remoteJobDetail(remoteJobs.get(id)!);
     } catch {
       // Fall through to the database feed.
     }

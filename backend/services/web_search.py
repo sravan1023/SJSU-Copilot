@@ -328,6 +328,17 @@ async def _safe_stream_get(client: httpx.AsyncClient, url: str) -> tuple[str, st
     return None
 
 
+async def fetch_public_html(url: str) -> tuple[str, str] | None:
+    """Fetch a public HTML page through the SSRF-guarded crawler.
+
+    Returns ``(final_url, html)`` or None. Reused by the on-demand job
+    description reader so it has exactly the same redirect and host checks as
+    search-result crawling.
+    """
+    async with _crawl_client() as client:
+        return await _safe_stream_get(client, url)
+
+
 async def _fetch_page(client: httpx.AsyncClient, url: str, sem: asyncio.Semaphore) -> dict:
     async with sem:
         result = await _safe_stream_get(client, url)

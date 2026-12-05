@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Bookmark,
   BookmarkCheck,
@@ -65,10 +65,15 @@ export default function JobDetailPanel({
   onSetStatus,
 }: JobDetailPanelProps) {
   const closeRef = useRef<HTMLButtonElement>(null);
+  const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
     closeRef.current?.focus();
   }, []);
+
+  useEffect(() => {
+    setExpanded(false);
+  }, [job.id]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -282,9 +287,22 @@ export default function JobDetailPanel({
                 <div className="h-3 w-2/3 rounded bg-bg-hover" />
               </div>
             ) : description ? (
-              <p className="mt-3 whitespace-pre-line text-[14px] leading-relaxed text-text-secondary">
-                {truncated ? `${description.slice(0, 2800).trimEnd()}…` : description}
-              </p>
+              <>
+                <p className="mt-3 whitespace-pre-line text-[14px] leading-relaxed text-text-secondary">
+                  {truncated && !expanded
+                    ? `${description.slice(0, 2800).trimEnd()}…`
+                    : description}
+                </p>
+                {truncated && (
+                  <button
+                    type="button"
+                    onClick={() => setExpanded((value) => !value)}
+                    className="mt-2 text-[12px] font-medium text-primary hover:underline"
+                  >
+                    {expanded ? 'Show less' : 'Show full description'}
+                  </button>
+                )}
+              </>
             ) : detail ? (
               <p className="mt-3 text-[14px] leading-relaxed text-text-secondary">
                 This listing doesn&apos;t include a full description.
