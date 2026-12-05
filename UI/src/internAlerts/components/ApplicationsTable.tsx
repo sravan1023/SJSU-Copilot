@@ -14,6 +14,7 @@ interface ApplicationsTableProps {
   resumeReady: boolean;
   onOpen: (job: BoardJob) => void;
   onOpenTracker: () => void;
+  showHeader?: boolean;
 }
 
 type Filter = 'all' | TrackStatus;
@@ -39,6 +40,7 @@ export default function ApplicationsTable({
   resumeReady,
   onOpen,
   onOpenTracker,
+  showHeader = true,
 }: ApplicationsTableProps) {
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
@@ -65,22 +67,28 @@ export default function ApplicationsTable({
   }, [entries, filter, query]);
 
   return (
-    <section aria-labelledby="all-applications" className="mt-10">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <h3
-          id="all-applications"
-          className="font-display text-[24px] font-semibold leading-tight tracking-tight text-text-primary"
-        >
-          All applications
-        </h3>
-        <button
-          type="button"
-          onClick={onOpenTracker}
-          className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border-color bg-bg-surface px-3 text-[11px] font-medium text-text-primary transition-colors hover:border-text-secondary"
-        >
-          Open tracker <ArrowUpRight size={12} aria-hidden="true" />
-        </button>
-      </div>
+    <section
+      aria-label="Applications table"
+      aria-labelledby={showHeader ? 'all-applications' : undefined}
+      className={showHeader ? 'mt-10' : ''}
+    >
+      {showHeader && (
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <h3
+            id="all-applications"
+            className="font-display text-[24px] font-semibold leading-tight tracking-tight text-text-primary"
+          >
+            All applications
+          </h3>
+          <button
+            type="button"
+            onClick={onOpenTracker}
+            className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border-color bg-bg-surface px-3 text-[11px] font-medium text-text-primary transition-colors hover:border-text-secondary"
+          >
+            Open tracker <ArrowUpRight size={12} aria-hidden="true" />
+          </button>
+        </div>
+      )}
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <div className="flex flex-wrap items-center gap-1.5">

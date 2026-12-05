@@ -119,7 +119,7 @@ export default function JobDetailPanel({
         role="dialog"
         aria-modal="true"
         aria-labelledby="job-detail-title"
-        className="fixed right-0 top-0 bottom-0 z-50 flex w-full max-w-lg flex-col border-l border-border-color bg-bg-main shadow-[-12px_0_40px_-16px_rgba(28,27,24,0.35)]"
+        className="fixed right-0 top-0 bottom-0 z-50 flex w-full max-w-2xl flex-col border-l border-border-color bg-bg-main shadow-[-12px_0_40px_-16px_rgba(28,27,24,0.35)]"
       >
         <div className="flex items-start justify-between gap-4 border-b border-border-color px-6 py-5">
           <div className="min-w-0">

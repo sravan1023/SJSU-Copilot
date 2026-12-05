@@ -1,11 +1,15 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Bookmark,
+  ArrowRight,
   CalendarCheck,
   ChevronDown,
+  LayoutGrid,
+  List,
   RefreshCw,
   Search,
   Send,
+  SlidersHorizontal,
   Sparkles,
   X,
 } from 'lucide-react';
@@ -297,6 +301,10 @@ export default function InternJobsAlertsPage({
   const [query, setQuery] = useState('');
   const [newOnly, setNewOnly] = useState(false);
   const [remoteOnly, setRemoteOnly] = useState(false);
+  const [sortBy, setSortBy] = useState<'match' | 'newest'>('newest');
+  const [applicationsView, setApplicationsView] = useState<'board' | 'table'>('board');
+  const [showAllCategories, setShowAllCategories] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [tracked, setTracked] = useState<TrackMap>(() => loadTracked());
   const [activeJob, setActiveJob] = useState<BoardJob | null>(null);
   const [autoAnalyzeJobId, setAutoAnalyzeJobId] = useState<string | null>(null);
@@ -348,6 +356,18 @@ export default function InternJobsAlertsPage({
     [jobs],
   );
 
+  const sortedCategories = useMemo(
+    () =>
+      [...categories]
+        .filter((entry) => entry.count > 0)
+        .sort((a, b) => b.count - a.count),
+    [categories],
+  );
+  const visibleCategories = showAllCategories
+    ? sortedCategories
+    : sortedCategories.slice(0, 7);
+
+
   const newCount = useMemo(() => jobs.filter(isNewJob).length, [jobs]);
   const remoteCount = useMemo(
     () => jobs.filter((job) => job.remote_status === 'remote').length,
@@ -377,8 +397,16 @@ export default function InternJobsAlertsPage({
         ),
       );
     }
-    return list;
-  }, [jobs, selectedCategory, newOnly, remoteOnly, query]);
+    const postedTime = (job: BoardJob) =>
+      Date.parse(job.posted_date || job.fetched_at) || 0;
+    return [...list].sort((a, b) => {
+      if (sortBy === 'match' && resumeProfile) {
+        const diff = (scoreJob(b, resumeProfile) ?? -1) - (scoreJob(a, resumeProfile) ?? -1);
+        if (diff !== 0) return diff;
+      }
+      return postedTime(b) - postedTime(a);
+    });
+  }, [jobs, selectedCategory, newOnly, remoteOnly, query, sortBy, resumeProfile]);
 
   const hasFilters = Boolean(query.trim() || selectedCategory || newOnly || remoteOnly);
   const roleCountLabel =
@@ -389,7 +417,7 @@ export default function InternJobsAlertsPage({
 
   useEffect(() => {
     setVisibleCount(200);
-  }, [query, selectedCategory, newOnly, remoteOnly, tab]);
+  }, [query, selectedCategory, newOnly, remoteOnly, sortBy, tab]);
 
   const clearFilters = () => {
     setQuery('');
@@ -539,7 +567,11 @@ export default function InternJobsAlertsPage({
             categoriesFor(job).some((area) => interestCategories.has(area)),
           )
         : pool;
-    return relevant.slice(0, 4);
+    const postedTime = (job: BoardJob) =>
+      Date.parse(job.posted_date || job.fetched_at) || 0;
+    return [...relevant]
+      .sort((a, b) => postedTime(b) - postedTime(a))
+      .slice(0, 4);
   }, [jobs, topMatchIds, interestCategories]);
 
   const nextAction: NextAction | null = useMemo(() => {
@@ -877,228 +909,215 @@ export default function InternJobsAlertsPage({
               action={{ label: 'Check for new roles', onClick: checkForNewRoles }}
             />
           ) : tab === 'for-you' ? (
-            <div className="space-y-8">
-              <div>
-                <p className="kicker">For you</p>
-                <h3 className="mt-1 font-display text-[28px] font-semibold leading-tight tracking-tight text-text-primary">
-                  {userName ? `${greeting}, ${userName}.` : `${greeting}.`}
-                </h3>
-                <p className="mt-1 max-w-2xl text-[14px] leading-relaxed text-text-secondary">
-                  {newCount > 0
-                    ? `${newCount} new roles since the last check.`
-                    : 'Fresh roles from employer job boards.'}{' '}
-                  {interests.length > 0
-                    ? 'Showing roles in your fields.'
-                    : 'A mix of the newest roles across fields.'}
-                </p>
-                <div className="mt-4 flex flex-wrap items-center gap-2">
-                  <span className="kicker">Show me</span>
-                  <button
-                    type="button"
-                    onClick={clearInterests}
-                    aria-pressed={interests.length === 0}
-                    className={`${INTEREST_CHIP} ${
-                      interests.length === 0
-                        ? 'border-primary bg-primary-soft text-primary'
-                        : 'border-border-color bg-bg-surface text-text-secondary hover:border-text-secondary hover:text-text-primary'
-                    }`}
-                  >
-                    All fields
-                  </button>
-                  {INTEREST_GROUPS.map((group) => {
-                    const active = interests.includes(group.id);
-                    return (
-                      <button
-                        key={group.id}
-                        type="button"
-                        onClick={() => toggleInterest(group.id)}
-                        aria-pressed={active}
-                        className={`${INTEREST_CHIP} ${
-                          active
-                            ? 'border-primary bg-primary-soft text-primary'
-                            : 'border-border-color bg-bg-surface text-text-secondary hover:border-text-secondary hover:text-text-primary'
-                        }`}
-                      >
-                        {group.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                <StatTile
-                  label="New this week"
-                  value={newCount}
-                  hint="Fresh postings"
-                  icon={<Sparkles size={16} aria-hidden="true" />}
-                  tone="bg-gold-soft text-text-primary"
-                  onClick={() => {
-                    clearFilters();
-                    setTab('all');
-                    setNewOnly(true);
-                  }}
-                />
-                <StatTile
-                  label="Saved"
-                  value={pipelineCounts.saved}
-                  hint="Roles to revisit"
-                  icon={<Bookmark size={16} aria-hidden="true" />}
-                  tone="bg-primary-soft text-primary"
-                  onClick={() => setTab('applications')}
-                />
-                <StatTile
-                  label="Applied"
-                  value={pipelineCounts.applied}
-                  hint="Waiting to hear"
-                  icon={<Send size={16} aria-hidden="true" />}
-                  tone="bg-bg-hover text-text-secondary"
-                  onClick={() => setTab('applications')}
-                />
-                <StatTile
-                  label="Interviewing"
-                  value={pipelineCounts.interviewing}
-                  hint="In conversation"
-                  icon={<CalendarCheck size={16} aria-hidden="true" />}
-                  tone="bg-success-soft text-success"
-                  onClick={() => setTab('applications')}
-                />
-              </div>
-
-              <section aria-labelledby="top-matches">
-                <div className="flex flex-wrap items-end justify-between gap-3">
-                  <div>
-                    <p className="kicker">Top matches</p>
-                    <h3
-                      id="top-matches"
-                      className="mt-1 font-display text-[24px] font-semibold leading-tight tracking-tight text-text-primary"
-                    >
-                      Top job matches
-                    </h3>
-                    <p className="mt-1 max-w-2xl text-[11.5px] leading-relaxed text-text-secondary">
-                      Ranked by weighted keyword overlap with your resume. AI fit reads run only
-                      when you ask.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={openAllRoles}
-                    className="text-[13px] font-medium text-primary hover:underline"
-                  >
-                    All roles →
-                  </button>
-                </div>
-
-                {topMatches.length > 0 ? (
-                  <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                    {topMatches.map((job) => (
-                      <JobMatchCard
-                        key={job.id}
-                        job={job}
-                        tracked={tracked[jobKey(job)] ?? null}
-                        match={scoreJob(job, resumeProfile)}
-                        onOpen={() => openJob(job)}
-                        onPass={() =>
-                          setPassed((current) => {
-                            const next = new Set(current);
-                            next.add(job.id);
-                            return next;
-                          })
-                        }
-                        onApply={() => window.open(job.apply_url, '_blank', 'noopener,noreferrer')}
-                      />
-                    ))}
-                  </div>
-                ) : (
-                  <div className="mt-4 rounded-2xl border border-dashed border-border-color bg-bg-surface px-6 py-10 text-center">
-                    <p className="font-display text-lg font-semibold text-text-primary">
-                      You&apos;ve seen the top picks.
-                    </p>
-                    <p className="mx-auto mt-1 max-w-md text-[13px] leading-relaxed text-text-secondary">
-                      Saved and applied roles are waiting in My applications.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => setTab('applications')}
-                      className="mt-3 text-sm font-medium text-primary hover:underline"
-                    >
-                      Open My applications
-                    </button>
-                  </div>
-                )}
-              </section>
-
-              <ApplicationsTable
-                entries={trackedEntries}
-                resumeReady={resumeReady}
-                onOpen={openJob}
-                onOpenTracker={() => setTab('applications')}
-              />
-
-              <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
-                <div className="space-y-8">
-                  <section aria-labelledby="new-this-week">
-                    <div className="flex flex-wrap items-end justify-between gap-3">
-                      <div>
-                        <p className="kicker">New this week</p>
-                        <h3
-                          id="new-this-week"
-                          className="mt-1 font-display text-[22px] font-semibold leading-tight tracking-tight text-text-primary"
-                        >
-                          {interestCategories.size > 0
-                            ? 'New in your fields'
-                            : 'Fresh from employer boards'}
-                        </h3>
-                        <p className="mt-1 text-[11.5px] leading-relaxed text-text-secondary">
-                          New roles from the live feed. Match % is weighted keyword overlap with
-                          your resume.
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={openAllRoles}
-                        className="text-[13px] font-medium text-primary hover:underline"
-                      >
-                        Browse all {jobs.length}
-                      </button>
-                    </div>
-
-                    {newJobs.length > 0 ? (
-                      <div className="mt-3">
-                        <JobList
-                          jobs={newJobs}
-                          tracked={tracked}
-                          resumeProfile={resumeProfile}
-                          onOpen={openJob}
-                          onOpenAi={openJobWithAi}
-                          onToggleSaved={toggleSaved}
-                        />
-                      </div>
-                    ) : (
-                      <p className="mt-3 rounded-xl border border-dashed border-border-color px-4 py-6 text-center text-[13px] text-text-secondary">
-                        {interestCategories.size > 0
-                          ? 'No new roles in these fields this week. Try another field or browse all roles.'
-                          : 'No new roles this week. Check again later or browse all roles.'}
+            <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_16rem]">
+              <div className="space-y-7">
+                <div className="rounded-2xl border border-border-color bg-bg-surface p-5">
+                  <div className="flex flex-wrap items-start justify-between gap-4">
+                    <div>
+                      <p className="kicker">For you</p>
+                      <h3 className="mt-1 font-display text-[28px] font-semibold leading-tight tracking-tight text-text-primary">
+                        {userName ? `${greeting}, ${userName}.` : `${greeting}.`}
+                      </h3>
+                      <p className="mt-1 max-w-xl text-[13.5px] leading-relaxed text-text-secondary">
+                        {newCount > 0
+                          ? `${newCount} new roles since the last check.`
+                          : 'Fresh roles from employer job boards.'}{' '}
+                        {interests.length > 0
+                          ? 'Showing roles in your fields.'
+                          : 'A mix of the newest roles across fields.'}
                       </p>
-                    )}
-                  </section>
-
-                  <section className="rounded-2xl border border-border-color bg-bg-surface p-5">
-                    <p className="kicker">Search all roles</p>
-                    <p className="mt-2 text-[14px] leading-relaxed text-text-secondary">
-                      Looking for a specific company, location or role family? The full feed has
-                      search, category and remote filters.
-                    </p>
+                    </div>
                     <button
                       type="button"
                       onClick={openAllRoles}
-                      className="mt-3 text-sm font-medium text-primary hover:underline"
+                      className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-border-color bg-bg-main px-3 text-[11.5px] font-medium text-text-primary transition-colors hover:border-text-secondary"
                     >
-                      Open All roles →
+                      Browse all roles <ArrowRight size={12} aria-hidden="true" />
                     </button>
-                  </section>
+                  </div>
+                  <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border-color pt-3.5">
+                    <span className="kicker">Show me</span>
+                    <button
+                      type="button"
+                      onClick={clearInterests}
+                      aria-pressed={interests.length === 0}
+                      className={`${INTEREST_CHIP} ${
+                        interests.length === 0
+                          ? 'border-primary bg-primary-soft text-primary'
+                          : 'border-border-color bg-bg-surface text-text-secondary hover:border-text-secondary hover:text-text-primary'
+                      }`}
+                    >
+                      All fields
+                    </button>
+                    {INTEREST_GROUPS.map((group) => {
+                      const active = interests.includes(group.id);
+                      return (
+                        <button
+                          key={group.id}
+                          type="button"
+                          onClick={() => toggleInterest(group.id)}
+                          aria-pressed={active}
+                          className={`${INTEREST_CHIP} ${
+                            active
+                              ? 'border-primary bg-primary-soft text-primary'
+                              : 'border-border-color bg-bg-surface text-text-secondary hover:border-text-secondary hover:text-text-primary'
+                          }`}
+                        >
+                          {group.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
 
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  <StatTile
+                    label="New"
+                    value={newCount}
+                    hint="This week"
+                    icon={<Sparkles size={15} aria-hidden="true" />}
+                    tone="bg-gold-soft text-text-primary"
+                    onClick={() => {
+                      clearFilters();
+                      setTab('all');
+                      setNewOnly(true);
+                    }}
+                  />
+                  <StatTile
+                    label="Saved"
+                    value={pipelineCounts.saved}
+                    hint="Roles to revisit"
+                    icon={<Bookmark size={15} aria-hidden="true" />}
+                    tone="bg-primary-soft text-primary"
+                    onClick={() => setTab('applications')}
+                  />
+                  <StatTile
+                    label="Applied"
+                    value={pipelineCounts.applied}
+                    hint="Waiting to hear"
+                    icon={<Send size={15} aria-hidden="true" />}
+                    tone="bg-bg-hover text-text-secondary"
+                    onClick={() => setTab('applications')}
+                  />
+                  <StatTile
+                    label="Interviewing"
+                    value={pipelineCounts.interviewing}
+                    hint="In conversation"
+                    icon={<CalendarCheck size={15} aria-hidden="true" />}
+                    tone="bg-success-soft text-success"
+                    onClick={() => setTab('applications')}
+                  />
+                </div>
+
+                <section aria-labelledby="top-matches">
+                  <div className="flex flex-wrap items-end justify-between gap-3">
+                    <div>
+                      <p className="kicker">Top matches</p>
+                      <h3
+                        id="top-matches"
+                        className="mt-1 font-display text-[24px] font-semibold leading-tight tracking-tight text-text-primary"
+                      >
+                        Best roles for your resume
+                      </h3>
+                      <p className="mt-1 max-w-xl text-[11.5px] leading-relaxed text-text-secondary">
+                        Ranked by weighted keyword overlap. AI fit reads run only when you ask.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={openAllRoles}
+                      className="text-[12px] font-medium text-primary hover:underline"
+                    >
+                      All roles →
+                    </button>
+                  </div>
+
+                  {topMatches.length > 0 ? (
+                    <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                      {topMatches.map((job) => (
+                        <JobMatchCard
+                          key={job.id}
+                          job={job}
+                          tracked={tracked[jobKey(job)] ?? null}
+                          match={scoreJob(job, resumeProfile)}
+                          onOpen={() => openJob(job)}
+                          onToggleSaved={() => toggleSaved(job)}
+                          onPass={() =>
+                            setPassed((current) => {
+                              const next = new Set(current);
+                              next.add(job.id);
+                              return next;
+                            })
+                          }
+                        />
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="mt-4 rounded-2xl border border-dashed border-border-color bg-bg-surface px-6 py-10 text-center">
+                      <p className="font-display text-lg font-semibold text-text-primary">
+                        You&apos;ve seen the top picks.
+                      </p>
+                      <p className="mx-auto mt-1 max-w-md text-[13px] leading-relaxed text-text-secondary">
+                        Saved and applied roles are waiting in My applications.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setTab('applications')}
+                        className="mt-3 text-sm font-medium text-primary hover:underline"
+                      >
+                        Open My applications
+                      </button>
+                    </div>
+                  )}
+                </section>
+
+                <section aria-labelledby="new-this-week">
+                  <div className="flex flex-wrap items-end justify-between gap-3">
+                    <div>
+                      <p className="kicker">New this week</p>
+                      <h3
+                        id="new-this-week"
+                        className="mt-1 font-display text-[22px] font-semibold leading-tight tracking-tight text-text-primary"
+                      >
+                        {interestCategories.size > 0
+                          ? 'More new roles in your fields'
+                          : 'Fresh from employer boards'}
+                      </h3>
+                      <p className="mt-1 text-[11.5px] leading-relaxed text-text-secondary">
+                        Newest roles from the live feed, with keyword match evidence in every row.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={openAllRoles}
+                      className="text-[12px] font-medium text-primary hover:underline"
+                    >
+                      Browse all {jobs.length}
+                    </button>
+                  </div>
+
+                  {newJobs.length > 0 ? (
+                    <div className="mt-3">
+                      <JobList
+                        jobs={newJobs}
+                        tracked={tracked}
+                        resumeProfile={resumeProfile}
+                        onOpen={openJob}
+                        onOpenAi={openJobWithAi}
+                        onToggleSaved={toggleSaved}
+                      />
+                    </div>
+                  ) : (
+                    <p className="mt-3 rounded-xl border border-dashed border-border-color px-4 py-6 text-center text-[13px] text-text-secondary">
+                      {interestCategories.size > 0
+                        ? 'No new roles in these fields this week. Try another field or browse all roles.'
+                        : 'No new roles this week. Check again later or browse all roles.'}
+                    </p>
+                  )}
+                </section>
+              </div>
+
+              <div className="min-w-0 lg:sticky lg:top-6 lg:self-start">
                 <PipelineRail
                   counts={pipelineCounts}
                   recent={trackedEntries}
@@ -1110,12 +1129,38 @@ export default function InternJobsAlertsPage({
               </div>
             </div>
           ) : tab === 'all' ? (
-            <div>
-              <div className="rounded-2xl border border-border-color bg-bg-surface p-4">
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="relative w-full min-w-0 sm:w-auto sm:max-w-xs sm:flex-1">
+            <div className="grid gap-6 lg:grid-cols-[15rem_minmax(0,1fr)]">
+              <aside className="lg:sticky lg:top-6 lg:self-start">
+                <div className="rounded-2xl border border-border-color bg-bg-surface p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-text-secondary">
+                      <SlidersHorizontal size={12} aria-hidden="true" />
+                      Filters
+                    </p>
+                    <div className="flex items-center gap-2">
+                      {hasFilters && (
+                        <button
+                          type="button"
+                          onClick={clearFilters}
+                          className="text-[10.5px] font-medium text-primary hover:underline"
+                        >
+                          Clear all
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setFiltersOpen((value) => !value)}
+                        aria-expanded={filtersOpen}
+                        className="inline-flex h-6 items-center rounded-full border border-border-color px-2 text-[10px] font-medium text-text-secondary lg:hidden"
+                      >
+                        {filtersOpen ? 'Hide' : 'Show'}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="relative mt-3">
                     <Search
-                      size={15}
+                      size={14}
                       aria-hidden="true"
                       className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-secondary"
                     />
@@ -1127,8 +1172,8 @@ export default function InternJobsAlertsPage({
                       type="search"
                       value={query}
                       onChange={(event) => setQuery(event.target.value)}
-                      placeholder="Search role, company or place"
-                      className="h-9 w-full rounded-full border border-border-color bg-bg-main pl-9 pr-8 text-[13px] text-text-primary placeholder:text-text-secondary transition-colors hover:border-text-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary [&::-webkit-search-cancel-button]:appearance-none"
+                      placeholder="Role, company or place"
+                      className="h-9 w-full rounded-lg border border-border-color bg-bg-main pl-8 pr-8 text-[12px] text-text-primary placeholder:text-text-secondary transition-colors hover:border-text-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary [&::-webkit-search-cancel-button]:appearance-none"
                     />
                     {query && (
                       <button
@@ -1137,113 +1182,185 @@ export default function InternJobsAlertsPage({
                         aria-label="Clear search"
                         className="absolute right-2 top-1/2 inline-flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-full text-text-secondary hover:bg-bg-hover hover:text-text-primary"
                       >
-                        <X size={12} aria-hidden="true" />
+                        <X size={11} aria-hidden="true" />
                       </button>
                     )}
                   </div>
 
-                  <div className="relative w-full sm:w-auto">
-                    <label htmlFor="category-select" className="sr-only">
-                      Filter by category
-                    </label>
-                    <select
-                      id="category-select"
-                      value={selectedCategory ?? ''}
-                      onChange={(event) =>
-                        setSelectedCategory(
-                          categories.find((entry) => entry.label === event.target.value)?.label ?? null,
-                        )
-                      }
-                      className="h-9 w-full appearance-none rounded-full border border-border-color bg-bg-main py-1.5 pl-3.5 pr-9 text-[12px] text-text-primary transition-colors hover:border-text-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:w-auto"
-                    >
-                      <option value="">All categories ({jobs.length})</option>
-                      {categories
-                        .filter((entry) => entry.count > 0 || entry.label === selectedCategory)
-                        .map((entry) => (
-                          <option key={entry.label} value={entry.label}>
-                            {entry.label} ({entry.count})
-                          </option>
-                        ))}
-                    </select>
-                    <ChevronDown
-                      size={13}
-                      aria-hidden="true"
-                      className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-text-secondary"
-                    />
-                  </div>
-
-                  {newCount > 0 && (
-                    <FilterChip active={newOnly} onClick={() => setNewOnly((value) => !value)}>
-                      New ({newCount})
-                    </FilterChip>
-                  )}
-                  {remoteCount > 0 && (
-                    <FilterChip active={remoteOnly} onClick={() => setRemoteOnly((value) => !value)}>
-                      Remote ({remoteCount})
-                    </FilterChip>
-                  )}
-                  {hasFilters && (
-                    <button
-                      type="button"
-                      onClick={clearFilters}
-                      className="text-[12px] font-medium text-text-secondary underline decoration-border-color underline-offset-4 transition-colors hover:text-text-primary"
-                    >
-                      Clear
-                    </button>
-                  )}
-                </div>
-
-                <p className="mt-3 text-[12px] text-text-secondary" aria-live="polite">
-                  {filteredJobs.length === jobs.length
-                    ? `${roleCountLabel} roles`
-                    : `${filteredJobs.length} of ${jobs.length} roles`}
-                  {selectedCategory && (
-                    <>
-                      {' '}in <span className="font-medium text-text-primary">{selectedCategory}</span>
-                    </>
-                  )}
-                  {query.trim() && (
-                    <>
-                      {' '}matching <span className="font-medium text-text-primary">“{query.trim()}”</span>
-                    </>
-                  )}
-                </p>
-              </div>
-
-              <div className="mt-6">
-                {filteredJobs.length === 0 ? (
-                  <EmptyState
-                    title={
-                      selectedCategory
-                        ? `No roles in ${selectedCategory}.`
-                        : 'No roles match these filters.'
-                    }
-                    body="Try a different search, category or filter. The feed updates when you check for new roles."
-                    action={{ label: 'Clear filters', onClick: clearFilters }}
-                  />
-                ) : (
-                  <>
-                    <JobList
-                      jobs={visibleJobs}
-                      tracked={tracked}
-                      resumeProfile={resumeProfile}
-                      onOpen={openJob}
-                      onOpenAi={openJobWithAi}
-                      onToggleSaved={toggleSaved}
-                    />
-                    {filteredJobs.length > visibleCount && (
-                      <div className="mt-6 text-center">
+                  <div className={`${filtersOpen ? 'block' : 'hidden'} lg:block`}>
+                  <div className="mt-5">
+                    <p className="text-[9.5px] font-semibold uppercase tracking-[0.12em] text-text-secondary">
+                      Category
+                    </p>
+                    <div className="mt-2 space-y-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedCategory(null)}
+                        aria-pressed={selectedCategory === null}
+                        className={`flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-[11.5px] transition-colors ${
+                          selectedCategory === null
+                            ? 'bg-primary-soft font-medium text-primary'
+                            : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary'
+                        }`}
+                      >
+                        <span>All roles</span>
+                        <span className="text-[10px] tabular-nums">{jobs.length}</span>
+                      </button>
+                      {visibleCategories.map((entry) => {
+                        const active = selectedCategory === entry.label;
+                        return (
+                          <button
+                            key={entry.label}
+                            type="button"
+                            onClick={() =>
+                              setSelectedCategory(active ? null : entry.label)
+                            }
+                            aria-pressed={active}
+                            className={`flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-[11.5px] transition-colors ${
+                              active
+                                ? 'bg-primary-soft font-medium text-primary'
+                                : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary'
+                            }`}
+                          >
+                            <span className="truncate">{entry.label}</span>
+                            <span className="text-[10px] tabular-nums">{entry.count}</span>
+                          </button>
+                        );
+                      })}
+                      {sortedCategories.length > 7 && (
                         <button
                           type="button"
-                          onClick={() => setVisibleCount((count) => count + 200)}
-                          className="inline-flex h-9 items-center rounded-full border border-border-color bg-bg-surface px-4 text-[12px] font-medium text-text-primary transition-colors hover:border-text-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                          onClick={() => setShowAllCategories((value) => !value)}
+                          className="mt-1 px-2 text-[10.5px] font-medium text-primary hover:underline"
                         >
-                          Show 200 more roles
+                          {showAllCategories
+                            ? 'Show fewer categories'
+                            : `More categories (${sortedCategories.length - 7})`}
                         </button>
-                      </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="mt-5 border-t border-border-color pt-4">
+                    <p className="text-[9.5px] font-semibold uppercase tracking-[0.12em] text-text-secondary">
+                      Quick filters
+                    </p>
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {newCount > 0 && (
+                        <FilterChip
+                          active={newOnly}
+                          onClick={() => setNewOnly((value) => !value)}
+                        >
+                          New ({newCount})
+                        </FilterChip>
+                      )}
+                      {remoteCount > 0 && (
+                        <FilterChip
+                          active={remoteOnly}
+                          onClick={() => setRemoteOnly((value) => !value)}
+                        >
+                          Remote ({remoteCount})
+                        </FilterChip>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="mt-4 rounded-xl bg-bg-main p-3">
+                    <p className="text-[10.5px] leading-relaxed text-text-secondary">
+                      <span className="font-semibold text-text-primary">{roleCountLabel}</span>{' '}
+                      roles from Rishith&apos;s Job Board
+                    </p>
+                    <p className="mt-1 text-[10px] text-text-secondary">
+                      {updated ? `Checked ${updated}` : 'Live feed'}
+                    </p>
+                  </div>
+                  </div>
+                </div>
+              </aside>
+
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <p className="text-[12.5px] text-text-secondary" aria-live="polite">
+                    <span className="font-semibold text-text-primary">
+                      {filteredJobs.length === jobs.length
+                        ? roleCountLabel
+                        : filteredJobs.length}
+                    </span>{' '}
+                    {filteredJobs.length === 1 ? 'role' : 'roles'}
+                    {selectedCategory && (
+                      <>
+                        {' '}in{' '}
+                        <span className="font-medium text-text-primary">
+                          {selectedCategory}
+                        </span>
+                      </>
                     )}
-                  </>
-                )}
+                    {query.trim() && (
+                      <>
+                        {' '}matching{' '}
+                        <span className="font-medium text-text-primary">
+                          “{query.trim()}”
+                        </span>
+                      </>
+                    )}
+                  </p>
+                  <label className="flex items-center gap-2 text-[10.5px] font-medium text-text-secondary">
+                    Sort
+                    <span className="relative">
+                      <select
+                        value={sortBy}
+                        onChange={(event) =>
+                          setSortBy(event.target.value as 'match' | 'newest')
+                        }
+                        className="h-8 appearance-none rounded-full border border-border-color bg-bg-surface py-1 pl-3 pr-8 text-[11px] font-medium text-text-primary transition-colors hover:border-text-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                      >
+                        <option value="match">Best match</option>
+                        <option value="newest">Newest</option>
+                      </select>
+                      <ChevronDown
+                        size={12}
+                        aria-hidden="true"
+                        className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-text-secondary"
+                      />
+                    </span>
+                  </label>
+                </div>
+
+                <div className="mt-3">
+                  {filteredJobs.length === 0 ? (
+                    <EmptyState
+                      title={
+                        selectedCategory
+                          ? `No roles in ${selectedCategory}.`
+                          : 'No roles match these filters.'
+                      }
+                      body="Try a different search, category or filter. The feed updates when you check for new roles."
+                      action={{ label: 'Clear filters', onClick: clearFilters }}
+                    />
+                  ) : (
+                    <>
+                      <JobList
+                        jobs={visibleJobs}
+                        tracked={tracked}
+                        resumeProfile={resumeProfile}
+                        onOpen={openJob}
+                        onOpenAi={openJobWithAi}
+                        onToggleSaved={toggleSaved}
+                      />
+                      {filteredJobs.length > visibleCount && (
+                        <div className="mt-5 text-center">
+                          <button
+                            type="button"
+                            onClick={() => setVisibleCount((count) => count + 200)}
+                            className="inline-flex h-9 items-center rounded-full border border-border-color bg-bg-surface px-4 text-[12px] font-medium text-text-primary transition-colors hover:border-text-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                          >
+                            Show 200 more roles
+                          </button>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
               </div>
             </div>
           ) : (
@@ -1254,25 +1371,84 @@ export default function InternJobsAlertsPage({
                   <h3 className="mt-1 font-display text-[26px] font-semibold leading-tight tracking-tight text-text-primary">
                     My applications
                   </h3>
-                  <p className="mt-1 max-w-2xl text-[14px] leading-relaxed text-text-secondary">
+                  <p className="mt-1 max-w-2xl text-[13.5px] leading-relaxed text-text-secondary">
                     Move roles from saved to applied, interviewing or offer as things progress.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={openAllRoles}
-                  className="text-[13px] font-medium text-primary hover:underline"
-                >
-                  Browse roles →
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex rounded-full border border-border-color bg-bg-surface p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setApplicationsView('board')}
+                      aria-pressed={applicationsView === 'board'}
+                      className={`inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[10.5px] font-medium transition-colors ${
+                        applicationsView === 'board'
+                          ? 'bg-primary text-on-brand'
+                          : 'text-text-secondary hover:text-text-primary'
+                      }`}
+                    >
+                      <LayoutGrid size={12} aria-hidden="true" />
+                      Board
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setApplicationsView('table')}
+                      aria-pressed={applicationsView === 'table'}
+                      className={`inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[10.5px] font-medium transition-colors ${
+                        applicationsView === 'table'
+                          ? 'bg-primary text-on-brand'
+                          : 'text-text-secondary hover:text-text-primary'
+                      }`}
+                    >
+                      <List size={12} aria-hidden="true" />
+                      Table
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={openAllRoles}
+                    className="text-[12px] font-medium text-primary hover:underline"
+                  >
+                    Browse roles →
+                  </button>
+                </div>
               </div>
-              <div className="mt-6">
-                <ApplicationsBoard
-                  entries={trackedEntries}
-                  onOpen={openJob}
-                  onSetStatus={setStatus}
-                  onBrowse={openAllRoles}
-                />
+
+              <div className="mt-4 grid grid-cols-2 divide-border-color overflow-hidden rounded-2xl border border-border-color bg-bg-surface sm:grid-cols-4 sm:divide-x">
+                {[
+                  ['Saved', pipelineCounts.saved],
+                  ['Applied', pipelineCounts.applied],
+                  ['Interviewing', pipelineCounts.interviewing],
+                  ['Offer', pipelineCounts.offer],
+                ].map(([label, value]) => (
+                  <div key={label} className="px-4 py-3">
+                    <p className="text-[9px] font-semibold uppercase tracking-[0.1em] text-text-secondary">
+                      {label}
+                    </p>
+                    <p className="mt-0.5 font-display text-[20px] font-semibold leading-none text-text-primary">
+                      {value}
+                    </p>
+                  </div>
+                ))}
+              </div>
+
+              <div className="mt-5">
+                {applicationsView === 'board' ? (
+                  <ApplicationsBoard
+                    entries={trackedEntries}
+                    onOpen={openJob}
+                    onSetStatus={setStatus}
+                    onBrowse={openAllRoles}
+                  />
+                ) : (
+                  <ApplicationsTable
+                    entries={trackedEntries}
+                    resumeReady={resumeReady}
+                    onOpen={openJob}
+                    onOpenTracker={() => setApplicationsView('board')}
+                    showHeader={false}
+                  />
+                )}
               </div>
             </div>
           )}
