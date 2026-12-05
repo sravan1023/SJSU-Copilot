@@ -1594,6 +1594,7 @@ export default function App() {
         </Suspense>
       ) : currentPage === 'registration' && can.registrationInfo ? (
         <RegistrationInfoPage
+          storageOwner={user?.id ?? 'guest'}
           onBack={() => setCurrentPage('chat')}
           onOpenMap={can.campusMap ? (code) => { setMapFocus({ code, nonce: Date.now() }); setCurrentPage('map'); } : undefined}
         />

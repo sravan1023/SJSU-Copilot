@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ArrowUpRight, ChevronDown } from 'lucide-react';
 import AsOfBadge from './AsOfBadge';
-import { ClassSearchTab, FinalExamTab } from './ClassTabs';
+import { PlanWorkspace } from './planner/PlanWorkspace';
+import { FinalExamTab } from './ClassTabs';
 import {
   fetchDeadlines,
   fetchTerms,
@@ -32,6 +33,7 @@ const REGISTRAR_URL = 'https://www.sjsu.edu/registrar/';
 const TABS = [
   { id: 'deadlines', label: 'Deadlines' },
   { id: 'classes', label: 'Class search' },
+  { id: 'planner', label: 'Schedule Planner' },
   { id: 'exams', label: 'Final exams' },
 ] as const;
 type TabId = (typeof TABS)[number]['id'];
@@ -418,7 +420,7 @@ function TermPicker({ options, value, onChange }: { options: TermOption[]; value
   );
 }
 
-export default function RegistrationInfoPage({ onBack, onOpenMap }: { onBack: () => void; onOpenMap?: (code: string) => void }) {
+export default function RegistrationInfoPage({ onBack, onOpenMap, storageOwner = 'guest' }: { storageOwner?: string; onBack: () => void; onOpenMap?: (code: string) => void }) {
   const [tab, setTab] = useState<TabId>('deadlines');
   const [terms, setTerms] = useState<TermsPayload | null>(null);
   // Undefined until the person picks one: the server answers for this semester.
@@ -482,9 +484,8 @@ export default function RegistrationInfoPage({ onBack, onOpenMap }: { onBack: ()
           <div id="reg-panel-deadlines" role="tabpanel" aria-labelledby="reg-tab-deadlines" hidden={tab !== 'deadlines'}>
             <DeadlinesTab term={term} today={today} />
           </div>
-          <div id="reg-panel-classes" role="tabpanel" aria-labelledby="reg-tab-classes" hidden={tab !== 'classes'}>
-            <ClassSearchTab term={term} onFindExam={findExam} onOpenMap={onOpenMap} />
-          </div>
+          <PlanWorkspace key={storageOwner + ':' + shownTerm} term={shownTerm} owner={storageOwner} tab={tab}
+            onTab={setTab} onFindExam={findExam} onOpenMap={onOpenMap} />
           <div id="reg-panel-exams" role="tabpanel" aria-labelledby="reg-tab-exams" hidden={tab !== 'exams'}>
             <FinalExamTab term={term} request={examRequest} />
           </div>

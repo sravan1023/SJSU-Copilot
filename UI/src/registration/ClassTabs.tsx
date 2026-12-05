@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { ArrowUpRight, ChevronDown, Search } from 'lucide-react';
 import AsOfBadge from './AsOfBadge';
+import { meetingsOf } from './planner/schedule';
 import { buildingForRoom } from '../campusMap/buildings';
 import { TAGS } from '../config/requirementTags';
 import {
@@ -24,12 +25,6 @@ import {
 
 const MODES = ['In Person', 'Hybrid', 'Fully Online'] as const;
 const EXAMPLES = ['CS 146', 'MATH 30', 'ENGL 1A', 'machine learning'];
-
-function meetingsOf(c: ClassSection) {
-  return c.meetings.length
-    ? c.meetings
-    : [{ days: c.days ?? 'TBA', start_time: c.start_time, end_time: c.end_time, location: c.location }];
-}
 
 function meetingText(c: ClassSection): string {
   return meetingsOf(c)
@@ -116,7 +111,8 @@ function Room({ room, onOpenMap }: { room: string; onOpenMap?: (code: string) =>
   );
 }
 
-function CourseGroup({ g, onFindExam, onOpenMap }: { g: Group; onFindExam: (n: number) => void; onOpenMap?: (code: string) => void }) {
+type PlanActions = { planName: string; selected: number[]; add: (section: ClassSection) => void };
+function CourseGroup({ g, onFindExam, onOpenMap, planner }: { g: Group; onFindExam?: (n: number) => void; onOpenMap?: (code: string) => void; planner?: PlanActions }) {
   const head = g.sections[0];
   const meta = [unitsText(head), head.satisfies_raw].filter(Boolean).join(' · ');
   const th = 'pb-1.5 pt-3 pr-4 text-left text-[10.5px] font-semibold uppercase tracking-[0.12em] text-text-secondary';
@@ -132,6 +128,7 @@ function CourseGroup({ g, onFindExam, onOpenMap }: { g: Group; onFindExam: (n: n
         <table className="w-full min-w-[44rem] border-collapse text-sm">
           <thead>
             <tr>
+              {planner && <th className={th}>Plan {planner.planName}</th>}
               <th className={th}>Sec</th>
               <th className={th}>Class #</th>
               <th className={th}>Days &amp; time</th>
@@ -150,6 +147,12 @@ function CourseGroup({ g, onFindExam, onOpenMap }: { g: Group; onFindExam: (n: n
               return (
                 <Fragment key={c.class_number}>
                   <tr className="border-t border-border-color align-top transition-colors hover:bg-bg-hover/50">
+                    {planner && <td className="py-2 pr-3"><button type="button"
+                      aria-label={(planner.selected.includes(c.class_number) ? 'Added ' : 'Add ') + c.course_key + ' #' + c.class_number + ' to Plan ' + planner.planName}
+                      disabled={planner.selected.includes(c.class_number)} onClick={() => planner.add(c)}
+                      className="rounded border border-border-color bg-bg-surface px-2 py-1 text-sm font-semibold text-primary hover:border-primary disabled:border-transparent disabled:bg-primary-soft">
+                      {planner.selected.includes(c.class_number) ? 'Added' : '+ Add'}
+                    </button></td>}
                     <td className="py-2.5 pr-4 font-mono text-[13px]">
                       {c.section ?? '—'}
                       {c.type && <span className="ml-1.5 text-[11px] text-text-secondary">{c.type}</span>}
@@ -177,15 +180,15 @@ function CourseGroup({ g, onFindExam, onOpenMap }: { g: Group; onFindExam: (n: n
                     <td className="py-2.5 pr-4 text-[13px] text-text-secondary whitespace-nowrap">{c.mode ?? ''}</td>
                     <td className="py-2.5 pr-4 text-right font-mono text-[13px]"><Seats n={c.open_seats} /></td>
                     <td className="py-2.5 text-right whitespace-nowrap">
-                      <button type="button" onClick={() => onFindExam(c.class_number)} className={`text-[13px] ${textLink}`}>
+                      {onFindExam && <button type="button" onClick={() => onFindExam(c.class_number)} className={`text-[13px] ${textLink}`}>
                         Final exam
-                      </button>
+                      </button>}
                     </td>
                   </tr>
                   {!g.notes && c.notes && (
                     <tr>
                       <td />
-                      <td colSpan={7} className="pb-2.5 pr-4 text-xs italic text-text-secondary">{c.notes}</td>
+                      <td colSpan={planner ? 8 : 7} className="pb-2.5 pr-4 text-xs italic text-text-secondary">{c.notes}</td>
                     </tr>
                   )}
                 </Fragment>
@@ -200,7 +203,10 @@ function CourseGroup({ g, onFindExam, onOpenMap }: { g: Group; onFindExam: (n: n
 
 type ClassForm = { q: string; ge: string; mode: string; openOnly: boolean };
 
-export function ClassSearchTab({ term, onFindExam, onOpenMap }: { term?: string; onFindExam: (n: number) => void; onOpenMap?: (code: string) => void }) {
+export function ClassSearchTab({ term, onFindExam, onOpenMap, planner, searchClasses = fetchClasses, examples = EXAMPLES }: {
+  term?: string; onFindExam?: (n: number) => void; onOpenMap?: (code: string) => void;
+  planner?: PlanActions; searchClasses?: typeof fetchClasses; examples?: string[];
+}) {
   const [form, setForm] = useState<ClassForm>({ q: '', ge: '', mode: '', openOnly: false });
   // The search that produced the results. A new object each time, so
   // searching the same words again still re-runs.
@@ -216,7 +222,7 @@ export function ClassSearchTab({ term, onFindExam, onOpenMap }: { term?: string;
     const ac = new AbortController();
     setLoading(true);
     setError(null);
-    fetchClasses(
+    searchClasses(
       { term, q: submitted.q.trim() || undefined, ge: submitted.ge || undefined, mode: submitted.mode || undefined, openOnly: submitted.openOnly },
       ac.signal,
     )
@@ -231,13 +237,13 @@ export function ClassSearchTab({ term, onFindExam, onOpenMap }: { term?: string;
         setLoading(false);
       });
     return () => ac.abort();
-  }, [submitted, term]);
+  }, [submitted, term, searchClasses]);
 
   async function loadMore() {
     if (!submitted || !data) return;
     setLoadingMore(true);
     try {
-      const res = await fetchClasses({
+      const res = await searchClasses({
         term, q: submitted.q.trim() || undefined, ge: submitted.ge || undefined, mode: submitted.mode || undefined,
         openOnly: submitted.openOnly, offset: data.classes.length,
       });
@@ -324,7 +330,7 @@ export function ClassSearchTab({ term, onFindExam, onOpenMap }: { term?: string;
           <div>
             <p className="kicker mb-3">Try</p>
             <div className="flex flex-wrap gap-2">
-              {EXAMPLES.map((q) => (
+              {examples.map((q) => (
                 <button
                   key={q}
                   type="button"
@@ -359,7 +365,7 @@ export function ClassSearchTab({ term, onFindExam, onOpenMap }: { term?: string;
           {data.classes.length === 0 ? (
             <p className="py-10 text-center font-display text-lg italic text-text-secondary">No sections match. Try fewer filters.</p>
           ) : (
-            groups.map((g) => <CourseGroup key={`${g.key}-${g.title}`} g={g} onFindExam={onFindExam} onOpenMap={onOpenMap} />)
+            groups.map((g) => <CourseGroup key={`${g.key}-${g.title}`} g={g} planner={!loading && data.term === term ? planner : undefined} onFindExam={onFindExam} onOpenMap={onOpenMap} />)
           )}
 
           {data.has_more && (

@@ -1,4 +1,3 @@
-import { authedJsonHeaders } from '../../services/authToken';
 
 const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8000';
 
@@ -58,6 +57,7 @@ export class RegistrationApiError extends Error {
 }
 
 async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
+  const { authedJsonHeaders } = await import('../../services/authToken');
   const headers = await authedJsonHeaders();
   let res: Response;
   try {

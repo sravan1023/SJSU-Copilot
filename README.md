@@ -10,6 +10,8 @@ A campus assistant for San José State University. Ask it a question about SJSU,
 
 **Registration Info.** Upcoming registration dates and deadlines, a class search by term, and a final-exam lookup by class number.
 
+**Schedule Planner.** Open Registration Info and choose Schedule Planner to compare two weekly schedules, check meeting conflicts, and export your preferred plan to a calendar. Plans stay in this browser. For a demo without credentials, run `npm run dev` from `UI/` and open `/planner-demo`. It uses a labeled Fall 2026 sample.
+
 **Degree Progress.** Mark the courses you've finished, are taking and plan to take, and see what's left for your program and what to take next.
 
 **Job Board.** A live dashboard for internship, co-op and new-grad roles, read from Rishith's jobs board. The For you view surfaces fresh matches, All roles has search and filters, and My applications tracks Saved → Applied → Interviewing → Offer in this browser. Open a role for its employer link, then ask Copilot to draft a cover letter, resume bullets or interview prep from the posting. Copilot links out; it never applies for you.
