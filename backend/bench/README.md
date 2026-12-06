@@ -72,6 +72,10 @@ The complete benchmark is **[questions.jsonl](questions.jsonl)**:
 - 24 one-turn, 8 three-turn, 3 five-turn, and 5 seven-turn conversations
 - 98 total messages, including every intermediate user and assistant turn
 
+A complete, 40-row CSV view is also checked in as **[questions.csv](questions.csv)**.
+It has one row per conversation; the `messages` column is the full JSON
+transcript, so no turns are omitted. The JSONL remains the canonical source.
+
 It is the canonical dataset used by the latency and model-comparison runs. The
 JSONL schema is:
 
@@ -85,8 +89,9 @@ The public copy is at
 The report's Appendix C links here and contains only the category summary and
 representative examples; it is not the complete dataset.
 
-Do not use a flattened CSV of opening and final prompts as the complete
-dataset: that omits intermediate turns. The JSONL file is authoritative.
+Do not use a flattened CSV of only opening and final prompts as the complete
+dataset: that omits intermediate turns. The JSONL file is authoritative, and
+`questions.csv` is a complete export of it.
 
 ## Questions
 
