@@ -22,6 +22,8 @@ from urllib.parse import urlsplit, urlunsplit
 
 from bs4 import BeautifulSoup
 
+from runtime import get_crawl_client, run_blocking
+from services import job_description_sources
 from services.web_search import fetch_public_html
 
 logger = logging.getLogger(__name__)
@@ -257,6 +259,19 @@ def _cache_key(url: str) -> str:
 
 async def get_description(url: str) -> dict[str, Any] | None:
     """Fetch one description, with a small in-process TTL cache."""
+    if job_description_sources.posting_for(url):
+        client = get_crawl_client()
+        if client is None:
+            return None
+        text = await job_description_sources.fetch_description(client, url)
+        if not text:
+            return None
+        return {
+            "description": text,
+            "source_url": url,
+            "fetched_at": datetime.now(tz=timezone.utc).isoformat(),
+        }
+
     key = _cache_key(url)
     now = time.monotonic()
     async with _lock:
@@ -264,26 +279,26 @@ async def get_description(url: str) -> dict[str, Any] | None:
         if hit and hit[0] > now:
             return hit[1]
 
-    fetched = await fetch_public_html(key)
-    if not fetched:
-        async with _lock:
-            _cache[key] = (now + 5 * 60, None)
-        return None
-    final_url, html = fetched
-    text = await asyncio.to_thread(extract_description, html)
-    if not text:
-        logger.info("job description could not be extracted", extra={"host": urlsplit(final_url).netloc})
-        async with _lock:
-            _cache[key] = (now + 5 * 60, None)
-        return None
+    payload = None
+    try:
+        async with asyncio.timeout(job_description_sources.FETCH_TIMEOUT):
+            fetched = await fetch_public_html(key)
+            if fetched:
+                final_url, html = fetched
+                text = await run_blocking(extract_description, html)
+                if text:
+                    payload = {
+                        "description": text,
+                        "source_url": final_url,
+                        "fetched_at": datetime.now(tz=timezone.utc).isoformat(),
+                    }
+                else:
+                    logger.info("job description could not be extracted", extra={"host": urlsplit(final_url).netloc})
+    except TimeoutError:
+        pass
 
-    payload = {
-        "description": text,
-        "source_url": final_url,
-        "fetched_at": datetime.now(tz=timezone.utc).isoformat(),
-    }
     async with _lock:
-        _cache[key] = (now + CACHE_TTL_SECONDS, payload)
+        _cache[key] = (now + (CACHE_TTL_SECONDS if payload else 5 * 60), payload)
         if len(_cache) > CACHE_MAX_ENTRIES:
             oldest = min(_cache, key=lambda entry: _cache[entry][0])
             _cache.pop(oldest, None)

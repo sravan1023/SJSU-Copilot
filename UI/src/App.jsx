@@ -1573,7 +1573,7 @@ export default function App() {
       ) : currentPage === 'intern-alerts' && can.internAlerts ? (
         <InternJobsAlertsPage
           onBack={() => setCurrentPage('chat')}
-          onPrepJob={handlePrepJob}
+          onOpenResume={can.resume ? () => setCurrentPage('resume') : undefined}
           userName={
             principal?.kind === 'guest'
               ? ''
@@ -1594,6 +1594,7 @@ export default function App() {
         </Suspense>
       ) : currentPage === 'registration' && can.registrationInfo ? (
         <RegistrationInfoPage
+          key={user?.id ?? 'guest'}
           storageOwner={user?.id ?? 'guest'}
           onBack={() => setCurrentPage('chat')}
           onOpenMap={can.campusMap ? (code) => { setMapFocus({ code, nonce: Date.now() }); setCurrentPage('map'); } : undefined}

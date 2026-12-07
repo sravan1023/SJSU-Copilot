@@ -8,7 +8,7 @@ A campus assistant for San José State University. Ask it a question about SJSU,
 
 **Chat.** Ask in plain language and get a short answer with its sources. Students, alumni, faculty and visitors each get suggestions suited to them.
 
-**Registration Info.** Upcoming registration dates and deadlines, a class search by term, and a final-exam lookup by class number.
+**Registration Info.** Upcoming registration dates and deadlines, a class search by term, and a final-exam lookup by class number. Watch dates across terms, keep their official source links, and export selected deadlines as all-day calendar events. The watchlist is saved in this browser.
 
 **Schedule Planner.** Open Registration Info and choose Schedule Planner to compare two weekly schedules, check meeting conflicts, and export your preferred plan to a calendar. Plans stay in this browser. For a demo without credentials, run `npm run dev` from `UI/` and open `/planner-demo`. It uses a labeled Fall 2026 sample.
 

@@ -34,7 +34,38 @@ const STATUS_TONE: Record<TrackStatus, string> = {
   offer: 'bg-success-soft text-success',
 };
 
-/** Tsenta-style applications table under the top matches. */
+export function RecentApplications({ entries, onOpen, onOpenTracker }: Pick<ApplicationsTableProps, 'entries' | 'onOpen' | 'onOpenTracker'>) {
+  return (
+    <section aria-labelledby="recent-applications">
+      <div className="mb-2.5 flex items-baseline justify-between gap-3">
+        <h2 id="recent-applications" className="text-[17px] font-semibold tracking-tight">Recent applications</h2>
+        <button type="button" onClick={onOpenTracker} className="shrink-0 text-sm font-medium text-primary hover:underline">
+          View all <span className="sr-only">applications</span>
+        </button>
+      </div>
+      {entries.length ? (
+        <ul aria-label="Recent applications" className="divide-y divide-border-color border-y border-border-color">
+          {entries.slice(0, 3).map(({ job, record }) => (
+            <li key={job.id}>
+              <button type="button" onClick={() => onOpen(job)} className="flex w-full items-center gap-3 rounded-sm px-2 py-3 text-left hover:bg-bg-hover/60">
+                <CompanyLogo company={job.company} size={30} />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-semibold">{job.title}</span>
+                  <span className="block truncate text-xs text-text-secondary">{job.company}</span>
+                </span>
+                <span className={`shrink-0 rounded-md px-2 py-1 text-xs ${STATUS_TONE[record.status]}`}>{statusLabel(record.status)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="border-t border-border-color py-4 text-sm text-text-secondary">Save a role to start tracking it here.</p>
+      )}
+    </section>
+  );
+}
+
+/** Full applications table with search and status filters. */
 export default function ApplicationsTable({
   entries,
   resumeReady,

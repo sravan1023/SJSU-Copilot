@@ -82,13 +82,37 @@ try {
   await check('document.documentElement.scrollWidth <= window.innerWidth');
   await screenshot('phone'); await click('Plan A');
   await check('document.querySelector(".sp-alert")?.textContent.includes("#47846")');
+  await click('Deadlines');
+  await click('Watch Last Day of Instruction', true);
+  await click('Academic calendar');
+  await check(`document.querySelector('[aria-label="Watch Last Day of Instruction"]').getAttribute("aria-pressed") === "true"`);
+  await click('Watch Culminating Activities & Final Examinations**', true);
+  await send('Page.reload'); await click('Watchlist');
+  await check('document.querySelectorAll("#reg-panel-watchlist li").length === 2');
+  const sources = await evaluate('Array.from(document.querySelectorAll("#reg-panel-watchlist li:first-child a"), a => a.href)');
+  assert.equal(sources.length, 2);
+  assert.ok(sources.every(url => url.startsWith('https://www.sjsu.edu/')));
+  await evaluate('document.querySelectorAll("#reg-panel-watchlist li input")[1].click()');
+  await click('Export selected (1)');
+  const deadlines = await until(() => readFile(join(out, 'sjsu-watched-deadlines.ics'), 'utf8').catch(() => ''), 'deadline download');
+  const unfolded = deadlines.replace(/\r\n /g, '');
+  assert.equal(unfolded.match(/BEGIN:VEVENT/g)?.length, 2);
+  assert.match(unfolded, /DTSTART;VALUE=DATE:20261209\r\nDTEND;VALUE=DATE:20261212/);
+  assert.match(unfolded, /DTSTART;VALUE=DATE:20261214\r\nDTEND;VALUE=DATE:20261216/);
+  assert.ok(unfolded.includes('URL:https://www.sjsu.edu/classes/calendar/2026-2027.php'));
+  assert.ok(!unfolded.includes('Last Day of Instruction'));
+  await check('document.documentElement.scrollWidth <= window.innerWidth');
+  await screenshot('watchlist-phone');
+  await click('Remove Last Day of Instruction from watchlist', true);
+  await check('document.querySelectorAll("#reg-panel-watchlist li").length === 1');
   assert.deepEqual(errors, []); assert.deepEqual(api, []);
   // Exercise the normal app entry and its guest/registration HTTP contracts on loopback.
   const term = { term: 'fall-2026', label: 'Fall 2026', loaded: true };
+  const nextTerm = { term: 'spring-2027', label: 'Spring 2027', loaded: true };
   const sample = JSON.parse(await readFile(new URL('../src/registration/planner/sample.json', import.meta.url), 'utf8'));
   const routes = {
     '/api/guest/session': { token: 'test-guest', expires_in: 3600, guest_id: 'planner-browser-test' },
-    '/api/registration/terms': { today: '2026-09-01', this: term, next: term, terms: [term] },
+    '/api/registration/terms': { today: '2026-09-01', this: term, next: nextTerm, terms: [term, nextTerm] },
     '/api/registration/deadlines': { ...term, status: 'ok', events: [] },
     '/api/registration/classes': { ...term, status: 'ok', classes: sample.filter(s => s.course_key === 'AE 112'), has_more: false, mysjsu_url: 'https://my.sjsu.edu/' },
   };
@@ -104,7 +128,14 @@ try {
         const route = req.url.split('?')[0];
         const allowed = route === '/api/guest/session' || req.headers.authorization === 'Bearer test-guest';
         res.writeHead(allowed && routes[route] ? 200 : 403, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify(allowed ? routes[route] : {}));
+        let payload = routes[route];
+        if (route === '/api/registration/deadlines') {
+          const t = req.url.includes('spring-2027') ? nextTerm : term;
+          const date = t === nextTerm ? '2027-05-17' : '2026-12-07';
+          payload = { ...t, status: 'ok', snapshot: { source_url: 'https://www.sjsu.edu/registrar/calendar/' + t.term + '.php' },
+            events: [{ category: 'registrar', label_raw: 'Last Day of Instruction', start_date: date, end_date: date, date_raw: date, passed: false }] };
+        }
+        res.end(JSON.stringify(allowed ? payload : {}));
       });
     } }],
   });
@@ -115,6 +146,13 @@ try {
   await click('Find classes'); await search('AE 112'); await click('Add AE 112 #47846 to Plan A', true);
   await click('View plan (1) \u2192');
   await check('document.querySelector(".sp-sections")?.textContent.includes("47846")');
+  await click('Deadlines'); await click('Watch Last Day of Instruction', true);
+  await click('Spring 2027Next'); await click('Watch Last Day of Instruction', true);
+  await click('Watchlist');
+  await check('document.querySelectorAll("#reg-panel-watchlist li").length === 2');
+  assert.match(await evaluate('document.querySelector("#reg-panel-watchlist").innerText'), /Spring 2027/);
+  assert.match(await evaluate('document.querySelector("#reg-panel-watchlist").innerText'), /Fall 2026/);
+  await screenshot('watchlist-desktop');
   assert.deepEqual(errors, []);
   console.log('PASS: search, second-meeting conflict, copy, swap, comparison, preferred plan, refresh, .ics download and phone layout. Artifacts: ' + out);
 } finally {

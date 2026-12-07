@@ -1,0 +1,23 @@
+[
+{"category": "registrar", "label_raw": "Graduation Application Deadline to Qualify for Priority Registration for Undergrads", "date_raw": "Fri, Oct 9", "start_date": "2026-10-09", "end_date": "2026-10-09", "event_keys": ["graduation_application_priority_deadline"], "passed": false},
+{"category": "registrar", "label_raw": "Veteran’s Day - Campus Closed", "date_raw": "Wed, Nov. 11", "start_date": "2026-11-11", "end_date": "2026-11-11", "event_keys": ["holiday_veterans_day"], "passed": false},
+{"category": "academic", "label_raw": "Veterans Day", "date_raw": "November 11, 2026", "start_date": "2026-11-11", "end_date": "2026-11-11", "event_keys": ["holiday_veterans_day"], "passed": false},
+{"category": "registrar", "label_raw": "Last Day to File Late Drop/ Semester Withdrawal Petition: Undergraduate, Graduate Last Day to File Late Enrollment Post Census", "date_raw": "Mon, Nov. 16", "start_date": "2026-11-16", "end_date": "2026-11-16", "event_keys": ["late_drop_petition_last", "late_enrollment_post_census_last"], "passed": false},
+{"category": "academic", "label_raw": "Non-Instructional Day", "date_raw": "November 25, 2026", "start_date": "2026-11-25", "end_date": "2026-11-25", "event_keys": ["non_instructional_day"], "passed": false},
+{"category": "registrar", "label_raw": "Thanksgiving Holidays - Campus Closed", "date_raw": "Thu, Nov. 26 Fri, Nov. 27", "start_date": "2026-11-26", "end_date": "2026-11-27", "event_keys": ["holiday_thanksgiving"], "passed": false},
+{"category": "academic", "label_raw": "Thanksgiving Holiday", "date_raw": "November 26, 2026 - November 27, 2026", "start_date": "2026-11-26", "end_date": "2026-11-27", "event_keys": ["holiday_thanksgiving"], "passed": false},
+{"category": "registrar", "label_raw": "Last Day of Instruction", "date_raw": "Mon, Dec. 7", "start_date": "2026-12-07", "end_date": "2026-12-07", "event_keys": ["instruction_last_day"], "passed": false},
+{"category": "academic", "label_raw": "Last Day of Instruction", "date_raw": "December 7, 2026", "start_date": "2026-12-07", "end_date": "2026-12-07", "event_keys": ["instruction_last_day"], "passed": false},
+{"category": "registrar", "label_raw": "Faculty Web Access for Grade Posting Opens 8 a.m.", "date_raw": "Tue, Dec. 8", "start_date": "2026-12-08", "end_date": "2026-12-08", "event_keys": ["grade_posting_opens"], "passed": false},
+{"category": "academic", "label_raw": "Fall 2026 Study/Conf. Day", "date_raw": "December 8, 2026", "start_date": "2026-12-08", "end_date": "2026-12-08", "event_keys": ["study_day"], "passed": false},
+{"category": "registrar", "label_raw": "Culminating Activities & Final Examination Period", "date_raw": "Wed, Dec. 9 - Wed, Dec. 16", "start_date": "2026-12-09", "end_date": "2026-12-16", "event_keys": ["finals_period"], "passed": false},
+{"category": "academic", "label_raw": "Culminating Activities & Final Examinations**", "date_raw": "December 9-11, 14-15", "start_date": "2026-12-09", "end_date": "2026-12-15", "event_keys": ["finals_period"], "passed": false},
+{"category": "registrar", "label_raw": "Commencement", "date_raw": "Wed, Dec. 16 Thu, Dec. 17", "start_date": "2026-12-16", "end_date": "2026-12-17", "event_keys": ["commencement"], "passed": false},
+{"category": "academic", "label_raw": "Make-Up Day", "date_raw": "December 16, 2026", "start_date": "2026-12-16", "end_date": "2026-12-16", "event_keys": ["make_up_day"], "passed": false},
+{"category": "academic", "label_raw": "Commencement***", "date_raw": "December 16 - 17", "start_date": "2026-12-16", "end_date": "2026-12-17", "event_keys": ["commencement"], "passed": false},
+{"category": "registrar", "label_raw": "Grades Due from Faculty", "date_raw": "Fri, Dec. 18", "start_date": "2026-12-18", "end_date": "2026-12-18", "event_keys": ["grades_due"], "passed": false},
+{"category": "registrar", "label_raw": "Grades Viewable on MySJSU", "date_raw": "Sat, Dec. 19", "start_date": "2026-12-19", "end_date": "2026-12-19", "event_keys": ["grades_viewable"], "passed": false},
+{"category": "registrar", "label_raw": "Winter Recess", "date_raw": "Fri, Dec. 25 - Fri, Jan. 22", "start_date": "2026-12-25", "end_date": "2027-01-22", "event_keys": ["winter_recess"], "passed": false},
+{"category": "registrar", "label_raw": "Christmas Holiday - Campus Closed", "date_raw": "Fri, Dec. 25", "start_date": "2026-12-25", "end_date": "2026-12-25", "event_keys": ["holiday_christmas"], "passed": false},
+{"category": "academic", "label_raw": "Winter Break", "date_raw": "December 25, 2026 - January 2, 2027", "start_date": "2026-12-25", "end_date": "2027-01-02", "event_keys": ["winter_recess"], "passed": false}
+]

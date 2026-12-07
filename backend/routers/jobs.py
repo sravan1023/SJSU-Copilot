@@ -1,12 +1,12 @@
 import asyncio
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from urllib.parse import urlsplit
 
 from auth import Principal, require_capability, require_user
-from ratelimit import rate_limited
+from ratelimit import rate_limited, rate_limited_scope
 from services import job_description, job_fit
 from services.intern_jobs_pipeline import execute_intern_jobs_pipeline
 from services.job_fetcher import run_job_fetch_cycle
@@ -20,6 +20,7 @@ router = APIRouter(tags=["jobs"])
 # 20260917000200 is pushed to a project, admin_grants does not exist there and
 # these fail closed with 503.
 RUN_JOBS = Depends(require_capability("run_jobs"))
+JOB_DESCRIPTION_LIMIT = Depends(rate_limited_scope("job_description"))
 
 
 class JobFetchRequest(BaseModel):
@@ -43,13 +44,18 @@ class JobDescriptionRequest(BaseModel):
 @router.post("/jobs/description")
 async def job_description_for_url(
     req: JobDescriptionRequest,
-    _principal: Principal = Depends(rate_limited),
+    _principal: Principal = JOB_DESCRIPTION_LIMIT,
 ):
     """Read one employer posting on demand; the board snapshot has no JDs."""
-    parsed = urlsplit(req.url.strip())
-    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+    url = req.url.strip()
+    try:
+        parsed = urlsplit(url)
+        hostname = parsed.hostname
+    except ValueError:
+        hostname = None
+    if not hostname or parsed.scheme not in ("http", "https") or parsed.netloc.lower() != hostname:
         raise HTTPException(status_code=422, detail="url must be an http(s) URL")
-    result = await job_description.get_description(req.url.strip())
+    result = await job_description.get_description(url)
     if result is None:
         raise HTTPException(status_code=404, detail="job description is unavailable")
     return result

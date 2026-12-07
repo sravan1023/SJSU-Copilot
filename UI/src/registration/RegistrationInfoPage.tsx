@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ArrowUpRight, ChevronDown } from 'lucide-react';
+import { DeadlineWatchlist, WatchButton, useWatchlist, type Watchlist } from './DeadlineWatchlist';
+import { SOURCE_NAME, watchable } from './lib/watchlist';
 import AsOfBadge from './AsOfBadge';
 import { PlanWorkspace } from './planner/PlanWorkspace';
 import { FinalExamTab } from './ClassTabs';
@@ -32,6 +34,7 @@ const REGISTRAR_URL = 'https://www.sjsu.edu/registrar/';
 // Add future tabs (payments) here.
 const TABS = [
   { id: 'deadlines', label: 'Deadlines' },
+  { id: 'watchlist', label: 'Watchlist' },
   { id: 'classes', label: 'Class search' },
   { id: 'planner', label: 'Schedule Planner' },
   { id: 'exams', label: 'Final exams' },
@@ -44,11 +47,6 @@ const FILTERS: { id: CategoryFilter; label: string }[] = [
   { id: 'registrar', label: 'Registration' },
   { id: 'academic', label: 'Academic calendar' },
 ];
-const SOURCE_NAME: Record<DeadlineEvent['category'], string> = {
-  registrar: 'Registrar',
-  academic: 'Academic calendar',
-};
-
 // -- Deadlines ---------------------------------------------------------------
 
 /** One line of the timeline: an event, or the same event from both calendars. */
@@ -115,7 +113,7 @@ function dayColumn(row: Row): string {
   return `${d1} – ${fmtShort(row.end)}`;
 }
 
-function TimelineRow({ row, today, isNext }: { row: Row; today: string; isNext: boolean }) {
+function TimelineRow({ row, today, isNext, action }: { row: Row; today: string; isNext: boolean; action: ReactNode }) {
   const inProgress = !row.passed && !!row.start && !!row.end && row.start < today && today <= row.end;
   const until = row.start ? daysBetween(today, row.start) : null;
   let when = '';
@@ -143,6 +141,7 @@ function TimelineRow({ row, today, isNext }: { row: Row; today: string; isNext: 
           {row.sources.map((s) => SOURCE_NAME[s]).join(' · ')}
           {when && <span className="sm:hidden"> · {when}</span>}
         </p>
+        {action}
       </div>
       <span
         className={`hidden whitespace-nowrap pt-px text-right text-[13px] sm:block ${
@@ -177,7 +176,9 @@ function NextUp({ row, today }: { row: Row; today: string }) {
   );
 }
 
-function DeadlinesTab({ term, today }: { term?: string; today: string }) {
+export function DeadlinesTab({ term, today, store, load = fetchDeadlines }: {
+  term?: string; today: string; store: Watchlist; load?: typeof fetchDeadlines;
+}) {
   const [data, setData] = useState<DeadlinesPayload | null>(null);
   const [error, setError] = useState<RegistrationApiError | Error | null>(null);
   const [loading, setLoading] = useState(true);
@@ -190,7 +191,7 @@ function DeadlinesTab({ term, today }: { term?: string; today: string }) {
     setLoading(true);
     setError(null);
     setShowPassed(false);
-    fetchDeadlines(term, ac.signal)
+    load(term, ac.signal)
       .then((d) => {
         if (ac.signal.aborted) return;
         setData(d);
@@ -202,12 +203,12 @@ function DeadlinesTab({ term, today }: { term?: string; today: string }) {
         setLoading(false);
       });
     return () => ac.abort();
-  }, [term, attempt]);
+  }, [term, attempt, load]);
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
 
   const rows = useMemo(
-    () => buildRows((data?.events ?? []).filter((e) => filter === 'all' || e.category === filter)),
+    () => buildRows(data?.events ?? []).filter(r => filter === 'all' || r.sources.includes(filter)),
     [data, filter],
   );
   const passedCount = rows.filter((r) => r.passed).length;
@@ -232,7 +233,7 @@ function DeadlinesTab({ term, today }: { term?: string; today: string }) {
 
   const status = error instanceof RegistrationApiError ? error.status : null;
 
-  if (loading && !data) {
+  if ((term && data?.term !== term && !error) || (loading && !data)) {
     return (
       <div role="status" aria-label="Loading deadlines" className="animate-pulse space-y-4">
         <div className="h-36 rounded-lg bg-bg-hover/60" />
@@ -276,6 +277,7 @@ function DeadlinesTab({ term, today }: { term?: string; today: string }) {
 
   return (
     <div className={`transition-opacity ${loading ? 'opacity-50' : ''}`} aria-busy={loading}>
+      {store.error && <Notice tone="error">{store.error}</Notice>}
       {stale && (
         <div className="mb-6">
           <Notice tone="warn">SJSU may have changed these dates since we last checked. The source pages are linked below.</Notice>
@@ -337,7 +339,7 @@ function DeadlinesTab({ term, today }: { term?: string; today: string }) {
                 const firstUpcoming = showPassed && passedCount > 0 && r === upcoming[0];
                 return (
                   <TodayAware key={r.id} show={firstUpcoming} today={today}>
-                    <TimelineRow row={r} today={today} isNext={r === next} />
+                    <TimelineRow row={r} today={today} isNext={r === next} action={<WatchButton item={watchable(r,data)} store={store}/>} />
                   </TodayAware>
                 );
               })}
@@ -421,6 +423,7 @@ function TermPicker({ options, value, onChange }: { options: TermOption[]; value
 }
 
 export default function RegistrationInfoPage({ onBack, onOpenMap, storageOwner = 'guest' }: { storageOwner?: string; onBack: () => void; onOpenMap?: (code: string) => void }) {
+  const store = useWatchlist(storageOwner);
   const [tab, setTab] = useState<TabId>('deadlines');
   const [terms, setTerms] = useState<TermsPayload | null>(null);
   // Undefined until the person picks one: the server answers for this semester.
@@ -464,7 +467,7 @@ export default function RegistrationInfoPage({ onBack, onOpenMap, storageOwner =
             kicker="San José State · Services"
             title="Registration"
             titleId="reg-heading"
-            actions={<TermPicker options={options} value={shownTerm} onChange={setTerm} />}
+            actions={tab !== 'watchlist' && <TermPicker options={options} value={shownTerm} onChange={setTerm} />}
             tabs={TABS.map((t) => ({
               id: t.id,
               label: t.label,
@@ -482,8 +485,11 @@ export default function RegistrationInfoPage({ onBack, onOpenMap, storageOwner =
         <div className={`${wrap} py-10`}>
           {/* All three stay mounted, so a search survives a trip to another tab. */}
           <div id="reg-panel-deadlines" role="tabpanel" aria-labelledby="reg-tab-deadlines" hidden={tab !== 'deadlines'}>
-            <DeadlinesTab term={term} today={today} />
+            <DeadlinesTab term={term} today={today} store={store} />
           </div>
+          {tab === 'watchlist' && <div id="reg-panel-watchlist" role="tabpanel" aria-labelledby="reg-tab-watchlist">
+            <DeadlineWatchlist store={store} onBrowse={() => setTab('deadlines')}/>
+          </div>}
           <PlanWorkspace key={storageOwner + ':' + shownTerm} term={shownTerm} owner={storageOwner} tab={tab}
             onTab={setTab} onFindExam={findExam} onOpenMap={onOpenMap} />
           <div id="reg-panel-exams" role="tabpanel" aria-labelledby="reg-tab-exams" hidden={tab !== 'exams'}>

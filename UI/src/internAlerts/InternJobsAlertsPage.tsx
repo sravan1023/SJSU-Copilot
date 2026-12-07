@@ -1,21 +1,16 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  Bookmark,
-  ArrowRight,
-  CalendarCheck,
   ChevronDown,
   LayoutGrid,
   List,
   RefreshCw,
   Search,
-  Send,
   SlidersHorizontal,
-  Sparkles,
   X,
 } from 'lucide-react';
 import ServiceHeader from '../components/ServiceHeader';
 import ApplicationsBoard from './components/ApplicationsBoard';
-import ApplicationsTable from './components/ApplicationsTable';
+import ApplicationsTable, { RecentApplications } from './components/ApplicationsTable';
 import JobDetailPanel from './components/JobDetailPanel';
 import JobList from './components/JobList';
 import JobMatchCard from './components/JobMatchCard';
@@ -48,12 +43,13 @@ import {
 
 interface InternJobsAlertsPageProps {
   onBack: () => void;
-  onPrepJob?: (prompt: string) => void;
+  onOpenResume?: () => void;
   userName?: string;
   major?: string;
 }
 
 type DashboardTab = 'for-you' | 'all' | 'applications';
+const TOP_MATCH_TONES = ['blue', 'green', 'gold'] as const;
 
 const CATEGORY_DEFINITIONS = [
   { label: 'Software Engineering', keywords: ['software', 'developer', 'frontend', 'backend', 'full stack', 'full-stack', 'mobile', 'swe', 'site reliability'] },
@@ -162,6 +158,10 @@ function interestsForMajor(major: string): string[] {
 
 const matches = (job: BoardJob, re: RegExp) => re.test(job.title || '') || re.test(job.company || '');
 
+function matchesSearch(job: BoardJob, needle: string): boolean {
+  return !needle || [job.title, job.company, job.location, job.salary, ...(job.tags ?? [])].join(' ').toLowerCase().includes(needle);
+}
+
 function categoriesFor(job: BoardJob): string[] {
   return MATCHERS.filter((matcher) => matches(job, matcher.re)).map((matcher) => matcher.label);
 }
@@ -219,6 +219,7 @@ function EmptyState({
 
 export default function InternJobsAlertsPage({
   onBack,
+  onOpenResume,
   major = '',
 }: InternJobsAlertsPageProps) {
   const [jobs, setJobs] = useState<BoardJob[]>([]);
@@ -247,7 +248,6 @@ export default function InternJobsAlertsPage({
   const [autoAnalyzeJobId, setAutoAnalyzeJobId] = useState<string | null>(null);
   const [detail, setDetail] = useState<JobDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
-  const [detailError, setDetailError] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [checking, setChecking] = useState(false);
@@ -317,35 +317,21 @@ export default function InternJobsAlertsPage({
     ? null
     : Math.floor((Date.now() - lastFetchedMs) / 86_400_000);
   const isStale = staleDays !== null && staleDays > 3;
+  const excludedTerms = useMemo(() => excludeQuery.split(',').map((term) => term.trim().toLowerCase()).filter(Boolean), [excludeQuery]);
+  const allowedJobs = useMemo(() => jobs.filter((job) =>
+    !excludedTerms.some((term) => `${job.title} ${job.company}`.toLowerCase().includes(term)),
+  ), [jobs, excludedTerms]);
 
   const filteredJobs = useMemo(() => {
-    let list = jobs;
+    let list = allowedJobs;
     if (selectedCategory) {
       const matcher = MATCHERS.find((entry) => entry.label === selectedCategory);
       if (matcher) list = list.filter((job) => matches(job, matcher.re));
     }
     if (newOnly) list = list.filter(isNewJob);
     if (remoteOnly) list = list.filter((job) => job.remote_status === 'remote');
-    const excludedTerms = excludeQuery
-      .split(',')
-      .map((term) => term.trim().toLowerCase())
-      .filter(Boolean);
-    if (excludedTerms.length > 0) {
-      list = list.filter(
-        (job) =>
-          !excludedTerms.some((term) =>
-            `${job.title} ${job.company}`.toLowerCase().includes(term),
-          ),
-      );
-    }
     const needle = query.trim().toLowerCase();
-    if (needle) {
-      list = list.filter((job) =>
-        [job.title, job.company, job.location || '', job.salary || '', ...(job.tags || [])].some(
-          (value) => value.toLowerCase().includes(needle),
-        ),
-      );
-    }
+    if (needle) list = list.filter((job) => matchesSearch(job, needle));
     const postedTime = (job: BoardJob) =>
       Date.parse(job.posted_date || job.fetched_at) || 0;
     return [...list].sort((a, b) => {
@@ -355,11 +341,9 @@ export default function InternJobsAlertsPage({
       }
       return postedTime(b) - postedTime(a);
     });
-  }, [jobs, selectedCategory, newOnly, remoteOnly, excludeQuery, query, sortBy, resumeProfile]);
+  }, [allowedJobs, selectedCategory, newOnly, remoteOnly, query, sortBy, resumeProfile]);
 
-  const hasFilters = Boolean(
-    query.trim() || excludeQuery.trim() || selectedCategory || newOnly || remoteOnly,
-  );
+  const hasFilters = Boolean(query.trim() || selectedCategory || newOnly || remoteOnly || excludedTerms.length);
   const roleCountLabel =
     totalRoles > jobs.length + 50
       ? `${jobs.length.toLocaleString()}+`
@@ -368,7 +352,7 @@ export default function InternJobsAlertsPage({
 
   useEffect(() => {
     setVisibleCount(200);
-  }, [query, selectedCategory, newOnly, remoteOnly, sortBy, tab]);
+  }, [query, excludeQuery, selectedCategory, newOnly, remoteOnly, sortBy, tab]);
 
   const clearFilters = () => {
     setQuery('');
@@ -377,10 +361,7 @@ export default function InternJobsAlertsPage({
     setNewOnly(false);
     setRemoteOnly(false);
   };
-  const openAllRoles = () => {
-    clearFilters();
-    setTab('all');
-  };
+  const openAllRoles = () => setTab('all');
   const toggleInterest = (id: string) => {
     interestsDirty.current = true;
     setInterests((current) =>
@@ -449,15 +430,7 @@ export default function InternJobsAlertsPage({
   const topMatches = useMemo(() => {
     const preferred = new Set(preferredCategories.slice(0, 3));
     const needle = query.trim().toLowerCase();
-    const excludedTerms = excludeQuery
-      .split(',')
-      .map((term) => term.trim().toLowerCase())
-      .filter(Boolean);
-    const isExcluded = (job: BoardJob) =>
-      excludedTerms.some((term) =>
-        `${job.title} ${job.company}`.toLowerCase().includes(term),
-      );
-    const pool = jobs.filter((job) => {
+    const pool = allowedJobs.filter((job) => {
       const status = tracked[jobKey(job)]?.status;
       if (
         passed.has(job.id) ||
@@ -467,16 +440,7 @@ export default function InternJobsAlertsPage({
       ) {
         return false;
       }
-      if (isExcluded(job)) return false;
-      if (
-        needle &&
-        !`${job.title} ${job.company} ${job.location || ''}`
-          .toLowerCase()
-          .includes(needle)
-      ) {
-        return false;
-      }
-      return true;
+      return matchesSearch(job, needle);
     });
     const score = (job: BoardJob) => {
       const areas = categoriesFor(job);
@@ -505,9 +469,9 @@ export default function InternJobsAlertsPage({
       picked.push(job);
       seenCategories.add(primary);
       seenCompanies.add(job.company);
-      if (picked.length === 5) break;
+      if (picked.length === TOP_MATCH_TONES.length) break;
     }
-    if (picked.length < 5) {
+    if (picked.length < TOP_MATCH_TONES.length) {
       const usedCategories = new Set(
         picked.map((job) => categoriesFor(job)[0] || 'Other'),
       );
@@ -517,14 +481,14 @@ export default function InternJobsAlertsPage({
         if (usedCategories.has(primary)) continue;
         picked.push(job);
         usedCategories.add(primary);
-        if (picked.length === 5) break;
+        if (picked.length === TOP_MATCH_TONES.length) break;
       }
     }
-    if (picked.length < 5) {
+    if (picked.length < TOP_MATCH_TONES.length) {
       for (const job of sorted) {
         if (picked.some((entry) => entry.id === job.id)) continue;
         picked.push(job);
-        if (picked.length === 5) break;
+        if (picked.length === TOP_MATCH_TONES.length) break;
       }
     }
     const postedTime = (job: BoardJob) =>
@@ -535,27 +499,9 @@ export default function InternJobsAlertsPage({
       if (diff !== 0) return diff;
       return postedTime(b) - postedTime(a);
     });
-  }, [jobs, tracked, preferredCategories, interestCategories, passed, resumeProfile, query, excludeQuery]);
-
-  const whyThisRole = (job: BoardJob) => {
-    const areas = categoriesFor(job);
-    const matchedArea = areas.find((area) => interestCategories.has(area));
-    const preferred = preferredCategories.find((category) => areas.includes(category));
-    const bits: string[] = [];
-    if (matchedArea) {
-      bits.push(`In your fields: ${matchedArea}.`);
-    } else if (preferred) {
-      bits.push(`Because you've been looking at ${preferred.toLowerCase()} roles.`);
-    } else if (areas.length > 0) {
-      bits.push(`${areas.slice(0, 2).join(' · ')}.`);
-    }
-    if (isNewJob(job)) bits.push('New this week.');
-    if (bits.length === 0) bits.push('Fresh from the employer board.');
-    return bits.join(' ');
-  };
+  }, [allowedJobs, tracked, preferredCategories, interestCategories, passed, resumeProfile, query]);
 
   const activeRecord = activeJob ? tracked[jobKey(activeJob)] ?? null : null;
-  const activeCategories = activeJob ? categoriesFor(activeJob) : [];
 
   const loadFeed = async (isMounted?: () => boolean) => {
     setLoading(true);
@@ -601,7 +547,7 @@ export default function InternJobsAlertsPage({
         setResumeProfile(buildResumeProfile(data.content));
         setResumeReady(true);
       } catch {
-        // A missing resume just leaves the match rings empty.
+        // Job matching remains available through the feed and field preferences.
       }
     })();
     return () => {
@@ -649,36 +595,31 @@ export default function InternJobsAlertsPage({
     const jobId = activeJob.id;
     if (!jobId) {
       setDetail(null);
-      setDetailError('');
       setDetailLoading(false);
       return;
     }
     if (detailCache.current.has(jobId)) {
       setDetail(detailCache.current.get(jobId) ?? null);
-      setDetailError('');
       setDetailLoading(false);
       return;
     }
 
-    let cancelled = false;
+    const controller = new AbortController();
     setDetail(null);
-    setDetailError('');
     setDetailLoading(true);
-    fetchJobDetail(jobId)
+    fetchJobDetail(activeJob, controller.signal)
       .then((next) => {
-        if (cancelled) return;
-        detailCache.current.set(jobId, next);
+        if (controller.signal.aborted) return;
+        if (next?.description) detailCache.current.set(jobId, next);
         setDetail(next);
       })
-      .catch(() => {
-        if (!cancelled) setDetailError('detail-unavailable');
-      })
+      .catch(() => { /* The drawer can link to the original posting. */ })
       .finally(() => {
-        if (!cancelled) setDetailLoading(false);
+        if (!controller.signal.aborted) setDetailLoading(false);
       });
 
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [activeJob]);
 
@@ -712,7 +653,6 @@ export default function InternJobsAlertsPage({
     setAutoAnalyzeJobId(autoAnalyze ? job.id : null);
     setActiveJob(job);
     setDetail(null);
-    setDetailError('');
   };
 
   const openJobWithAi = (job: BoardJob) => openJob(job, true);
@@ -750,10 +690,10 @@ export default function InternJobsAlertsPage({
     }
   };
 
-  const tabs: Array<{ id: DashboardTab; label: string; count?: number }> = [
+  const tabs: Array<{ id: DashboardTab; label: string }> = [
     { id: 'for-you', label: 'For you' },
-    { id: 'all', label: 'All roles', count: totalRoles || jobs.length },
-    { id: 'applications', label: 'My applications', count: trackedJobs.length },
+    { id: 'all', label: 'Browse jobs' },
+    { id: 'applications', label: 'Applications' },
   ];
 
   const wrap = 'mx-auto w-full max-w-5xl px-5 md:px-10';
@@ -764,62 +704,15 @@ export default function InternJobsAlertsPage({
       className="flex h-full min-h-0 min-w-0 w-full flex-col bg-bg-main text-text-primary transition-colors duration-300"
     >
       <header className="border-b border-border-color">
-        <div className={`${wrap} pt-5`}>
+        <div className={`${wrap} pt-5 [&_[role=tablist]]:overflow-y-hidden [&_[role=tablist]]:border-b-0`}>
           <ServiceHeader
             onBack={onBack}
-            kicker="San José State · Services"
+            kicker={null}
             title="Job Board"
             titleId="ia-heading"
-            description={
-              <>
-                <span className="sm:hidden">Early-career roles from employer job boards.</span>
-                <span className="hidden sm:inline">
-                  Internships, co-ops and new-grad roles from employer job boards. Find the ones
-                  worth your time, then save or track them here.
-                </span>
-              </>
-            }
-            meta={
-              <>
-                <span className="font-medium text-text-primary">{roleCountLabel} roles</span>
-                {newCount > 0 && (
-                  <>
-                    {' · '}
-                    <span className="font-medium text-text-primary">{newCount} new</span>
-                  </>
-                )}
-                {updated && <> · checked {updated}</>}
-                {' · '}
-                <span>Rishith&apos;s Job Board</span>
-                {isStale && (
-                  <span className="mt-1 flex items-center gap-1.5 text-[12px]">
-                    <span className="inline-block h-1.5 w-1.5 rounded-full bg-sjsu-gold" aria-hidden="true" />
-                    This feed hasn&apos;t been checked in a few days. Run a check to refresh it.
-                  </span>
-                )}
-                {checkNote && (
-                  <span className="mt-1 block text-[12px]" aria-live="polite">
-                    {checkNote}
-                  </span>
-                )}
-              </>
-            }
-            actions={
-              <button
-                type="button"
-                onClick={checkForNewRoles}
-                disabled={checking}
-                className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border-color bg-bg-surface px-3 text-[12px] font-medium text-text-primary transition-colors hover:border-text-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
-              >
-                <RefreshCw size={13} aria-hidden="true" className={checking ? 'animate-spin' : ''} />
-                {checking ? 'Checking…' : 'Check for new roles'}
-              </button>
-            }
             tabs={tabs.map((item) => ({
               id: item.id,
               label: item.label,
-              count: item.count,
-              dot: item.id === 'for-you' && newCount > 0,
               active: tab === item.id,
               onClick: () => setTab(item.id),
             }))}
@@ -829,7 +722,7 @@ export default function InternJobsAlertsPage({
       </header>
 
       <div className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
-        <div className={`${wrap} py-8`}>
+        <div className={`${wrap} py-6`}>
           {error && (
             <div role="alert" className="mb-6 border-l-2 border-danger bg-danger-soft px-4 py-3 text-sm text-danger">
               {error}
@@ -849,172 +742,61 @@ export default function InternJobsAlertsPage({
                 </div>
               ))}
             </div>
-          ) : jobs.length === 0 && tab !== 'applications' ? (
+          ) : jobs.length === 0 && tab === 'all' ? (
             <EmptyState
               title="No live roles in the feed yet."
               body="The board reads current internship postings from employer job boards. Run a check to look for roles."
               action={{ label: 'Check for new roles', onClick: checkForNewRoles }}
             />
           ) : tab === 'for-you' ? (
-            <div className="space-y-6">
-              <div className="rounded-2xl border border-border-color bg-bg-surface p-4">
-                <div className="relative">
-                  <Search
-                    size={15}
-                    aria-hidden="true"
-                    className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-secondary"
-                  />
-                  <label htmlFor="dashboard-search" className="sr-only">
-                    Search roles
-                  </label>
-                  <input
-                    id="dashboard-search"
-                    type="search"
-                    value={query}
-                    onChange={(event) => setQuery(event.target.value)}
-                    placeholder="Search by title or keyword..."
-                    className="h-10 w-full rounded-xl border border-border-color bg-bg-main pl-9 pr-8 text-[13px] text-text-primary placeholder:text-text-secondary transition-colors hover:border-text-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary [&::-webkit-search-cancel-button]:appearance-none"
-                  />
-                  {query && (
-                    <button
-                      type="button"
-                      onClick={() => setQuery('')}
-                      aria-label="Clear search"
-                      className="absolute right-2 top-1/2 inline-flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-full text-text-secondary hover:bg-bg-hover hover:text-text-primary"
-                    >
-                      <X size={12} aria-hidden="true" />
-                    </button>
-                  )}
-                </div>
-                <div className="relative mt-2">
-                  <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[11px] font-medium text-text-secondary">
-                    Exclude
-                  </span>
-                  <label htmlFor="dashboard-exclude" className="sr-only">
-                    Hide jobs mentioning
-                  </label>
-                  <input
-                    id="dashboard-exclude"
-                    type="text"
-                    value={excludeQuery}
-                    onChange={(event) => setExcludeQuery(event.target.value)}
-                    placeholder="Hide jobs mentioning... (comma-separated)"
-                    className="h-9 w-full rounded-xl border border-border-color bg-bg-main pl-[4.5rem] pr-3 text-[12px] text-text-primary placeholder:text-text-secondary transition-colors hover:border-text-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                  />
-                </div>
-                <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={clearInterests}
-                    aria-pressed={interests.length === 0}
-                    className={`${INTEREST_CHIP} ${
-                      interests.length === 0
-                        ? 'border-primary bg-primary-soft text-primary'
-                        : 'border-border-color bg-bg-surface text-text-secondary hover:border-text-secondary hover:text-text-primary'
-                    }`}
-                  >
-                    All fields
+            <div className="space-y-7">
+              <form role="search" className="relative" onSubmit={(event) => { event.preventDefault(); openAllRoles(); }}>
+                <Search size={17} aria-hidden="true" className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-text-secondary" />
+                <label htmlFor="dashboard-search" className="sr-only">Search jobs</label>
+                <input
+                  id="dashboard-search"
+                  type="search"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder="Search by role, company or location"
+                  className="h-11 w-full rounded-lg border border-border-color bg-bg-surface pl-10 pr-10 text-sm placeholder:text-text-secondary [&::-webkit-search-cancel-button]:appearance-none"
+                />
+                {query && (
+                  <button type="button" onClick={() => setQuery('')} aria-label="Clear search"
+                    className="absolute right-1.5 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-md text-text-secondary hover:bg-bg-hover">
+                    <X size={15} aria-hidden="true" />
                   </button>
-                  {INTEREST_GROUPS.map((group) => {
-                    const active = interests.includes(group.id);
-                    return (
-                      <button
-                        key={group.id}
-                        type="button"
-                        onClick={() => toggleInterest(group.id)}
-                        aria-pressed={active}
-                        className={`${INTEREST_CHIP} ${
-                          active
-                            ? 'border-primary bg-primary-soft text-primary'
-                            : 'border-border-color bg-bg-surface text-text-secondary hover:border-text-secondary hover:text-text-primary'
-                        }`}
-                      >
-                        {group.label}
-                      </button>
-                    );
-                  })}
-                  <span aria-hidden="true" className="mx-1 h-4 w-px bg-border-color" />
-                  {newCount > 0 && (
-                    <FilterChip active={newOnly} onClick={() => setNewOnly((value) => !value)}>
-                      New ({newCount})
-                    </FilterChip>
-                  )}
-                  {remoteCount > 0 && (
-                    <FilterChip active={remoteOnly} onClick={() => setRemoteOnly((value) => !value)}>
-                      Remote ({remoteCount})
-                    </FilterChip>
-                  )}
-                </div>
-              </div>
+                )}
+              </form>
 
               <section aria-labelledby="top-matches">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <h3
-                    id="top-matches"
-                    className="font-display text-[20px] font-semibold leading-tight tracking-tight text-text-primary"
-                  >
-                    Top job matches
-                  </h3>
-                  <button
-                    type="button"
-                    onClick={openAllRoles}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border-color bg-bg-surface px-3 text-[11.5px] font-medium text-text-primary transition-colors hover:border-text-secondary"
-                  >
-                    Browse jobs <ArrowRight size={12} aria-hidden="true" />
-                  </button>
+                <div className="mb-2.5 flex items-baseline justify-between gap-3">
+                  <h2 id="top-matches" className="text-[17px] font-semibold tracking-tight">Top matches</h2>
+                  <button type="button" onClick={openAllRoles} className="shrink-0 text-sm font-medium text-primary hover:underline">Browse jobs</button>
                 </div>
-
-                {topMatches.length > 0 ? (
-                  <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
-                    {topMatches.map((job) => (
+                {topMatches.length ? (
+                  <div className="grid gap-3 lg:grid-cols-3">
+                    {topMatches.map((job, index) => (
                       <JobMatchCard
                         key={job.id}
                         job={job}
-                        tracked={tracked[jobKey(job)] ?? null}
-                        match={scoreJob(job, resumeProfile)}
+                        tone={TOP_MATCH_TONES[index]}
+                        saved={Boolean(tracked[jobKey(job)])}
                         onOpen={() => openJob(job)}
                         onToggleSaved={() => toggleSaved(job)}
-                        onPass={() =>
-                          setPassed((current) => {
-                            const next = new Set(current);
-                            next.add(job.id);
-                            return next;
-                          })
-                        }
                       />
                     ))}
                   </div>
                 ) : (
-                  <div className="mt-3 rounded-2xl border border-dashed border-border-color bg-bg-surface px-6 py-10 text-center">
-                    <p className="font-display text-lg font-semibold text-text-primary">
-                      No matches for these filters.
-                    </p>
-                    <p className="mx-auto mt-1 max-w-md text-[13px] leading-relaxed text-text-secondary">
-                      Try a different search or field. Saved and applied roles are waiting in My
-                      applications.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setQuery('');
-                        setExcludeQuery('');
-                        clearInterests();
-                      }}
-                      className="mt-3 text-sm font-medium text-primary hover:underline"
-                    >
-                      Clear search and filters
-                    </button>
-                  </div>
+                  <p className="border-t border-border-color py-4 text-sm text-text-secondary">
+                    {jobs.length ? 'No recommendations for this search. Browse jobs to see all results.' : 'No job listings are available yet.'}
+                  </p>
                 )}
               </section>
 
-              <ApplicationsTable
-                entries={trackedEntries}
-                resumeReady={resumeReady}
-                onOpen={openJob}
-                onOpenTracker={() => setTab('applications')}
-              />
+              <RecentApplications entries={trackedEntries} onOpen={openJob} onOpenTracker={() => setTab('applications')} />
             </div>
+
           ) : tab === 'all' ? (
             <div className="grid gap-6 lg:grid-cols-[15rem_minmax(0,1fr)]">
               <aside className="lg:sticky lg:top-6 lg:self-start">
@@ -1075,6 +857,15 @@ export default function InternJobsAlertsPage({
                   </div>
 
                   <div className={`${filtersOpen ? 'block' : 'hidden'} lg:block`}>
+                  <label className="mt-4 block text-xs font-medium text-text-secondary">
+                    Exclude keywords
+                    <input
+                      value={excludeQuery}
+                      onChange={(event) => setExcludeQuery(event.target.value)}
+                      placeholder="Separate with commas"
+                      className="mt-1.5 h-9 w-full rounded-lg border border-border-color bg-bg-main px-2.5 text-xs text-text-primary placeholder:text-text-secondary"
+                    />
+                  </label>
                   <div className="mt-5">
                     <p className="text-[9.5px] font-semibold uppercase tracking-[0.12em] text-text-secondary">
                       Category
@@ -1152,16 +943,31 @@ export default function InternJobsAlertsPage({
                     </div>
                   </div>
 
-                  <div className="mt-4 rounded-xl bg-bg-main p-3">
-                    <p className="text-[10.5px] leading-relaxed text-text-secondary">
-                      <span className="font-semibold text-text-primary">{roleCountLabel}</span>{' '}
-                      roles from Rishith&apos;s Job Board
-                    </p>
-                    <p className="mt-1 text-[10px] text-text-secondary">
-                      {updated ? `Checked ${updated}` : 'Live feed'}
-                    </p>
+                  <details className="mt-4 border-t border-border-color pt-3">
+                    <summary className="cursor-pointer text-xs font-medium text-text-secondary">Recommendation preferences</summary>
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      <FilterChip active={interests.length === 0} onClick={clearInterests}>All fields</FilterChip>
+                      {INTEREST_GROUPS.map((group) => (
+                        <FilterChip key={group.id} active={interests.includes(group.id)} onClick={() => toggleInterest(group.id)}>
+                          {group.label}
+                        </FilterChip>
+                      ))}
+                    </div>
+                  </details>
                   </div>
-                  </div>
+                  <details className="mt-4 border-t border-border-color pt-3">
+                    <summary className="cursor-pointer text-xs font-medium text-text-secondary">Job feed</summary>
+                    <p className="mt-2 text-xs leading-relaxed text-text-secondary">
+                      {roleCountLabel} roles from Rishith&apos;s Job Board{updated && ` · checked ${updated}`}.
+                    </p>
+                    {isStale && <p className="mt-1 text-xs text-text-secondary">The feed may be out of date.</p>}
+                    <button type="button" onClick={checkForNewRoles} disabled={checking}
+                      className="mt-2 inline-flex items-center gap-1.5 rounded-sm py-1 text-xs font-medium text-primary hover:underline disabled:opacity-60">
+                      <RefreshCw size={13} aria-hidden="true" className={checking ? 'animate-spin' : ''} />
+                      {checking ? 'Checking…' : 'Check for new roles'}
+                    </button>
+                    {checkNote && <p role="status" className="mt-1 text-xs text-text-secondary">{checkNote}</p>}
+                  </details>
                 </div>
               </aside>
 
@@ -1349,13 +1155,11 @@ export default function InternJobsAlertsPage({
 
       {activeJob && (
         <JobDetailPanel
+          key={activeJob.id}
           job={activeJob}
           detail={detail}
           loading={detailLoading}
-          error={detailError}
           tracked={activeRecord}
-          matchedCategories={activeCategories}
-          totalJobs={jobs.length}
           matchDetails={explainJobMatch(activeJob, resumeProfile)}
           resumeReady={resumeReady}
           resumeBrief={resumeProfile?.brief || ''}
@@ -1364,7 +1168,12 @@ export default function InternJobsAlertsPage({
             setActiveJob(null);
             setAutoAnalyzeJobId(null);
           }}
+          onHideFromMatches={tab === 'for-you' && topMatches.some((job) => job.id === activeJob.id) ? () => {
+            setPassed((current) => new Set(current).add(activeJob.id));
+            setActiveJob(null);
+          } : undefined}
           onSetStatus={(status) => setStatus(activeJob, status)}
+          onOpenResume={onOpenResume}
         />
       )}
     </section>

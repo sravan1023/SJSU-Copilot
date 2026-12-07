@@ -361,6 +361,24 @@ test("planned courses never count, but show in a 'with your plan' projection and
   assert.deepEqual(plan.slots[0].planned, ["ISE 201"]);
 });
 
+test("a completed MS SE writing course takes precedence over a listed alternative still being taken", () => {
+  const result = evaluate(msse, { "CMPE 294": "taking", "ENGR 200W": "done" });
+  const writing = req(result, "gwar");
+  assert.equal(writing.doneUnits, 3);
+  assert.equal(writing.takingUnits, 0);
+  assert.deepEqual(writing.assigned.map((course) => course.code), ["ENGR 200W"]);
+});
+
+test("a planned MS AI course is reserved once across overlapping specialization and elective slots", () => {
+  const marks = { ...done("CMPE 252", "CMPE 257", "ISE 201", "CMPE 294"), "CMPE 256": "planned" };
+  const plan = planNext(msai, marks, {}, 4);
+  const appearances = plan.slots.filter((slot) => slot.options.includes("CMPE 256"));
+  assert.equal(appearances.length, 1);
+  assert.equal(appearances[0].requirement.id, "specialization");
+  assert.deepEqual(appearances[0].planned, ["CMPE 256"]);
+  assert.equal(plan.slots.reduce((total, slot) => total + slot.count, 0), 4);
+});
+
 test("the plan as text names the courses and the authority", () => {
   const plan = planNext(msai, {}, {}, 3);
   const text = planText(msai, plan, { label: "Spring 2027" }, evaluate(msai, {}, {}));
