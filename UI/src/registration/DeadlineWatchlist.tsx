@@ -34,7 +34,9 @@ export function WatchButton({ item, store }: { item: WatchedDate; store: Watchli
   return <button type="button" aria-label={'Watch ' + item.label} aria-pressed={watched}
     disabled={!item.sources.length} title={!item.sources.length ? 'Official source unavailable' : undefined}
     onClick={() => store.update(item, !watched)}
-    className="mt-1 inline-flex items-center gap-1.5 rounded px-1 py-1 text-[13px] font-medium text-primary hover:bg-primary-soft disabled:text-text-secondary">
+    className={`inline-flex min-h-9 items-center gap-1.5 rounded-md px-2 text-sm font-medium focus-visible:outline-2 focus-visible:outline-primary disabled:text-text-secondary ${
+      watched ? 'bg-primary-soft text-primary' : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary'
+    }`}>
     {watched ? <Check size={14} aria-hidden="true"/> : <Bookmark size={14} aria-hidden="true"/>}
     {watched ? 'Watching' : 'Watch'}
   </button>;
@@ -56,13 +58,12 @@ export function DeadlineWatchlist({ store, onBrowse }: { store: Watchlist; onBro
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   return <section aria-labelledby="watchlist-heading">
-    <div className="flex flex-wrap items-start justify-between gap-4 border-b-2 border-rule pb-5">
-      <div><h2 id="watchlist-heading" className="text-3xl font-semibold tracking-tight">Deadline watchlist</h2>
-        <p className="mt-1 text-sm text-text-secondary">Dates you saved across terms, kept in this browser.</p></div>
-      <button className={textLink + ' py-2 text-sm'} onClick={onBrowse}>Browse deadlines</button>
+    <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border-color pb-3">
+      <h2 id="watchlist-heading" className="font-display text-xl font-semibold tracking-tight">Saved dates</h2>
+      <button type="button" className={textLink + ' text-sm'} onClick={onBrowse}>Browse deadlines</button>
     </div>
     {store.error && <Notice tone="error">{store.error}</Notice>}
-    {!dates.length ? <div className="py-8"><p className="font-semibold">No watched deadlines yet</p><p className="mt-1 text-sm text-text-secondary">Choose Watch beside a registration or academic calendar date to save it here.</p></div> : <>
+    {!dates.length ? <p className="py-5 text-sm text-text-secondary">Choose Watch beside a deadline to save it here.</p> : <>
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-color py-3">
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={all} disabled={!eligible.length}
           ref={el => { if (el) el.indeterminate = selected.length > 0 && !all; }}
@@ -77,10 +78,9 @@ export function DeadlineWatchlist({ store, onBrowse }: { store: Watchlist; onBro
           <input className="mt-1.5" type="checkbox" aria-label={'Select ' + d.label + ', ' + d.termLabel}
             disabled={!d.start} checked={!!d.start && selection.has(id)} onChange={() => toggle(id)}/>
           <div className="min-w-0 flex-1">
-            <p className="text-xs font-medium text-text-secondary">{d.termLabel}</p>
-            <h3 className="mt-1 font-semibold">{d.label}</h3>
-            <p className="mt-1 text-sm">{d.dateRaw || d.start || 'Date to be confirmed'}{!d.start && ' · Calendar export unavailable'}</p>
-            <div className="mt-1 flex flex-wrap gap-x-4 text-xs">{d.sources.map(s => <a key={s.category} className={textLink} href={s.url} target="_blank" rel="noopener noreferrer">{SOURCE_NAME[s.category]}</a>)}</div>
+            <h3 className="text-sm font-semibold sm:text-[15px]">{d.label}</h3>
+            <p className="mt-1 text-sm text-text-secondary">{d.dateRaw || d.start || 'Date to be confirmed'} · {d.termLabel}{!d.start && ' · Calendar export unavailable'}</p>
+            <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs">{d.sources.map(s => <a key={s.category} className={textLink} href={s.url} target="_blank" rel="noopener noreferrer">{SOURCE_NAME[s.category]}</a>)}</div>
           </div>
           <button aria-label={'Remove ' + d.label + ' from watchlist'} className="rounded p-2 text-text-secondary hover:bg-bg-hover" onClick={() => {
             store.update(d,false); setSelection(prev => { const next = new Set(prev); next.delete(id); return next; });

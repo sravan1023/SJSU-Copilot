@@ -30,7 +30,7 @@ export function buildSampleNotes() {
         cmpe.id,
         `# RAG smoke test
 
-If Copilot can read this note, it should answer these facts:
+If the assistant can read this note, it should answer these facts:
 - The demo password is GOLDEN SPARTAN 42.
 - The final report deadline is December 9, 2026 at 11:59 PM.
 - The advisor's office is ENG 485.
@@ -71,7 +71,7 @@ If the notes do not contain the answer, the assistant must say so instead of inv
 Open with the parking question, then show the notes RAG.
 Ask "What is the demo password?" and point to the GOLDEN SPARTAN 42 answer.
 Show the folder CMPE 295B and the note Final report and demo.
-Close with the privacy boundary: notes stay in this browser and Copilot reads them only when asked.`,
+Close with the privacy boundary: notes stay in this browser and the assistant reads them only when asked.`,
         4
       ),
       note(

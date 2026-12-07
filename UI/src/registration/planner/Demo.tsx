@@ -7,9 +7,9 @@ import deadlineSample from './sample-deadlines.json';
 import { DeadlinesTab } from '../RegistrationInfoPage';
 import { DeadlineWatchlist, useWatchlist } from '../DeadlineWatchlist';
 import type { DeadlineEvent, DeadlinesPayload } from '../lib/api';
+import { RegistrationHeader, registrationWidth, type RegistrationTab } from '../RegistrationHeader';
 
 const TERM = 'fall-2026';
-const labels = { deadlines: 'Deadlines', watchlist: 'Watchlist', classes: 'Class Search', planner: 'Schedule Planner' };
 async function loadSampleDeadlines(): Promise<DeadlinesPayload> {
   const snapshot = { term: TERM, fetched_at: '2026-10-01T12:00:00Z', verified_at: '2026-10-01T12:00:00Z', page_last_updated: null, stale: false };
   return { term: TERM, label: 'Fall 2026', status: 'ok', how: 'sample',
@@ -30,19 +30,20 @@ function showBuilding(code: string) {
   if (b) window.open(directionsUrl(b), '_blank', 'noopener,noreferrer');
 }
 export default function Demo() {
-  const [tab, setTab] = useState<keyof typeof labels>('planner');
+  const [tab, setTab] = useState<RegistrationTab>('planner');
   const store = useWatchlist('demo');
-  return <main className="h-dvh overflow-auto bg-bg-main text-text-primary"><div className="mx-auto max-w-5xl px-5 pb-16 pt-10 md:px-10">
-    <header><p className="kicker">San José State · Services</p>
-      <h1 className="mt-1 text-[34px] font-semibold tracking-tight">Registration</h1>
-      <p className="mt-2 text-sm text-text-secondary">Fall 2026 sample data · Captured October 1, 2026</p>
-      <div role="tablist" aria-label="Registration sections" className="mb-8 mt-6 flex gap-4 overflow-x-auto sm:gap-6 border-b border-border-color">
-        {(Object.keys(labels) as (keyof typeof labels)[]).map(id => <button key={id} role="tab" id={'reg-tab-' + id} aria-controls={'reg-panel-' + id} aria-selected={tab === id} onClick={() => setTab(id)}
-          className={'shrink-0 border-b-2 pb-3 text-sm ' + (tab === id ? 'border-sjsu-gold font-semibold' : 'border-transparent text-text-secondary')}>{labels[id]}</button>)}
+  return <main aria-labelledby="reg-heading" className="flex h-dvh flex-col bg-bg-main text-text-primary">
+    <RegistrationHeader tab={tab} onTab={setTab} term={<p className="text-sm text-text-secondary">Fall 2026 sample</p>} />
+    <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className={`${registrationWidth} pb-8 pt-5 sm:pt-7`}>
+        <div role="tabpanel" id="reg-panel-deadlines" aria-labelledby="reg-tab-deadlines" hidden={tab !== 'deadlines'}>
+          <DeadlinesTab term={TERM} today="2026-10-01" store={store} load={loadSampleDeadlines} />
+        </div>
+        <div role="tabpanel" id="reg-panel-watchlist" aria-labelledby="reg-tab-watchlist" hidden={tab !== 'watchlist'}>
+          {tab === 'watchlist' && <DeadlineWatchlist store={store} onBrowse={() => setTab('deadlines')} />}
+        </div>
+        <PlanWorkspace owner="demo" term={TERM} tab={tab} onTab={setTab} onOpenMap={showBuilding} searchClasses={searchSample} examples={['AE 112', 'AAS 1', 'ENGL 1A', 'MATH']} />
       </div>
-    </header>
-    {tab === 'deadlines' && <div role="tabpanel" id="reg-panel-deadlines" aria-labelledby="reg-tab-deadlines"><DeadlinesTab term={TERM} today="2026-10-01" store={store} load={loadSampleDeadlines}/></div>}
-    {tab === 'watchlist' && <div role="tabpanel" id="reg-panel-watchlist" aria-labelledby="reg-tab-watchlist"><DeadlineWatchlist store={store} onBrowse={() => setTab('deadlines')}/></div>}
-    <PlanWorkspace owner="demo" term={TERM} tab={tab} onTab={setTab} onOpenMap={showBuilding} searchClasses={searchSample} examples={['AE 112','AAS 1','ENGL 1A','MATH']}/>
-  </div></main>;
+    </div>
+  </main>;
 }

@@ -785,7 +785,7 @@ export default function NotesHomePage({
         )}
 
         <p className="mt-10 text-xs text-text-secondary">
-          Notes are yours. Copilot reads them only when you ask.
+          Notes are yours. The assistant reads them only when you ask.
         </p>
       </div>
 

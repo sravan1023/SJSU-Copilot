@@ -1445,8 +1445,7 @@ export default function App() {
   if (authLoading) {
     return (
       <div role="status" className="min-h-screen flex flex-col items-center justify-center bg-bg-main text-text-primary">
-        <p className="kicker">San José State</p>
-        <p className="mt-1 font-display text-4xl font-semibold tracking-tight">Copilot</p>
+        <p className="px-5 text-center font-display text-3xl font-semibold tracking-tight sm:text-4xl">SJSU Student Support</p>
         <p className="mt-4 font-display italic text-text-secondary">Opening…</p>
       </div>
     );
@@ -1553,7 +1552,7 @@ export default function App() {
         >
           <Menu size={20} />
         </button>
-        <span className="font-display text-[17px] font-semibold tracking-tight">Copilot</span>
+        <span className="font-display text-[17px] font-semibold tracking-tight">SJSU Student Support</span>
       </div>
       <div className="relative flex min-h-0 flex-1">
 

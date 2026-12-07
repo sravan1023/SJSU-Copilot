@@ -112,9 +112,8 @@ export default function Sidebar({
         >
           <X size={18} />
         </button>
-        <p className="kicker">San José State</p>
-        <h1 className="font-display text-[26px] leading-none font-bold tracking-tight text-sidebar-text-main mt-1.5">
-          Copilot
+        <h1 className="pr-7 font-display text-xl leading-tight font-bold tracking-tight text-sidebar-text-main md:pr-0">
+          SJSU Student Support
         </h1>
       </div>
 

@@ -123,30 +123,36 @@ export function Planner({ store, term, findClasses, onMap }: { store: Store; ter
     const a = document.createElement('a'); a.href = url; a.download = term + '-plan-' + plans.preferred + '.ics'; a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000); setExporting(false);
   }
-  return <div className="sp">
-    <div className="sp-title"><div><h2>Schedule planner</h2><p>{store.failed ? 'Browser storage unavailable. Changes last for this visit.' : 'Plans are saved in this browser.'}</p></div>
-      <button className="sp-primary" onClick={findClasses}><Plus size={16}/>Find classes</button></div>
-    <div className="sp-bar"><div className="sp-switch" aria-label="Active plan">{(['A','B'] as const).map(p =>
-      <button key={p} aria-pressed={p === id} onClick={() => select(p)}>Plan {p}{p === plans.preferred && <Star size={13} aria-label="Preferred"/>}</button>)}</div>
-      <button aria-pressed={compare} onClick={() => setCompare(!compare)}>{compare ? 'Close comparison' : 'Compare plans'}</button></div>
+  const hasSections = plans.A.length > 0 || plans.B.length > 0;
+  return <section className="sp" aria-label="Schedule planner">
+    <div className="sp-bar">
+      <div className="sp-switch" role="group" aria-label="Active plan">{(['A','B'] as const).map(p =>
+        <button key={p} aria-pressed={p === id} onClick={() => select(p)}>Plan {p}{p === plans.preferred && <Star size={13} aria-label="Preferred"/>}</button>)}</div>
+      <div className="sp-toolbar-actions">
+        {hasSections && <button type="button" className="sp-compare-toggle" aria-pressed={compare} onClick={() => setCompare(!compare)}>{compare ? 'Close comparison' : 'Compare plans'}</button>}
+        <button type="button" className="sp-primary" onClick={findClasses}><Plus size={16} aria-hidden="true"/>Find classes</button>
+      </div>
+    </div>
+    {store.failed && <p className="sp-pending" role="status">Browser storage is unavailable. Changes last for this visit.</p>}
     {compare ? <Comparison plans={plans}/> : <>
-      <div className="sp-rule"><h3>Weekly schedule</h3><span>{list.length} {list.length === 1 ? 'section' : 'sections'} · Pacific time</span></div>
-      {!list.length ? <div className="sp-empty"><CalendarDays size={30} strokeWidth={1.4}/><h3>Build Plan {id}</h3><p>Choose a section in Class Search to see its meetings here.</p><button onClick={findClasses}>Browse sections →</button></div> : <>
+      {!list.length ? <div className="sp-empty"><CalendarDays size={23} aria-hidden="true"/><div><h2>Plan {id} is empty</h2><p>Add a section from Class Search to see its weekly meetings.</p></div></div> : <>
+        <div className="sp-rule"><h2>Weekly schedule</h2><span>{list.length} {list.length === 1 ? 'section' : 'sections'} · Pacific time</span></div>
         {overlaps.length > 0 && <div className="sp-alert" role="status"><strong>Meeting conflicts</strong>{overlaps.map(({ a,b,start,end,uncertain }) =>
           <p key={[a.day,a.section.class_number,a.index,b.section.class_number,b.index].join('-')}>{a.section.course_key} #{a.section.class_number} and {b.section.course_key} #{b.section.class_number} · {DAYS[a.day]} {clock(start)} – {clock(end)}{uncertain && ' (check section dates)'}</p>)}</div>}
         {slots.length > 0 && <Week slots={slots} onMap={onMap}/>}
         {pending.length > 0 && <div className="sp-pending"><strong>Time to confirm</strong>{pending.map(({ section, index }) => <p key={section.class_number + '-' + index}>{section.course_key} · #{section.class_number} · Meeting {index + 1}</p>)}</div>}
-        <div className="sp-rule"><h3>Selected sections</h3></div>
+        <div className="sp-rule"><h2>Selected sections</h2></div>
         <ul className="sp-sections">{list.map(s => <li key={s.class_number}><div><b>{s.course_key}</b> {s.title}<small>Section {s.section ?? 'TBA'} · #{s.class_number} · {s.start_date ?? '?'} – {s.end_date ?? '?'}</small></div>
           <button aria-label={'Remove ' + s.course_key + ' ' + s.class_number} onClick={() => change({ ...plans, [id]: list.filter(c => c.class_number !== s.class_number) })}><X size={16}/></button></li>)}</ul>
       </>}
     </>}
-    <div className="sp-actions"><button disabled={!list.length} onClick={copy}><Copy size={14}/>{confirmCopy ? 'Replace Plan ' + other + '?' : 'Copy to Plan ' + other}</button>
+    {(list.length > 0 || plans[plans.preferred].length > 0) && <div className="sp-actions">{list.length > 0 && <button onClick={copy}><Copy size={14}/>{confirmCopy ? 'Replace Plan ' + other + '?' : 'Copy to Plan ' + other}</button>}
       {confirmCopy && <button onClick={() => setConfirmCopy(false)}>Cancel</button>}
-      <button disabled={!list.length || id === plans.preferred} onClick={() => change({ ...plans, preferred: id })}><Star size={14}/>{id === plans.preferred ? 'Preferred plan' : 'Make preferred'}</button>
-      <button disabled={!plans[plans.preferred].length} onClick={() => setExporting(!exporting)}><Download size={14}/>Export Plan {plans.preferred}</button></div>
+      {list.length > 0 && id !== plans.preferred && <button onClick={() => change({ ...plans, preferred: id })}><Star size={14}/>Make preferred</button>}
+      {plans[plans.preferred].length > 0 && <button onClick={() => setExporting(!exporting)}><Download size={14}/>Export Plan {plans.preferred}</button>}
+    </div>}
     {file && <section className="sp-export"><h3>Export Plan {plans.preferred}</h3><p>Weekly meetings repeat through each section’s end date, including campus breaks.</p>
       {file.skipped.length > 0 && <p>Missing times or dates · Skipping affected meetings for {file.skipped.map(n => '#' + n).join(', ')}.</p>}
       <button className="sp-primary" disabled={!file.count} onClick={download}>Download calendar (.ics)</button> <button onClick={() => setExporting(false)}>Cancel</button></section>}
-  </div>;
+  </section>;
 }

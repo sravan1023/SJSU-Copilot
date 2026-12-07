@@ -80,6 +80,12 @@ try {
   assert.match(ics, /DTSTART;TZID=America\/Los_Angeles:20260819T120000/);
   await metrics(390, 844); await check('document.querySelector(".sp-mobile")?.offsetWidth > 0');
   await check('document.documentElement.scrollWidth <= window.innerWidth');
+  await click('Find classes');
+  await search('AE 112');
+  await check('document.querySelector("#reg-panel-classes ul")?.innerText.includes("#50086")');
+  await check('document.querySelector("#reg-panel-classes").scrollWidth <= document.querySelector("#reg-panel-classes").clientWidth');
+  await screenshot('class-search-phone');
+  await click('View plan (2) →');
   await screenshot('phone'); await click('Plan A');
   await check('document.querySelector(".sp-alert")?.textContent.includes("#47846")');
   await click('Deadlines');
@@ -143,11 +149,16 @@ try {
   await metrics(1280, 900);
   await send('Page.navigate', { url: 'http://127.0.0.1:' + appServer.httpServer.address().port });
   await click('Continue as a guest'); await click('Registration Info'); await click('Schedule Planner');
+  assert.deepEqual(await evaluate('Array.from(document.querySelectorAll("[id^=reg-tab-]"), node => node.textContent.trim())'),
+    ['Deadlines', 'Watchlist', 'Class search', 'Schedule Planner']);
   await click('Find classes'); await search('AE 112'); await click('Add AE 112 #47846 to Plan A', true);
+  assert.equal(await evaluate('document.querySelector("#reg-panel-classes").innerText.includes("Final exam")'), false);
   await click('View plan (1) \u2192');
   await check('document.querySelector(".sp-sections")?.textContent.includes("47846")');
   await click('Deadlines'); await click('Watch Last Day of Instruction', true);
-  await click('Spring 2027Next'); await click('Watch Last Day of Instruction', true);
+  await check('Boolean(document.querySelector("select[aria-label=Term] option[value=spring-2027]"))');
+  await evaluate('(() => { const term = document.querySelector("select[aria-label=Term]"); term.value = "spring-2027"; term.dispatchEvent(new Event("change", { bubbles: true })); })()');
+  await click('Watch Last Day of Instruction', true);
   await click('Watchlist');
   await check('document.querySelectorAll("#reg-panel-watchlist li").length === 2');
   assert.match(await evaluate('document.querySelector("#reg-panel-watchlist").innerText'), /Spring 2027/);

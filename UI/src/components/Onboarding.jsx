@@ -52,9 +52,8 @@ export default function Onboarding({ user, profile, onDone }) {
     <div className="min-h-screen bg-bg-main text-text-primary">
       <div className="mx-auto w-full max-w-2xl px-6 py-12 md:py-16">
         <div className="mb-12 flex items-center gap-2.5">
-          <img src="/spartan.svg" alt="" className="h-7 w-7" />
-          <span className="font-display text-xl font-semibold">Copilot</span>
-          <span className="kicker ml-1 pt-0.5">San José State</span>
+          <img src="/spartan.svg" alt="" className="size-7 shrink-0" />
+          <span className="font-display text-xl font-semibold tracking-tight">SJSU Student Support</span>
         </div>
 
         <p className="kicker mb-2">Before you start</p>

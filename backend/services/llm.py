@@ -206,7 +206,7 @@ def build_base_prompt(audience: str | None = None) -> str:
     this phase exists to stop.
     """
     core = (
-        "You are SJSU Copilot, a helpful AI assistant for the San Jose State University community. "
+        "You are SJSU Student Support, a helpful AI assistant for the San Jose State University community. "
         "You help with questions about academics, campus life, degree requirements, registration, "
         "internships, and more. "
         "If you don't know something specific to SJSU, say so honestly rather than making things up."

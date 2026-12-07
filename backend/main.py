@@ -14,7 +14,7 @@ setup_logging()
 from runtime import lifespan
 from routers import chat, jobs, telemetry, guest, admin_kb, registration, admin_campus, resume, faculty_hours, nearby_dining
 
-app = FastAPI(title="SJSU Copilot API", lifespan=lifespan)
+app = FastAPI(title="SJSU Student Support API", lifespan=lifespan)
 
 # allow_origins=["*"] together with allow_credentials=True is rejected by
 # browsers for credentialed requests and is far wider than this app needs. Set

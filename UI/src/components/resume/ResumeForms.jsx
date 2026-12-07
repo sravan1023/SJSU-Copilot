@@ -185,7 +185,7 @@ function TailorButton({ onTailor, tailorLabel, tailorBusy, className = '' }) {
       className={`inline-flex items-center justify-center gap-2 rounded-md border border-border-color bg-bg-surface px-3 py-2 text-[13px] font-medium text-text-primary transition-colors hover:border-primary hover:text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 ${className}`}
     >
       <Sparkles size={14} aria-hidden="true" className="text-sjsu-gold" />
-      {tailorBusy ? 'Loading role…' : tailorLabel || 'Tailor with Copilot'}
+      {tailorBusy ? 'Loading role…' : tailorLabel || 'Tailor with AI'}
     </button>
   );
 }
@@ -685,7 +685,7 @@ export function ProjectsEditor({ blocks, sectionId, actions }) {
                   <input
                     value={parsed.name}
                     onChange={(event) => actions.updateEntryField(pattern, index, 'name', event.target.value, 'project')}
-                    placeholder="SJSU Copilot"
+                    placeholder="SJSU Student Support"
                     className={INPUT}
                   />
                 </Field>
