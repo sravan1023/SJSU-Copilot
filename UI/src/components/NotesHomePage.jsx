@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   ChevronDown,
+  FileDown,
   FileText,
   Folder,
   FolderPlus,
@@ -24,6 +25,8 @@ import {
   searchSnippet,
 } from '../services/notebookStore';
 import NotesAskPanel from './NotesAskPanel';
+import NoteExportStatus from './NoteExportStatus';
+import { useNoteExport } from '../services/useNoteExport';
 
 const OUTLINE_BUTTON =
   'inline-flex min-h-9 items-center justify-center gap-1.5 rounded-md border border-border-color bg-bg-surface px-3 text-sm font-medium text-text-secondary hover:bg-bg-hover hover:text-text-primary focus-visible:outline-2 focus-visible:outline-primary';
@@ -51,6 +54,7 @@ function NoteRow({
   onAsk,
   onRename,
   onMove,
+  onExport,
   onDelete,
 }) {
   const isGeneral = item.kind === 'general';
@@ -111,6 +115,12 @@ function NoteRow({
                   <Folder size={14} aria-hidden="true" /> Move to folder…
                 </button>
               )}
+              <button type="button" onClick={() => onExport('pdf')} className={MENU_ITEM}>
+                <FileDown size={14} aria-hidden="true" /> Export as PDF
+              </button>
+              <button type="button" onClick={() => onExport('markdown')} className={MENU_ITEM}>
+                <FileText size={14} aria-hidden="true" /> Export as Markdown
+              </button>
               <button
                 type="button"
                 onClick={onDelete}
@@ -228,6 +238,7 @@ export default function NotesHomePage({
   const [askOpen, setAskOpen] = useState(false);
   const [askNoteKey, setAskNoteKey] = useState(null);
   const searchRef = useRef(null);
+  const exporter = useNoteExport();
   const foldersRef = useRef(null);
 
   const items = useMemo(() => {
@@ -388,12 +399,30 @@ export default function NotesHomePage({
             setMoveFolderId(item.folderId || '');
           }
         : undefined,
+    onExport: (format) => {
+      setMenuFor(null);
+      const note = exportable(item);
+      if (format === 'pdf') exporter.pdf([note], note.title);
+      else exporter.markdown(note);
+    },
     onDelete: () => {
       setMenuFor(null);
       setDeleteTarget({ kind: 'notebook', id: item.key, title: item.title });
     },
   });
 
+  const exportable = (item) => ({
+    title: item.title,
+    folder: folderNameFor(item),
+    updatedAt: item.kind === 'general' ? null : item.updatedAt,
+    markdown: item.text,
+  });
+
+  // General first, then the newest notes; empty ones are left out.
+  const exportAll = () => {
+    const written = [general, ...sortedNotebooks].filter((item) => plainText(item.text).trim());
+    exporter.pdf(written.map(exportable), 'Notes');
+  };
 
   const openCreateFolder = () => {
     setFolderName('');
@@ -444,7 +473,7 @@ export default function NotesHomePage({
             <h1 id="notes-home-title" className="font-display text-3xl font-semibold tracking-tight">Notes</h1>
             {!saved && (
               <p className="mt-1 text-xs text-text-secondary">
-                Guest notes disappear when you close or refresh this tab.
+                Guest notes disappear when you close or refresh this tab. Export to keep them.
               </p>
             )}
           </div>
@@ -487,7 +516,12 @@ export default function NotesHomePage({
                 Ask all notes
               </button>
             )}
-
+            {hasWrittenNotes && (
+              <button type="button" onClick={exportAll}
+                className="inline-flex items-center gap-1.5 rounded-md px-1 py-2 text-sm font-medium text-text-secondary hover:text-text-primary focus-visible:outline-2 focus-visible:outline-primary">
+                <FileDown size={15} aria-hidden="true" /> Export all
+              </button>
+            )}
           </div>
         </div>
 
@@ -780,6 +814,8 @@ export default function NotesHomePage({
           }}
         />
       )}
+
+      <NoteExportStatus status={exporter.status} />
     </section>
   );
 }

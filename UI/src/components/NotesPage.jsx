@@ -3,6 +3,8 @@ import TextareaAutosize from 'react-textarea-autosize';
 import {
   AArrowDown,
   ArrowLeft,
+  FileDown,
+  FileText,
   Folder,
   Maximize2,
   MoreHorizontal,
@@ -14,6 +16,8 @@ import NotebookEditor from './BlockNotebookEditor';
 import NoteSearchPalette from './NoteSearchPalette';
 import NotesAskPanel from './NotesAskPanel';
 import TableOfContents from './TableOfContents';
+import NoteExportStatus from './NoteExportStatus';
+import { useNoteExport } from '../services/useNoteExport';
 import {
   GENERAL_KEY,
   SETTINGS_STORE_KEY,
@@ -210,7 +214,10 @@ function MenuToggle({ label, icon, checked, onChange, rotate }) {
   );
 }
 
-function PageMenu({ settings, onChange, editor }) {
+const MENU_ACTION =
+  'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-text-primary hover:bg-bg-hover';
+
+function PageMenu({ settings, onChange, editor, onExport }) {
   const [open, setOpen] = useState(false);
   const stats = open ? countStats(editor) : { words: 0, chars: 0 };
 
@@ -254,6 +261,13 @@ function PageMenu({ settings, onChange, editor }) {
               checked={settings.showToc}
               onChange={(value) => onChange('showToc', value)}
             />
+            <div className="my-1 h-px bg-border-color" />
+            <button type="button" onClick={() => { setOpen(false); onExport('pdf'); }} className={MENU_ACTION}>
+              <FileDown size={16} aria-hidden="true" /> Export as PDF
+            </button>
+            <button type="button" onClick={() => { setOpen(false); onExport('markdown'); }} className={MENU_ACTION}>
+              <FileText size={16} aria-hidden="true" /> Export as Markdown
+            </button>
             <details className="px-2 py-1.5 text-sm">
               <summary className="cursor-pointer">Writing shortcuts</summary>
               <ul className="mt-2 space-y-1 text-xs leading-relaxed text-text-secondary">
@@ -300,6 +314,7 @@ export default function NotesPage({
   const [askOpen, setAskOpen] = useState(false);
   const [editor, setEditor] = useState(null);
   const [saveState, setSaveState] = useState('idle');
+  const exporter = useNoteExport();
 
   const activeNotebook =
     selected !== GENERAL_KEY ? notebooks.find((n) => n.id === selected) : null;
@@ -415,6 +430,24 @@ export default function NotesPage({
     });
   };
 
+  // What is on screen, including edits the autosave hasn't sent yet.
+  const exportActive = (format) => {
+    let markdown = activeInitial;
+    try {
+      if (editor) markdown = editor.blocksToMarkdownLossy().trim();
+    } catch {
+      // fall back to the last saved text
+    }
+    const note = {
+      title: activeName,
+      folder: activeFolder?.name || '',
+      updatedAt: activeNotebook?.updatedAt,
+      markdown,
+    };
+    if (format === 'pdf') exporter.pdf([{ ...note, blocks: editor?.document }], activeName);
+    else exporter.markdown(note);
+  };
+
   const renameActive = (name) => {
     if (activeNotebook && name && name !== activeNotebook.title) {
       onRenameNotebook?.(activeNotebook.id, name);
@@ -484,7 +517,7 @@ export default function NotesPage({
               <span className="hidden sm:inline">Ask about this note</span>
               <span className="sm:hidden">Ask</span>
             </button>
-            <PageMenu settings={activeSettings} onChange={updateSetting} editor={editor} />
+            <PageMenu settings={activeSettings} onChange={updateSetting} editor={editor} onExport={exportActive} />
           </div>
         </div>
       </nav>
@@ -540,6 +573,8 @@ export default function NotesPage({
           )}
         </div>
       </div>
+
+      <NoteExportStatus status={exporter.status} />
 
       <NoteSearchPalette
         key={String(paletteOpen)}

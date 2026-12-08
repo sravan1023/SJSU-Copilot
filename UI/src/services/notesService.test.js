@@ -85,3 +85,40 @@ test('old browser notes are deleted once, with their preferences', async () => {
   assert.ok(items.has('copilot-notebook-meta-v1'));
   delete globalThis.localStorage;
 });
+
+test('note blocks become plain data for the PDF template', async () => {
+  const { blocksToNodes } = await import('./noteExport.js');
+  const text = (value, styles = {}) => ({ type: 'text', text: value, styles });
+  const nodes = blocksToNodes([
+    { type: 'heading', props: { level: 9 }, content: [text('#set page(width: 1pt)')], children: [] },
+    { type: 'paragraph', content: [text('bold', { bold: true }), { type: 'link', href: 'javascript:alert(1)', content: [text('bad')] },
+      { type: 'link', href: 'https://sjsu.edu', content: [text('good')] }], children: [] },
+    { type: 'bulletListItem', content: [text('a')], children: [{ type: 'bulletListItem', content: [text('a.1')], children: [] }] },
+    { type: 'bulletListItem', content: [text('b')], children: [] },
+    { type: 'checkListItem', props: { checked: true }, content: [text('done')], children: [] },
+    { type: 'image', props: { url: 'x' }, content: undefined, children: [] },
+    { type: 'paragraph', content: [], children: [] },
+    { type: 'table', content: { type: 'tableContent', headerRows: 1, rows: [{ cells: [[text('h1')], [text('h2')]] }, { cells: [{ type: 'tableCell', content: [text('c')] }] }] }, children: [] },
+    { type: 'codeBlock', content: [text('x = "#"')], children: [] },
+  ]);
+  assert.deepEqual(nodes.map((node) => node.kind), ['heading', 'paragraph', 'list', 'list', 'table', 'code']);
+  assert.equal(nodes[0].level, 6);
+  assert.equal(nodes[0].runs[0].text, '#set page(width: 1pt)');
+  assert.deepEqual(nodes[1].runs.map((part) => [part.text, part.bold, part.link]),
+    [['bold', true, ''], ['bad', false, ''], ['good', false, 'https://sjsu.edu']]);
+  assert.equal(nodes[2].items.length, 2);
+  assert.equal(nodes[2].items[0].children[0].items[0].runs[0].text, 'a.1');
+  assert.equal(nodes[3].style, 'check');
+  assert.equal(nodes[3].items[0].checked, true);
+  assert.deepEqual(nodes[4].rows[1], [[{ text: 'c', bold: false, italic: false, underline: false, strike: false, code: false, link: '' }], []]);
+  assert.equal(nodes[5].text, 'x = "#"');
+});
+
+test('export file names and Markdown files', async () => {
+  const { fileName, markdownFile } = await import('./noteExport.js');
+  assert.equal(fileName('CS 147: Cache / misses?'), 'CS 147 Cache misses');
+  assert.equal(fileName('  ...  '), 'note');
+  assert.equal(fileName('a'.repeat(100)).length, 80);
+  assert.equal(markdownFile({ title: 'Lecture', markdown: '* one\n' }), '# Lecture\n\n* one\n');
+  assert.equal(markdownFile({ title: '', markdown: '' }), '# Untitled\n');
+});
