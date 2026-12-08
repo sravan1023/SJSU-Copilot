@@ -76,9 +76,9 @@ OTHER_UNIVERSITY_DOMAINS = [
 MAX_RESULTS = 20
 MAX_SOURCES = 5
 MAX_CHARS_PER_PAGE = 6000
-# ~2,800 tokens of context. Was 24,000 chars (~6,800 tokens), which on Groq's
-# free plan could consume most of the 8,000 tokens/minute the whole
-# organisation shares. services/token_budget.py enforces the overall ceiling;
+# ~2,800 tokens of context. Was 24,000 chars (~6,800 tokens), which on a
+# free plan could consume most of the account's per-minute allowance.
+# services/token_budget.py enforces the overall ceiling;
 # this keeps retrieval from producing work that would only be trimmed away.
 MAX_TOTAL_CHARS = 10000
 MAX_BYTES_PER_PAGE = 2_000_000

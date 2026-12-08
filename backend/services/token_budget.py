@@ -3,9 +3,9 @@
 The pipeline previously had no notion of a total request size. `web_search`
 capped retrieved context at a fixed character count and everything else --
 system policy, memory, conversation history, completion budget -- was simply
-added on top. On Groq's free plan the token allowance (8,000 tokens/minute) is
-shared by the whole organisation, not per user, so a single "detailed" request
-carrying a full context window could consume the entire per-minute budget.
+added on top. Free-tier providers enforce request and token limits, often per
+account rather than per user, so a single "detailed" request carrying a full
+context window could consume the entire allowance.
 
 This module enforces one ceiling across every part of the prompt, and trims in a
 fixed priority order when the ceiling is exceeded:
@@ -15,9 +15,9 @@ fixed priority order when the ceiling is exceeded:
     3. memory context     -- smallest, and dropping it is the most user-visible
     4. student context    -- the user's own profile facts; dropped only as a last resort
 
-Counting is approximate by design. The models actually in use (Llama 3.3 via
-Groq, and gpt-oss if enabled) do not use tiktoken's encodings, so an exact count
-is not available without pulling in each model's tokenizer. `tiktoken` is used
+Counting is approximate by design. The OpenCode Go DeepSeek model in use does
+not use tiktoken's encodings, so an exact count is not available without pulling
+in each model's tokenizer. `tiktoken` is used
 when it is installed and its vocabulary is already cached locally; otherwise a
 deliberately conservative character ratio is used, which over-estimates token
 counts and therefore trims earlier rather than later.

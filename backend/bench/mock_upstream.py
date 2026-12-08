@@ -1,5 +1,5 @@
 """
-A stand-in for Groq's chat completions API, for mock-mode benchmarks.
+A stand-in for the OpenAI-compatible chat completions API, for mock-mode benchmarks.
 
 Streams an SSE answer with a configurable time to first token and per-token
 delay, answers non-streaming calls (the query rewrite) after a fixed delay, and
@@ -19,7 +19,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 @dataclass
 class MockConfig:
     ttft_ms: float = 450          # request received -> first token
-    token_ms: float = 2           # between tokens (gpt-oss on Groq streams fast)
+    token_ms: float = 2           # between tokens (streaming models are fast)
     tokens: int = 300             # tokens per answer
     nonstream_ms: float = 450     # query rewrite latency
     jitter: float = 0.3           # +/- fraction applied to every delay

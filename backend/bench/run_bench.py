@@ -11,10 +11,9 @@ results to the server's "request timings" log lines.
     python -m bench.run_bench --mode real --base-url http://127.0.0.1:8000 \
         --limit 8 --pace 20
 
-Rule: concurrency sweeps are mock-only. Groq's free
-tier allows 30 requests and 8,000 tokens per minute for the whole
-organisation, so a real run above concurrency 3 measures 429 handling and
-nothing else.
+Rule: concurrency sweeps are mock-only. OpenCode Go and Groq are
+rate-limited per account, so a real run above concurrency 3 measures
+429 handling and nothing else.
 """
 import argparse
 import asyncio
@@ -214,7 +213,7 @@ def main():
     args = _parse_args()
     if args.mode == "real" and args.concurrency > MAX_REAL_CONCURRENCY and not args.allow_high_concurrency:
         sys.exit(
-            f"refusing --mode real at concurrency {args.concurrency}: against Groq's free tier this "
+            f"refusing --mode real at concurrency {args.concurrency}: against a free-tier provider this "
             f"measures 429s, not latency. Sweep concurrency in mock mode instead "
             f"(or pass --allow-high-concurrency)."
         )

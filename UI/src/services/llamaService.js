@@ -1,7 +1,7 @@
 /**
- * LLM Service — calls the FastAPI backend instead of Groq directly.
+ * LLM Service — calls the FastAPI backend instead of the provider directly.
  *
- * The backend handles: system prompt compilation, Groq streaming,
+ * The backend handles: system prompt compilation, provider streaming,
  * post-generation validation, and repair rewrites.
  */
 

@@ -328,7 +328,7 @@ def test_other_errors_unchanged():
 
 
 def test_duration_parsing():
-    print("\n[3.3] Groq reset-header durations")
+    print("\n[3.3] provider reset-header durations")
     cases = [
         ("7.66s", 7.66),
         ("2m59.56s", 179.56),
@@ -350,9 +350,99 @@ def test_duration_parsing():
 # ── 4. Default model ids ──────────────────────────────────────────────────────
 
 
+def test_opencode_provider():
+    print("\n[4.0] OpenCode Go key and auth headers")
+    with patch.dict(
+        os.environ,
+        {"OPENCODE_GO_API_KEY": "oc-key", "GROQ_API_KEY": "legacy"},
+        clear=False,
+    ):
+        _check("OpenCode key wins over the legacy key", llm._get_api_key() == "oc-key")
+        headers = llm._provider_headers("oc-key")
+        _check("uses bearer auth", headers.get("Authorization") == "Bearer oc-key")
+
+        candidates = llm._provider_candidates(llm.MODEL_QUALITY)
+        _check("OpenCode Go is the first attempt", candidates[0]["name"] == "opencode-go")
+        _check("Groq is the second attempt", candidates[1]["name"] == "groq-fallback")
+        _check(
+            "Groq fallback uses the Groq key",
+            candidates[1]["headers"].get("Authorization") == "Bearer legacy",
+        )
+        _check(
+            "quality fallback uses the quality Groq model",
+            candidates[1]["model"] == llm.GROQ_FALLBACK_MODEL,
+        )
+        fast_candidates = llm._provider_candidates(llm.MODEL_FAST)
+        expected_fast_fallback = (
+            llm.GROQ_FALLBACK_MODEL_FAST
+            if llm.MODEL_FAST != llm.MODEL_QUALITY
+            else llm.GROQ_FALLBACK_MODEL
+        )
+        _check(
+            "fast fallback uses the expected Groq model",
+            fast_candidates[1]["model"] == expected_fast_fallback,
+        )
+
+
+class _FallbackClient:
+    def __init__(self, primary_status=500):
+        self.primary_status = primary_status
+        self.calls = []
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    def stream(self, method, url, **kwargs):
+        self.calls.append(url)
+        if "opencode" in url:
+            return _FakeStream(status_code=self.primary_status, body=b'{"error":"down"}')
+        return _FakeStream(chunks=_sse_deltas(["fallback answer"]))
+
+
+def test_stream_falls_back_to_groq():
+    print("\n[4.05] a failed primary stream falls back to Groq")
+    client = _FallbackClient()
+
+    async def go():
+        frames = []
+        with patch.object(llm.httpx, "AsyncClient", lambda *args, **kwargs: client), \
+             patch.dict(os.environ, {"OPENCODE_GO_API_KEY": "oc-key", "GROQ_API_KEY": "groq-key"}, clear=False), \
+             patch.object(llm, "GROQ_API_URL", "https://opencode.example/openai/v1/chat/completions"), \
+             patch.object(llm, "GROQ_FALLBACK_URL", "https://groq.example/openai/v1/chat/completions"):
+            async for frame in llm.stream_chat(
+                messages=[{"role": "user", "content": "hi"}],
+                model="fast",
+            ):
+                frames.append(json.loads(frame[len("data: "):]))
+        return frames
+
+    frames = asyncio.run(go())
+    _check(
+        "both providers were attempted in order",
+        client.calls == [
+            "https://opencode.example/openai/v1/chat/completions",
+            "https://groq.example/openai/v1/chat/completions",
+        ],
+        repr(client.calls),
+    )
+    _check(
+        "the Groq answer reached the client",
+        any(frame.get("token") == "fallback answer" for frame in frames),
+        repr([f for f in frames if "token" in f]),
+    )
+    _check("the stream still finishes", any(frame.get("done") for frame in frames))
+
+
 def _import_llm_in_subprocess(env_overrides):
     """Import services.llm in a clean interpreter, so module-level defaults are real."""
-    env = {k: v for k, v in os.environ.items() if not k.startswith("MODEL_")}
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith(("MODEL_", "OPENCODE_GO_", "OPENCODE_"))
+    }
     env.update(env_overrides)
     code = (
         "import json; from services import llm; print(json.dumps({"
@@ -372,15 +462,20 @@ def _import_llm_in_subprocess(env_overrides):
 def test_default_models():
     print("\n[4.1] defaults are models the account can reach")
     got = _import_llm_in_subprocess({})
-    _check("quality defaults to gpt-oss-120b", got.get("quality") == "openai/gpt-oss-120b", repr(got))
-    _check("fast defaults to gpt-oss-20b", got.get("fast") == "openai/gpt-oss-20b", repr(got))
-    _check("no retired llama id left as a default", "llama" not in json.dumps(got))
-    _check("title and rewrite follow the fast model", got.get("title") == got.get("rewrite") == got.get("fast"))
     _check(
-        "defaults get reasoning headroom",
-        got.get("quality_reasoning") is True and got.get("fast_reasoning") is True,
+        "quality defaults to OpenCode Go deepseek-v4.1-flash",
+        got.get("quality") == "deepseek-v4.1-flash",
         repr(got),
     )
+    _check(
+        "fast defaults to OpenCode Go deepseek-v4.1-flash",
+        got.get("fast") == "deepseek-v4.1-flash",
+        repr(got),
+    )
+    _check("no retired llama id left as a default", "llama" not in json.dumps(got))
+    _check("title and rewrite follow the fast model", got.get("title") == got.get("rewrite") == got.get("fast"))
+    _check("DeepSeek gets reasoning headroom", got.get("quality_reasoning") is True, repr(got))
+    _check("DeepSeek fast model gets reasoning headroom", got.get("fast_reasoning") is True, repr(got))
 
     print("\n[4.2] an env override still wins (the rollback path)")
     got = _import_llm_in_subprocess({"MODEL_QUALITY": "qwen/qwen3.8-27b"})
@@ -400,6 +495,8 @@ def run():
     test_rate_limited_frames()
     test_other_errors_unchanged()
     test_duration_parsing()
+    test_opencode_provider()
+    test_stream_falls_back_to_groq()
     test_default_models()
 
     print("\n" + "=" * 60)

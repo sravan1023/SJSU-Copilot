@@ -25,7 +25,7 @@ from services.token_budget import _truncate_to_tokens, count_tokens
 
 # The slot is trimmed last by fit_prompt, so it must stay small enough that
 # keeping it never costs the answer its retrieved context: 300 tokens against
-# a 4,000-token prompt ceiling and Groq's 8,000 tokens/minute.
+# a 4,000-token prompt ceiling and the provider's free-tier request limits.
 MAX_TOKENS = 300
 
 MAX_OUTSTANDING = 25
