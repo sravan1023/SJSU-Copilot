@@ -8,11 +8,17 @@ import { CornerDownRight } from 'lucide-react';
 
 const OpenMove = createContext(null);
 
+function hasTextSelection(editor) {
+  const { selection } = editor.prosemirrorState;
+  return !selection.empty && !('node' in selection);
+}
+
 function SelectionToolbar(props) {
   const open = useContext(OpenMove);
   const editor = useBlockNoteEditor();
   const selected = useEditorState({
-    editor, selector: ({ editor }) => !editor.prosemirrorState.selection.empty && !!editor.getSelection(),
+    editor,
+    selector: ({ editor }) => hasTextSelection(editor),
   });
   return (
     <FormattingToolbar {...props}>
@@ -33,9 +39,20 @@ function inlineText(items) {
 }
 
 function moveOptions(editor) {
-  const selection = editor.getSelection();
-  if (!selection?.blocks.length) return null;
-  const blocks = selection.blocks;
+  if (!hasTextSelection(editor)) return null;
+  const { doc, selection: { from, to } } = editor.prosemirrorState;
+  const blocks = [];
+  doc.nodesBetween(from, to, (node, position) => {
+    if (node.type.name !== 'blockContainer') return;
+    // Count a block only when its content is selected. A range ending at the
+    // very start of the next paragraph leaves that paragraph in place.
+    const contentStart = position + 2;
+    const contentEnd = contentStart + node.firstChild.content.size;
+    if (from >= contentEnd || to <= contentStart) return;
+    blocks.push(editor.getBlock(node.attrs.id));
+    return false; // Moving a parent also moves its nested blocks.
+  });
+  if (!blocks.length) return null;
   const excluded = new Set();
   function exclude(block) {
     excluded.add(block.id);
@@ -89,7 +106,10 @@ function MoveDialog({ options, onMove, onCancel }) {
   }, []);
   const field = 'mt-1 w-full rounded-md border border-border-color bg-bg-main px-3 py-2 text-sm text-text-primary';
   return (
-    <dialog ref={dialog} aria-labelledby="move-section-title" onCancel={onCancel}
+    <dialog ref={dialog} aria-labelledby="move-section-title" onCancel={(event) => {
+      event.preventDefault();
+      onCancel();
+    }}
       className="fixed inset-0 m-auto w-[min(24rem,calc(100%-2rem))] max-w-full rounded-xl border border-border-color bg-bg-surface p-5 text-text-primary shadow-xl backdrop:bg-black/35">
       <form onSubmit={(event) => {
         event.preventDefault();
@@ -130,7 +150,7 @@ export default function NoteSectionMove({ editor }) {
   useEffect(() => {
     const element = editor.domElement;
     const onKey = (event) => {
-      if (event.altKey && event.shiftKey && event.code === 'KeyM' && editor.getSelection()) {
+      if (event.altKey && event.shiftKey && event.code === 'KeyM' && !event.isComposing && hasTextSelection(editor)) {
         event.preventDefault();
         open();
       }

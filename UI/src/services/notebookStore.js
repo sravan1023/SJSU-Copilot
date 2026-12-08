@@ -24,37 +24,6 @@ export function saveStore(key, value) {
   }
 }
 
-function newId(prefix) {
-  try {
-    if (typeof crypto !== 'undefined' && crypto.randomUUID) {
-      return `${prefix}-${crypto.randomUUID()}`;
-    }
-  } catch {
-    // fall through to the timestamp id
-  }
-  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-}
-
-export function createStandaloneNotebook(title = 'Untitled', folderId = null) {
-  const now = new Date().toISOString();
-  return {
-    id: newId('note'),
-    title,
-    markdown: '',
-    folderId: folderId || null,
-    createdAt: now,
-    updatedAt: now,
-  };
-}
-
-export function createFolder(name) {
-  return {
-    id: newId('folder'),
-    name: (name || '').trim() || 'Untitled folder',
-    createdAt: new Date().toISOString(),
-  };
-}
-
 /** Remove every local preference keyed to a deleted note. */
 export function forgetNotePrefs(id) {
   [SETTINGS_STORE_KEY, META_STORE_KEY].forEach((key) => {
