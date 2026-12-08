@@ -69,7 +69,7 @@ const GHOST_BUTTON =
 const TITLE_CLASS =
   'w-full resize-none break-words bg-transparent font-bold text-text-primary outline-none placeholder:text-text-secondary/50';
 
-function NotebookTitle({ id, name, canRename, onRename, smallText }) {
+function NotebookTitle({ id, name, canRename, onRename, smallText, onStartWriting }) {
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(name);
 
@@ -117,9 +117,10 @@ function NotebookTitle({ id, name, canRename, onRename, smallText }) {
         setEditing(false);
       }}
       onKeyDown={(event) => {
-        if (event.key === 'Enter') {
+        if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
           event.preventDefault();
           event.currentTarget.blur();
+          onStartWriting();
         }
         if (event.key === 'Escape') {
           setValue(name);
@@ -253,6 +254,15 @@ function PageMenu({ settings, onChange, editor }) {
               checked={settings.showToc}
               onChange={(value) => onChange('showToc', value)}
             />
+            <details className="px-2 py-1.5 text-sm">
+              <summary className="cursor-pointer">Writing shortcuts</summary>
+              <ul className="mt-2 space-y-1 text-xs leading-relaxed text-text-secondary">
+                <li><kbd>#</kbd> then Space starts a heading.</li>
+                <li><kbd>-</kbd> then Space starts a bullet list.</li>
+                <li>Press Enter on an empty bullet to return to a paragraph.</li>
+                <li>Select text and press Alt + Shift + M to move its blocks.</li>
+              </ul>
+            </details>
             <div className="my-1 h-px bg-border-color" />
             <div className="space-y-0.5 px-2 py-2 text-[11px] text-text-secondary">
               <p>
@@ -499,6 +509,11 @@ export default function NotesPage({
               canRename={!isGeneral}
               onRename={renameActive}
               smallText={activeSettings.smallText}
+              onStartWriting={() => {
+                if (!editor) return;
+                editor.setTextCursorPosition(editor.document[0], 'start');
+                editor.focus();
+              }}
             />
           </div>
 
@@ -509,6 +524,7 @@ export default function NotesPage({
             <NotebookEditor
               key={`editor-${currentKey}`}
               initial={activeInitial}
+              sectionMoves
               placeholder=""
               showStatus={false}
               onStatus={setSaveState}
