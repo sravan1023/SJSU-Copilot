@@ -49,20 +49,20 @@ limits before running one.
 
 ```
 python -m bench.report bench/results/mock-c*.jsonl --server-log bench/results/server-mock.jsonl \
-    --json bench/baseline.json --markdown bench/baseline.md
+    --json bench/results/baseline.json --markdown bench/results/baseline.md
 ```
 
 This gives p50/p95/p99 for each client mark and server stage, overall and split
 by conversation (new/existing), retrieval (rag/no-rag), audience and question
-kind. Raw results in `bench/results/` are not committed. The summaries
-(`baseline-mock.*`, `baseline-real.*`, `before-after.md`) are.
+kind. Historical summary data is available in `baseline-mock.json` and
+`baseline-real.json`. Save new reports in `bench/results/` with the raw results.
 
 ## Comparing two versions
 
 `serve_mock --backend-dir PATH` serves another checkout's `backend/` behind the
 same mocks, for example an older commit extracted with
 `git archive <commit> backend | tar -x -C <dir>`. Run the same `run_bench`
-sweep against each and compare. `before-after.md` was produced this way.
+sweep against each and compare the generated reports.
 
 ## Dataset
 
