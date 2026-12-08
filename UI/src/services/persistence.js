@@ -43,6 +43,8 @@ import {
 import { resolveEffectiveBehavior, detectActiveScope, fetchScopedBehavior } from './behaviorService';
 import { insertFeedbackLog, updateFeedbackVote } from './feedbackLogService';
 import { retrieveMemoryContext, processMemoryExtraction } from './memoryService';
+import { supabaseNotes, guestNotes, clearGuestNotes } from './notesService';
+import { supabase } from '../supabaseClient';
 
 /** What the UI may offer this principal. Read by JSX, not by logic. */
 const ACCOUNT_CAPABILITIES = {
@@ -59,6 +61,8 @@ const ACCOUNT_CAPABILITIES = {
   // Self-reported progress is stored on the account; a guest has none.
   degreeProgress: true,
   notes: true,
+  // Whether notes outlive the tab.
+  savedNotes: true,
 };
 
 const GUEST_CAPABILITIES = {
@@ -74,6 +78,7 @@ const GUEST_CAPABILITIES = {
   campusMap: true,
   degreeProgress: false,
   notes: true,
+  savedNotes: false,
 };
 
 // ── Supabase-backed ───────────────────────────────────────────────────────────
@@ -84,6 +89,9 @@ function supabasePersistence(principal) {
   return {
     kind: 'supabase',
     capabilities: ACCOUNT_CAPABILITIES,
+
+    // Notes and note folders
+    ...supabaseNotes(supabase, userId),
 
     // Conversations
     listConversations: (opts) => fetchConversations(opts),
@@ -136,6 +144,7 @@ export function clearEphemeralStore() {
   guestStore.conversations.clear();
   guestStore.messages.clear();
   guestStore.seq = 0;
+  clearGuestNotes();
 }
 
 function nextId(prefix) {
@@ -147,6 +156,8 @@ function ephemeralPersistence() {
   return {
     kind: 'ephemeral',
     capabilities: GUEST_CAPABILITIES,
+
+    ...guestNotes(),
 
     // A guest's sidebar is always empty: nothing is listed because nothing is
     // kept. The conversation they are in lives in React state like anyone

@@ -26,8 +26,8 @@ const DEFAULT_SETTINGS = { fullWidth: true, smallText: false, showToc: true };
 
 // Notebook UX translated from Zotion (adityaphasu/notion-clone, MIT):
 // absolute navbar, 48px title gutter, full-width editor, TOC rail.
-// Data model: localStorage General plus standalone notes and folders from
-// services/notebookStore. Project notes live on their project page.
+// Data model: General plus standalone notes and folders, owned by the caller
+// (services/useNotes). Project notes live on their project page.
 
 function snippet(text) {
   const s = (text || '').trim().replace(/\s+/g, ' ');
@@ -529,10 +529,9 @@ export default function NotesPage({
               showStatus={false}
               onStatus={setSaveState}
               onEditorReady={setEditor}
-              onSave={(next) => {
-                if (isGeneral) onSaveGeneral?.(next);
-                else onSaveNotebook?.(currentKey, next);
-              }}
+              onSave={(next) => (
+                isGeneral ? onSaveGeneral?.(next) : onSaveNotebook?.(currentKey, next)
+              )}
             />
           </div>
 

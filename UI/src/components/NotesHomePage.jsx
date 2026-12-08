@@ -210,6 +210,7 @@ export default function NotesHomePage({
   onDeleteFolder,
   onAskAll,
   audience,
+  saved = true,
 }) {
   const [meta] = useState(() => loadStore(META_STORE_KEY));
   const [query, setQuery] = useState('');
@@ -393,6 +394,7 @@ export default function NotesHomePage({
     },
   });
 
+
   const openCreateFolder = () => {
     setFolderName('');
     setCreateFolderOpen(true);
@@ -440,7 +442,11 @@ export default function NotesHomePage({
         <header className="flex items-center justify-between gap-3">
           <div>
             <h1 id="notes-home-title" className="font-display text-3xl font-semibold tracking-tight">Notes</h1>
-            <p className="mt-1 text-xs text-text-secondary">Saved on this device</p>
+            {!saved && (
+              <p className="mt-1 text-xs text-text-secondary">
+                Guest notes disappear when you close or refresh this tab.
+              </p>
+            )}
           </div>
           <button type="button" onClick={() => onNewNotebook?.(activeFolder?.id)} className={BRAND_BUTTON}>
             <Plus size={16} aria-hidden="true" /> New note
@@ -481,6 +487,7 @@ export default function NotesHomePage({
                 Ask all notes
               </button>
             )}
+
           </div>
         </div>
 
@@ -669,7 +676,7 @@ export default function NotesHomePage({
                     deleteTarget.count === 1 ? 'note moves' : 'notes move'
                   } back to the main list.`
                 : 'This will remove the empty folder.'
-              : 'This note is stored in this browser. Deleting it removes its text for good.'}
+              : 'Deleting this note removes its text for good.'}
           </p>
           <div className="mt-4 flex justify-end gap-2">
             <button

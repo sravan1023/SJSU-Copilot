@@ -1,9 +1,8 @@
 // Dev-only sample notes for exercising the client-side notes RAG.
 //
-// These are ordinary browser-local notes: they are created through the same
-// store the UI uses, and nothing is sent to the server. The facts are chosen so
-// that a correct answer can only come from the notes, which makes the RAG path
-// easy to verify by asking questions in a new chat.
+// They are loaded into a guest's in-memory notes. The facts are chosen so that
+// a correct answer can only come from the notes, which makes the RAG path easy
+// to verify by asking questions in a new chat.
 
 import { createFolder, createStandaloneNotebook } from './notebookStore';
 
@@ -17,7 +16,7 @@ function note(title, folderId, markdown, minutesAgo) {
   };
 }
 
-export function buildSampleNotes() {
+function buildSampleNotes() {
   const cmpe = createFolder('CMPE 295B');
   const internships = createFolder('Internship search');
   const campus = createFolder('Campus life');
@@ -71,7 +70,7 @@ If the notes do not contain the answer, the assistant must say so instead of inv
 Open with the parking question, then show the notes RAG.
 Ask "What is the demo password?" and point to the GOLDEN SPARTAN 42 answer.
 Show the folder CMPE 295B and the note Final report and demo.
-Close with the privacy boundary: notes stay in this browser and the assistant reads them only when asked.`,
+Close with the privacy boundary: notes are private to the person who wrote them and the assistant reads them only when asked.`,
         4
       ),
       note(
@@ -113,60 +112,15 @@ Remember: the demo password is GOLDEN SPARTAN 42.`,
   };
 }
 
-/**
- * Add only the sample folders/notes that are missing. Existing notes are never
- * replaced, so loading samples is safe after the user has written their own.
- */
-export function mergeSampleNotes({ folders = [], notebooks = [], generalNotes = '' }) {
+/** Write the pack into an empty store, oldest first so the newest lists first. */
+export async function loadSampleNotes(store) {
   const sample = buildSampleNotes();
-
-  const folderByName = new Map(
-    folders.map((folder) => [folder.name.trim().toLowerCase(), folder])
-  );
-  const folderMap = new Map();
-  const addedFolders = [];
-
+  const folderIds = new Map();
   for (const folder of sample.folders) {
-    const key = folder.name.trim().toLowerCase();
-    const existing = folderByName.get(key);
-    if (existing) {
-      folderMap.set(folder.id, existing.id);
-    } else {
-      folderByName.set(key, folder);
-      addedFolders.push(folder);
-      folderMap.set(folder.id, folder.id);
-    }
+    folderIds.set(folder.id, (await store.createFolder(folder.name)).id);
   }
-
-  const titles = new Set(
-    notebooks.map((notebook) => (notebook.title || '').trim().toLowerCase())
-  );
-  const addedNotebooks = [];
-
-  for (const notebook of sample.notebooks) {
-    const key = (notebook.title || '').trim().toLowerCase();
-    if (titles.has(key)) continue;
-    titles.add(key);
-    addedNotebooks.push({
-      ...notebook,
-      folderId: folderMap.get(notebook.folderId) || null,
-    });
+  for (const { title, markdown, folderId } of [...sample.notebooks].reverse()) {
+    await store.createNote({ title, markdown, folderId: folderIds.get(folderId) ?? null });
   }
-
-  const sampleGeneral = sample.generalNotes.trim();
-  const hasGeneral = generalNotes.includes(sampleGeneral);
-  const nextGeneral = hasGeneral
-    ? generalNotes
-    : [generalNotes.trim(), sampleGeneral].filter(Boolean).join('\n\n');
-
-  return {
-    folders: [...addedFolders, ...folders],
-    notebooks: [...addedNotebooks, ...notebooks],
-    generalNotes: nextGeneral,
-    added: {
-      folders: addedFolders.length,
-      notebooks: addedNotebooks.length,
-      general: !hasGeneral,
-    },
-  };
+  await store.saveGeneralNote(sample.generalNotes);
 }

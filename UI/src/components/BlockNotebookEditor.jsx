@@ -45,6 +45,7 @@ export default function BlockNotebookEditor({
   const saved = useRef((initial || '').trim());
   const timer = useRef(null);
   const pendingSave = useRef(null);
+  const inFlight = useRef(0);
   const initialized = useRef(false);
   const lastStatus = useRef('idle');
   const [dark, setDark] = useState(
@@ -88,6 +89,21 @@ export default function BlockNotebookEditor({
     pendingSave.current = null;
   }, []);
 
+  // Closing the tab would drop text still waiting for the autosave or on its
+  // way to the server: save it now and ask before leaving.
+  useEffect(() => {
+    const beforeUnload = (event) => {
+      if (!pendingSave.current && !inFlight.current) return;
+      clearTimeout(timer.current);
+      pendingSave.current?.();
+      pendingSave.current = null;
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', beforeUnload);
+    return () => window.removeEventListener('beforeunload', beforeUnload);
+  }, []);
+
   const notify = (next) => {
     if (lastStatus.current === next) return;
     lastStatus.current = next;
@@ -99,16 +115,23 @@ export default function BlockNotebookEditor({
     if (next === saved.current) return;
     setState('saving');
     notify('saving');
+    // Marked before the write: text changed back while it is in flight must
+    // still count as a change.
+    const previous = saved.current;
+    saved.current = next;
+    inFlight.current += 1;
     try {
       await onSave(next);
-      saved.current = next;
       setState('saved');
       setSavedAt(Date.now());
       notify('saved');
     } catch (err) {
       console.warn('Notebook save failed:', err?.message || err);
+      if (saved.current === next) saved.current = previous;
       setState('error');
       notify('error');
+    } finally {
+      inFlight.current -= 1;
     }
   };
 

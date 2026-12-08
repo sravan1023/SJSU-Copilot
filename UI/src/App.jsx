@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useCallback, useMemo, lazy, Suspense } from 'react';
+import { flushSync } from 'react-dom';
 import { Menu, X } from 'lucide-react';
 import Sidebar from './components/Sidebar';
 import MainChat from './components/MainChat';
@@ -28,17 +29,8 @@ import { primeAuthToken, clearAuthToken, getAuthToken } from './services/authTok
 // services/persistence.js) rather than at every call site.
 import { createPersistence, clearEphemeralStore } from './services/persistence';
 import { selectNotebookContext, buildNotebookMemoryBlock, NOTEBOOK_RAG_BUDGET } from './services/projectNotesRag';
-import {
-  GENERAL_KEY,
-  createFolder,
-  createStandaloneNotebook,
-  deleteNotebook,
-  loadFolders,
-  loadNotebooks,
-  saveFolders,
-  saveNotebooks,
-  touchNotebookMeta,
-} from './services/notebookStore';
+import { GENERAL_KEY, touchNotebookMeta } from './services/notebookStore';
+import { useNotes } from './services/useNotes';
 import { startGuestSession, endGuestSession } from './services/guestSession';
 import { resolveAudience } from './config/audiences';
 // Account-only surfaces stay direct: a guest never reaches the personalization
@@ -303,16 +295,12 @@ export default function App() {
   const [activeProjectId, setActiveProjectId] = useState(null); // project context for new chats
   const [openProjectId, setOpenProjectId] = useState(null);     // project whose page is showing
   const [mapFocus, setMapFocus] = useState({ code: null, nonce: 0 }); // building to show on the map
-  // General scratchpad: User Layer, localStorage only (no server writes, no
-  // cross-user leakage). Project notes stay in projects.description and are
-  // edited on their project page, not in the Notes tab.
-  const [generalNotes, setGeneralNotes] = useState(() => {
-    try { return localStorage.getItem('copilot-general-notes-v1') || ''; } catch { return ''; }
-  });
-  // Standalone notes and their folders are User Layer too: this browser only.
-  // The Notes tab always opens on its home list, then drills into one document.
-  const [notebooks, setNotebooks] = useState(() => loadNotebooks());
-  const [folders, setFolders] = useState(() => loadFolders());
+  // Notes belong to the principal: an account's rows, or a guest's memory.
+  // Project notes stay in projects.description and are edited on their project
+  // page, not in the Notes tab. The Notes tab always opens on its home list,
+  // then drills into one document.
+  const notes = useNotes(store, reportError);
+  const { generalNotes, notebooks, folders } = notes;
   const [notesView, setNotesView] = useState('home');
   const [notesKey, setNotesKey] = useState(GENERAL_KEY);
 
@@ -623,12 +611,6 @@ export default function App() {
     setInput(prompt || 'Using my project notes, list my open to-dos and deadlines: ');
   };
 
-  const handleSaveGeneralNotes = async (next) => {
-    setGeneralNotes(next || '');
-    try { localStorage.setItem('copilot-general-notes-v1', next || ''); } catch { /* private mode */ }
-    touchNotebookMeta(GENERAL_KEY, 'edited');
-  };
-
   const handleOpenNotebook = useCallback((key) => {
     const nextKey = key || GENERAL_KEY;
     setNotesKey(nextKey);
@@ -638,97 +620,18 @@ export default function App() {
 
   const handleNotesBack = useCallback(() => setNotesView('home'), []);
 
-  const handleNewNotebook = useCallback((folderId) => {
-    const targetFolder = typeof folderId === 'string' ? folderId : null;
-    const notebook = createStandaloneNotebook('Untitled', targetFolder);
-    setNotebooks((prev) => {
-      const next = [notebook, ...prev];
-      saveNotebooks(next);
-      return next;
-    });
-    setNotesKey(notebook.id);
-    setNotesView('document');
-    touchNotebookMeta(notebook.id, 'opened');
-  }, []);
+  const handleNewNotebook = async (folderId) => {
+    const notebook = await notes.createNotebook(typeof folderId === 'string' ? folderId : null);
+    if (notebook) handleOpenNotebook(notebook.id);
+  };
 
-  const handleCreateFolder = useCallback((name) => {
-    const folder = createFolder(name);
-    setFolders((prev) => {
-      const next = [folder, ...prev];
-      saveFolders(next);
-      return next;
-    });
-  }, []);
-
-  const handleRenameFolder = useCallback((id, name) => {
-    setFolders((prev) => {
-      const next = prev.map((folder) =>
-        folder.id === id ? { ...folder, name } : folder
-      );
-      saveFolders(next);
-      return next;
-    });
-  }, []);
-
-  const handleDeleteFolder = useCallback((id) => {
-    setFolders((prev) => {
-      const next = prev.filter((folder) => folder.id !== id);
-      saveFolders(next);
-      return next;
-    });
-    setNotebooks((prev) => {
-      const next = prev.map((notebook) =>
-        notebook.folderId === id ? { ...notebook, folderId: null } : notebook
-      );
-      saveNotebooks(next);
-      return next;
-    });
-  }, []);
-
-  const handleMoveNotebook = useCallback((id, folderId) => {
-    setNotebooks((prev) => {
-      const next = prev.map((notebook) =>
-        notebook.id === id ? { ...notebook, folderId: folderId || null } : notebook
-      );
-      saveNotebooks(next);
-      return next;
-    });
-  }, []);
-
-  const handleSaveNotebook = useCallback((id, markdown) => {
-    setNotebooks((prev) => {
-      const next = prev.map((notebook) =>
-        notebook.id === id
-          ? { ...notebook, markdown: markdown || '', updatedAt: new Date().toISOString() }
-          : notebook
-      );
-      saveNotebooks(next);
-      return next;
-    });
-    touchNotebookMeta(id, 'edited');
-  }, []);
-
-  const handleRenameNotebook = useCallback((id, title) => {
-    setNotebooks((prev) => {
-      const next = prev.map((notebook) =>
-        notebook.id === id
-          ? { ...notebook, title, updatedAt: new Date().toISOString() }
-          : notebook
-      );
-      saveNotebooks(next);
-      return next;
-    });
-    touchNotebookMeta(id, 'edited');
-  }, []);
-
-  const handleDeleteNotebook = useCallback((id) => {
-    const next = deleteNotebook(id);
-    setNotebooks(next);
+  const handleDeleteNotebook = (id) => {
+    notes.deleteNotebook(id);
     if (notesKey === id) {
       setNotesKey(GENERAL_KEY);
       setNotesView('home');
     }
-  }, [notesKey]);
+  };
 
   const handleAskGeneralNotes = (question) => {
     setCurrentPage('chat');
@@ -747,56 +650,6 @@ export default function App() {
     setCurrentPage('chat');
     setInput(typeof prompt === 'string' ? prompt : '');
   };
-
-  // Dev-only sample pack for RAG testing. It merges into the browser-local
-  // notes, so existing writing is never replaced.
-  const handleLoadSampleNotes = useCallback(async () => {
-    if (!import.meta.env.DEV) return;
-    // Loaded on demand so the sample text never enters the production bundle.
-    const { mergeSampleNotes } = await import('./services/sampleNotes');
-    let currentGeneral = '';
-    try {
-      currentGeneral = localStorage.getItem('copilot-general-notes-v1') || '';
-    } catch {
-      // private mode — fall back to in-memory state
-      currentGeneral = generalNotes || '';
-    }
-
-    const merged = mergeSampleNotes({
-      folders: loadFolders(),
-      notebooks: loadNotebooks(),
-      generalNotes: currentGeneral,
-    });
-
-    setFolders(merged.folders);
-    saveFolders(merged.folders);
-    setNotebooks(merged.notebooks);
-    saveNotebooks(merged.notebooks);
-    setGeneralNotes(merged.generalNotes);
-    try {
-      localStorage.setItem('copilot-general-notes-v1', merged.generalNotes);
-    } catch {
-      // private mode — state still has the samples for this session
-    }
-    touchNotebookMeta(GENERAL_KEY, 'edited');
-    setNotesView('home');
-    setNotesKey(GENERAL_KEY);
-  }, [generalNotes]);
-
-  // Default sample pack: the first time Notes opens in dev, merge the samples
-  // in. The marker keeps deleted samples from reappearing.
-  const sampleAutoRef = useRef(false);
-  useEffect(() => {
-    if (!import.meta.env.DEV || currentPage !== 'notes' || sampleAutoRef.current) return;
-    sampleAutoRef.current = true;
-    try {
-      if (localStorage.getItem('copilot-sample-notes-auto-v1')) return;
-      localStorage.setItem('copilot-sample-notes-auto-v1', '1');
-    } catch {
-      return;
-    }
-    handleLoadSampleNotes().catch(() => {});
-  }, [currentPage, handleLoadSampleNotes]);
 
   const handleAssignToProject = async (conversationId, projectId) => {
     try {
@@ -1415,6 +1268,13 @@ export default function App() {
   };
 
   const handleLogout = async () => {
+    // Close an open note first, which saves what was just typed, and give that
+    // write a moment to finish while the session can still make it.
+    flushSync(() => setCurrentPage('chat'));
+    await Promise.race([
+      store?.flushNotes(),
+      new Promise((resolve) => setTimeout(resolve, 3000)),
+    ]);
     await supabase.auth.signOut();
     // signOut() fires SIGNED_OUT with a null session, which clears this too --
     // but it can fail on a network error while the local state is cleared
@@ -1612,16 +1472,27 @@ export default function App() {
         </Suspense>
       ) : currentPage === 'notes' && can.notes ? (
         <Suspense fallback={<div className="flex-1 bg-bg-main" />}>
-          {notesView === 'document' ? (
+          {notes.status !== 'ready' ? (
+            <div role="status" className="flex-1 bg-bg-main p-8 text-center text-sm text-text-secondary">
+              {notes.status === 'loading' ? 'Loading notes…' : (
+                <>
+                  Couldn’t load your notes.{' '}
+                  <button type="button" onClick={notes.reload} className="font-medium text-primary hover:underline">
+                    Try again
+                  </button>
+                </>
+              )}
+            </div>
+          ) : notesView === 'document' ? (
             <NotesPage
               key={notesKey}
               initialKey={notesKey}
               notebooks={notebooks}
               folders={folders}
-              onSaveNotebook={handleSaveNotebook}
-              onRenameNotebook={handleRenameNotebook}
+              onSaveNotebook={notes.saveNotebook}
+              onRenameNotebook={notes.renameNotebook}
               generalNotes={generalNotes}
-              onSaveGeneral={handleSaveGeneralNotes}
+              onSaveGeneral={notes.saveGeneral}
               onAskGeneral={handleAskGeneralNotes}
               audience={audience?.id}
               onBack={handleNotesBack}
@@ -1633,13 +1504,14 @@ export default function App() {
               folders={folders}
               onOpenNotebook={handleOpenNotebook}
               onNewNotebook={handleNewNotebook}
-              onRenameNotebook={handleRenameNotebook}
+              onRenameNotebook={notes.renameNotebook}
               onDeleteNotebook={handleDeleteNotebook}
-              onMoveNotebook={handleMoveNotebook}
-              onCreateFolder={handleCreateFolder}
-              onRenameFolder={handleRenameFolder}
-              onDeleteFolder={handleDeleteFolder}
+              onMoveNotebook={notes.moveNotebook}
+              onCreateFolder={notes.createFolder}
+              onRenameFolder={notes.renameFolder}
+              onDeleteFolder={notes.deleteFolder}
               onAskAll={handleAskGeneralNotes}
+              saved={can.savedNotes}
               audience={audience?.id}
             />
           )}
