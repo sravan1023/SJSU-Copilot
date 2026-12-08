@@ -14,7 +14,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 BACKEND = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BACKEND))
@@ -100,7 +100,7 @@ SOURCES = [{"title": "Drops", "url": "https://www.sjsu.edu/drops"}]
 RAG = "Context:\n[1] Drops - https://www.sjsu.edu/drops\nThe drop deadline is Sep 15."
 
 
-def _drive(stream, sources=SOURCES):
+def _drive(stream, sources=SOURCES, *, rag=RAG, behavior=None):
     """Run stream_chat against a fake provider; return (frames, llm log records)."""
     handler = _ListHandler()
     llm_logger = logging.getLogger("services.llm")
@@ -114,8 +114,9 @@ def _drive(stream, sources=SOURCES):
             async for frame in llm.stream_chat(
                 messages=[{"role": "user", "content": "when is the drop deadline"}],
                 model="fast",
-                rag_prompt=RAG if sources else None,
+                rag_prompt=rag if sources else None,
                 sources=sources,
+                behavior=behavior,
                 request_id="req-test",
             ):
                 frames.append(json.loads(frame[len("data: "):]))
@@ -224,6 +225,39 @@ def test_missing_citation_warning_still_fires():
         any("no [N] citations" in r.getMessage() for r in logs),
         [r.getMessage() for r in logs],
     )
+
+
+def test_done_sources_follow_prompt_budget():
+    sources = [*SOURCES, {"title": "Calendar", "url": "https://www.sjsu.edu/calendar"}]
+    rag = RAG + (" Official deadline information." * 300)
+    rag += "\n\n[2] Calendar - https://www.sjsu.edu/calendar\nCalendar details."
+
+    for limit, expected in [(650, SOURCES), (100, None)]:
+        with patch.dict(os.environ, {"MAX_PROMPT_TOKENS": str(limit)}):
+            frames, logs = _drive(_FakeStream(chunks=_sse_deltas(["Calendar details [2]."])), sources, rag=rag)
+        done = next(frame for frame in frames if frame.get("done"))
+        assert done.get("sources") == expected
+        if expected:
+            assert any("no [N] citations point to a provided source" in log.getMessage() for log in logs)
+
+
+def test_concise_rewrite_preserves_grounding():
+    answer = "The date is Sep 15 [1]. " + "detail " * 351
+
+    for candidate, accepted in [
+        ("The date is Sep 15.", False),
+        ("The date is Sep 15 [1][2].", False),
+        ("The date is Sep 15 [1].", True),
+    ]:
+        with patch.object(llm, "_repair_response", AsyncMock(return_value=candidate)) as repair:
+            frames, _ = _drive(
+                _FakeStream(chunks=_sse_deltas([answer])), behavior={"response_length": "concise"}
+            )
+        repair.assert_awaited_once()
+        assert "each numbered citation" in repair.await_args.args[0]
+        done = next(frame for frame in frames if frame.get("done"))
+        assert done["full_response"] == (candidate if accepted else answer)
+        assert any("replace" in frame for frame in frames) == accepted
 
 
 # ── 3. Rate limiting ──────────────────────────────────────────────────────────
@@ -361,6 +395,8 @@ def run():
     test_stream_chat_normalises_split_marker()
     test_stream_chat_unclosed_tail_is_kept()
     test_missing_citation_warning_still_fires()
+    test_done_sources_follow_prompt_budget()
+    test_concise_rewrite_preserves_grounding()
     test_rate_limited_frames()
     test_other_errors_unchanged()
     test_duration_parsing()

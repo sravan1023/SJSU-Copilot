@@ -68,7 +68,7 @@ async def _provider_stream(client, **kwargs):
             await stream.__aexit__(None, None, None)
         return
 
-from services.citations import CitationStream, normalize_citations
+from services.citations import CitationStream, citation_numbers, normalize_citations, sources_in_prompt
 from services.policy_compiler import compile_policy
 from services.token_budget import (
     clamp_completion_tokens,
@@ -381,6 +381,9 @@ async def stream_chat(
     )
     # fit_prompt drops the slot last, so "supplied" is not "sent".
     student_context_used = bool(student_context_prompt) and not fitted.report.student_context_dropped
+    if sources and fitted.report.rag_tokens_dropped:
+        sources = sources_in_prompt(fitted.rag_prompt, sources)
+    available_citations = {str(number) for number in range(1, len(sources or []) + 1)}
     if fitted.report.trimmed:
         logger.info(
             "request trimmed to token budget",
@@ -488,7 +491,10 @@ async def stream_chat(
             try:
                 with observability.stage("repair"):
                     repaired = await _repair_response(result["repair_prompt"], model_id)
-                if repaired:
+                original_citations = set(citation_numbers(full_response)) & available_citations
+                if repaired and (
+                    not sources or set(citation_numbers(repaired)) == original_citations
+                ):
                     observability.record("repair_applied", 1)
                     full_response = repaired
                     validator_meta["repairs_applied"] = ["rewrite"]
@@ -506,11 +512,13 @@ async def stream_chat(
     if sources:
         # Per-answer citation count, so citation rate can be compared across
         # models.
-        citations_found = len(re.findall(r"\[\d+\]", full_response))
+        markers = citation_numbers(full_response)
+        citations_found = sum(number in available_citations for number in markers)
         observability.record("citations", citations_found)
+        observability.record("invalid_citations", len(markers) - citations_found)
         if full_response and not citations_found:
             logger.warning(
-                "RAG sources provided but no [N] citations found in response",
+                "RAG sources provided but no [N] citations point to a provided source",
                 extra={"request_id": request_id},
             )
 

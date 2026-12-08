@@ -12,9 +12,8 @@ an Answer in one of three modes:
              crisis card), so a false positive costs a paragraph of text and
              never blocks a legitimate answer.
 
-ROUTERS starts with the crisis card, which abstains while its flag is off, so
-the chat stream behaves exactly as before until a router is enabled. With
-ROUTERS empty, `answer` returns None.
+ROUTERS starts with the crisis card, followed by the app capability overview.
+With ROUTERS empty, `answer` returns None.
 
 Contracts the seam enforces, so one bad router cannot fail or corrupt a turn:
 
@@ -36,6 +35,7 @@ Contracts the seam enforces, so one bad router cannot fail or corrupt a turn:
 import copy
 import dataclasses
 import logging
+import re
 from dataclasses import dataclass, field
 from typing import Awaitable, Callable, Literal
 
@@ -78,9 +78,49 @@ class Answer:
 
 Router = Callable[[RouterInput], Awaitable[Answer | None]]
 
+_CAPABILITY_QUESTION_RE = re.compile(
+    r"(?:(only that|is that all|that's it)[?!.]+\s*)?"
+    r"(?:what (?:(else) )?(?:can|could) (?:you|this app) (?:do|help(?: me)? with)"
+    r"|what are your capabilities|what do you do|what are you able to do"
+    r"|how can you help me|is that all you can do)(?: here| in this app)?[?!.]*",
+    re.IGNORECASE,
+)
+
+
+async def _capability_overview(q: RouterInput) -> Answer | None:
+    match = _CAPABILITY_QUESTION_RE.fullmatch(q.raw_text)
+    if not match:
+        return None
+
+    if any(match.groups()) or q.raw_text.lower().startswith("is that all"):
+        paragraphs = [
+            "In chat, you can paste an assignment and ask me to turn it into a study plan, "
+            "or paste an email and ask for a clearer draft.",
+            "In **Registration Info**, you can compare two weekly schedules. "
+            "Use **Ask** in **Notes** to turn a note into practice questions, "
+            "or open **Faculty Hours** to find an instructor’s published office hours.",
+        ]
+    else:
+        paragraphs = [
+            "I can answer SJSU questions with sources, explain something you paste, "
+            "or help draft an email or study plan.",
+            "The sidebar also has **Registration Info** for deadlines and schedules, "
+            "**Faculty Hours** for office hours, **Campus Map** for finding buildings, "
+            "and **Notes** for writing and asking questions about your notes.",
+        ]
+
+    if q.principal_kind == "user":
+        tools = "Use **Job Board** to find internships, **Resume** to tailor your resume, and **Projects** to group chats and notes."
+        if q.audience == "student":
+            tools += " For supported graduate programs, **Degree Progress** shows which requirements you have left."
+        paragraphs.append(tools)
+
+    return Answer(mode="card", markdown="\n\n".join(paragraphs), route="capability_overview")
+
+
 # Ordered; the first non-None answer wins. The crisis card goes first so no
 # data router can pre-empt it; it abstains unless CRISIS_CARD_ENABLED is on.
-ROUTERS: list[Router] = [crisis_card.route]
+ROUTERS: list[Router] = [crisis_card.route, _capability_overview]
 
 
 def build_input(

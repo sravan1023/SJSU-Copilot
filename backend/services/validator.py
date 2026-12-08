@@ -91,6 +91,8 @@ def run_validators(response: str, behavior: dict | None) -> dict:
             "repair_prompt": (
                 f'The following response is too long. The user has "concise" mode enabled. '
                 f"Rewrite it to be under 120 words while keeping all key information. "
+                "Keep exact dates, conditions, uncertainty, and each numbered citation next to its supporting claim. "
+                "Do not add facts, links, or citations. "
                 f"Return only the rewritten response, no preamble:\n\n{response}"
             ),
         }

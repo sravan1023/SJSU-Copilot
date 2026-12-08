@@ -17,6 +17,7 @@ import audiences
 import observability
 import runtime
 from services import kb_retrieval
+from services.citations import source_heading
 from services.freshness import is_time_sensitive
 from services.llm import rewrite_query_for_sjsu
 
@@ -673,8 +674,9 @@ def assemble_context(items: list[dict]) -> tuple[list[str], list[dict], int]:
         total_chars += len(content)
 
         title = item.get("title") or item["url"]
-        used_sources.append({"title": title, "url": item["url"]})
-        header = f"[{len(used_sources)}] {title} - {item['url']}"
+        source = {"title": title, "url": item["url"]}
+        used_sources.append(source)
+        header = source_heading(len(used_sources), source)
         # Provenance, when the caller has it. The knowledge base does; live
         # search does not, because a page crawled this second needs no date.
         verified = item.get("verified_on")
@@ -688,10 +690,10 @@ def assemble_context(items: list[dict]) -> tuple[list[str], list[dict], int]:
 def build_rag_prompt_text(context_blocks: list[str]) -> str:
     """The instruction wrapper around retrieved context, shared by both paths."""
     return (
-        "Answer the question using the context below. "
-        "If the context is incomplete, give the best possible answer and explicitly note what is missing. "
-        "Only say you don't know if there is no relevant context at all. "
-        "Place numbered citations like [1] immediately after the claims they support. "
+        "Answer the question using the context below. If a requested fact is missing, explicitly say what the context could not confirm. "
+        "For a simple campus fact question, answer in a few sentences and cite only evidence applicable to the question. "
+        "If the user needs to verify a missing detail, name the relevant official page or office. "
+        "Keep any next step to one sentence. Place numbered citations like [1] immediately after the claims they support. "
         "The app lists sources separately, so omit a References or Sources section.\n\n"
         "Context:\n" + "\n\n".join(context_blocks)
     )

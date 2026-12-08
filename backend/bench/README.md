@@ -45,6 +45,12 @@ python -m bench.run_bench --mode real --limit 8 --pace 20
 limit. A full 40-question real run is roughly 200k tokens. Check your daily
 limits before running one.
 
+Add `--capture-answers` to save each final answer and its numbered source list
+in the local JSONL. Compare runs by question ID and check whether each answer
+addresses the question, uses sources for the requested term or program, and
+identifies details the sources leave open. `invalid_citations` counts markers
+with no matching source. A matching source number still needs a content check.
+
 ## Report
 
 ```

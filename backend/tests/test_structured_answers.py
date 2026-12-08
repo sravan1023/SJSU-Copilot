@@ -21,7 +21,7 @@ from routers import chat as chat_router
 from services import llm, structured_answers
 from services.structured_answers import Answer
 
-from .conftest import AUTH_HEADERS
+from .conftest import AUTH_HEADERS, GUEST_HEADERS
 
 RAG_SOURCES = [{"title": "Retrieved", "url": "https://www.sjsu.edu/retrieved"}]
 RAG = "Context:\n[1] Retrieved - https://www.sjsu.edu/retrieved\nRETRIEVED-BODY"
@@ -47,7 +47,8 @@ def _groq_ok(*deltas):
 
 
 def _chat(routers, content="when is the add deadline", deltas=("Model answer.",),
-          groq_response=None, stream_chat_patch=None, rag_sources=None):
+          groq_response=None, stream_chat_patch=None, rag_sources=None, *,
+          messages=None, headers=AUTH_HEADERS, audience=None):
     """POST /api/chat; return (frames, groq route, rag call count, timing record)."""
     rag_calls = []
 
@@ -63,8 +64,12 @@ def _chat(routers, content="when is the add deadline", deltas=("Model answer.",)
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
             res = await client.post(
                 "/api/chat",
-                json={"messages": [{"role": "user", "content": content}], "model": "quality"},
-                headers=AUTH_HEADERS,
+                json={
+                    "messages": messages or [{"role": "user", "content": content}],
+                    "model": "quality",
+                    "audience": audience,
+                },
+                headers=headers,
             )
             return [json.loads(l[6:]) for l in res.text.splitlines() if l.startswith("data: ")]
 
@@ -115,6 +120,46 @@ def test_card_is_the_whole_answer_and_makes_no_provider_request():
     assert timing.counters["answer_route"] == "deadline"
     assert timing.counters["answer_mode"] == "card"
     assert "structured.route" in timing.stages
+
+
+def test_capability_followup_answers_without_search_or_generation():
+    messages = [
+        {"role": "user", "content": "What can you do?"},
+        {"role": "assistant", "content": "I can help with campus questions."},
+        {"role": "user", "content": "only that? what else can you do?"},
+    ]
+    frames, provider, rag_calls, timing = _chat(structured_answers.ROUTERS, messages=messages)
+
+    assert rag_calls == provider.call_count == 0
+    assert [frame["status"] for frame in frames if "status" in frame] == ["received"]
+    assert timing.counters["answer_route"] == "capability_overview"
+    answer = frames[-1]["full_response"]
+    assert "compare two weekly schedules" in answer and "practice questions" in answer
+    assert "**Degree Progress**" in answer and "**Resume**" in answer
+    assert answer == "".join(frame.get("token", "") for frame in frames)
+
+
+def test_capability_overview_matches_session_tools():
+    for headers, audience, account_tools in [(GUEST_HEADERS, "student", False), (AUTH_HEADERS, "alumni", True)]:
+        frames, provider, rag_calls, _ = _chat(
+            structured_answers.ROUTERS, "What can you help me with?", headers=headers, audience=audience,
+        )
+
+        assert rag_calls == provider.call_count == 0
+        answer = frames[-1]["full_response"]
+        assert "**Campus Map**" in answer and "**Notes**" in answer
+        assert "**Degree Progress**" not in answer
+        for name in ("**Job Board**", "**Resume**", "**Projects**"):
+            assert (name in answer) == account_tools
+
+
+def test_capability_words_do_not_intercept_campus_questions():
+    frames, provider, rag_calls, _ = _chat(
+        structured_answers.ROUTERS, "What can you do if you miss the SJSU add deadline?",
+    )
+
+    assert rag_calls == provider.call_count == 1
+    assert [frame["status"] for frame in frames if "status" in frame] == ["received", "searching", "generating"]
 
 
 def test_context_skips_retrieval_and_grounds_the_model_on_the_router_block():

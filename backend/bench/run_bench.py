@@ -19,7 +19,6 @@ nothing else.
 import argparse
 import asyncio
 import json
-import re
 import sys
 import time
 import uuid
@@ -27,6 +26,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import httpx
+
+from services.citations import citation_numbers
 
 BENCH = Path(__file__).resolve().parent
 MAX_REAL_CONCURRENCY = 3
@@ -45,6 +46,8 @@ def _parse_args():
     p.add_argument("--warmup", type=int, default=2, help="unrecorded requests sent first")
     p.add_argument("--pace", type=float, default=0.0, help="seconds each worker waits between requests")
     p.add_argument("--out", type=Path, help="default: bench/results/<mode>-c<N>-<time>.jsonl")
+    p.add_argument("--capture-answers", action="store_true",
+                   help="include final answer text and source metadata for quality review")
     p.add_argument("--allow-high-concurrency", action="store_true",
                    help=f"permit --mode real above concurrency {MAX_REAL_CONCURRENCY}")
     return p.parse_args()
@@ -87,7 +90,7 @@ async def _acquire_guest_token(client, base_url):
     return res.json()["token"]
 
 
-async def _one(client, base_url, model, question, request_id, headers=None):
+async def _one(client, base_url, model, question, request_id, headers=None, *, capture_answers=False):
     record = {
         "request_id": request_id,
         "id": question["id"],
@@ -143,10 +146,17 @@ async def _one(client, base_url, model, question, request_id, headers=None):
                     record.setdefault("first_token_ms", now)
                 elif frame.get("done"):
                     record["done_ms"] = now
-                    record["sources"] = len(frame.get("sources") or [])
+                    sources = frame.get("sources") or []
+                    record["sources"] = len(sources)
                     full = frame.get("full_response") or ""
                     record["answer_chars"] = len(full)
-                    record["citations"] = len(re.findall(r"\[\d+\]", full))
+                    markers = citation_numbers(full)
+                    valid = {str(number) for number in range(1, len(sources) + 1)}
+                    record["citations"] = len(markers)
+                    record["invalid_citations"] = sum(number not in valid for number in markers)
+                    if capture_answers:
+                        record["answer"] = full
+                        record["answer_sources"] = sources
                     # gpt-oss's own citation form, if it reached the answer un-normalised
                     record["raw_citation_markers"] = full.count("【")
     except httpx.HTTPError as exc:
@@ -183,7 +193,11 @@ async def _run(args):
                     i, q = queue.get_nowait()
                 except asyncio.QueueEmpty:
                     return
-                results.append({**meta, **await _one(client, base_url, args.model, q, f"bench-{run_id}-{i:04d}", headers)})
+                result = await _one(
+                    client, base_url, args.model, q, f"bench-{run_id}-{i:04d}", headers,
+                    capture_answers=args.capture_answers,
+                )
+                results.append({**meta, **result})
                 done = len(results)
                 print(f"\r  {done}/{len(questions)}", end="", flush=True)
                 if args.pace:

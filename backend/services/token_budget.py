@@ -146,6 +146,7 @@ class FittedPrompt:
     system_prompt: str
     messages: list[dict] = field(default_factory=list)
     report: BudgetReport = field(default_factory=BudgetReport)
+    rag_prompt: str | None = None
 
 
 def limits_from_env() -> BudgetLimits:
@@ -245,6 +246,7 @@ def fit_prompt(
         system_prompt=_assemble(policy_prompt, memory, rag, student),
         messages=kept,
         report=report,
+        rag_prompt=rag,
     )
 
 

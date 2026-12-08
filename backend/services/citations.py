@@ -9,6 +9,7 @@ markers. The number is the prompt's source label, so it maps straight to [2].
 import re
 
 _CITE_RE = re.compile(r"【\s*(\d+)\s*(?:†[^【】]*)?】")
+_NUMBERED_CITE_RE = re.compile(r"\[([0-9]+)\]")
 
 # Longer than any real marker. An opening 【 that has not closed within this
 # many characters is ordinary text, so stop holding it back.
@@ -18,6 +19,29 @@ _MAX_HELD_CHARS = 64
 def normalize_citations(text: str) -> str:
     """Rewrite 【N†...】 markers as [N]. Anything else is left untouched."""
     return _CITE_RE.sub(r"[\1]", text)
+
+
+def citation_numbers(text: str) -> list[str]:
+    """Read numbered markers in order, using the same numbering as the client."""
+    return [number.lstrip("0") or "0" for number in _NUMBERED_CITE_RE.findall(text)]
+
+
+def source_heading(number: int, source: dict) -> str:
+    return f"[{number}] {source['title']} - {source['url']}"
+
+
+def sources_in_prompt(prompt: str | None, sources: list[dict]) -> list[dict]:
+    """Keep the original citation positions after the budget cuts the prompt's tail."""
+    remaining = "\n" + (prompt or "")
+    retained = []
+    for number, source in enumerate(sources, 1):
+        _, found, after_heading = remaining.partition("\n" + source_heading(number, source))
+        _, newline, excerpt = after_heading.partition("\n")
+        if not (found and newline and excerpt.strip(". \t\r\n")):
+            break
+        retained.append(source)
+        remaining = "\n" + excerpt
+    return retained
 
 
 class CitationStream:
