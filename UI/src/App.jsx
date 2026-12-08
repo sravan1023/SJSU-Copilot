@@ -1461,7 +1461,7 @@ export default function App() {
       ) : currentPage === 'faculty-hours' && can.facultyHours ? (
         <Suspense fallback={<div className="flex-1 bg-bg-main" />}>
           <FacultyHoursPage
-            user={user}
+            canRequestAppointment={principal?.kind === 'user'}
             onBack={() => setCurrentPage('chat')}
             onOpenMap={can.campusMap ? (code) => { setMapFocus({ code, nonce: Date.now() }); setCurrentPage('map'); } : undefined}
           />
