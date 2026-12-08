@@ -1,0 +1,156 @@
+{
+  "source_url": "https://www.reddit.com/r/SJSU/",
+  "snapshot_date": "2026-12-07",
+  "collection": "campus-community",
+  "scope": "Selected discussions visible in the public r/SJSU front-page snapshot, with material replies and follow-ups from thread pages when available. Some thread dates were unavailable in the page view.",
+  "threads": [
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/uym0iz/hello_co_2026_transfer_graduate_prospect_admits/",
+      "title": "Meeting other Spartans through r/SJSU",
+      "topic": "Campus community",
+      "summary": "The subreddit highlights a recurring introductions thread where prospective students, new admits, transfers, and graduate students introduce themselves and look for other Spartans. The moderators point to a partnered Discord with club and study-group channels, a career advice area, and ways to meet alumni and students in the same major. Older replies may reflect past admission cycles.",
+      "reply_notes": [
+        "Students used the thread to ask about campus jobs and assistantships, look for classmates in specific programs, and find potential roommates.",
+        "When a new speech-language pathology graduate student asked about off-campus housing, a commenter offered to introduce them to someone in the same program who was also looking for roommates. The replies show an offer to connect, with no confirmed rental outcome."
+      ]
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1y3wss6/joe_west_laundry_room_stinks/",
+      "title": "Laundry access at Joe West Hall",
+      "topic": "Housing and residence halls",
+      "summary": "A Joe West resident reported six washers and ten dryers serving the 12-story building and said the machines were occupied much of the day. They also described an unpleasant smell near the entrance and an outdoor route around the building to reach the room. The counts and conditions reflect one resident's report at posting time."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1y0filh/dorm_black_outprivacy_tent/",
+      "title": "Privacy and blackout tents for dorm beds",
+      "topic": "Housing and residence halls",
+      "summary": "A prospective dorm resident asks whether students use bed tents for privacy or blocking light, after noticing them on dorm tours, and seeks experiences with different types. The post does not establish which products are allowed in residence halls."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xx4tvz/why_am_i_getting_punished/",
+      "title": "Roommate conflicts and RA mediation in Spartan Village on the Paseo",
+      "topic": "Housing and residence halls",
+      "summary": "An SVP resident describes conflict over shared cleaning and nighttime noise. They report trying a direct conversation and two meetings with a resident adviser (RA), then being offered the option to move to another dorm. The poster wanted the conflict addressed without having to relocate.",
+      "reply_notes": [
+        "A commenter who said they previously worked as an RA suggested getting another RA's help or escalating beyond the floor RA through University Housing Services (UHS).",
+        "Some commenters favored taking the room swap to improve the immediate situation. Others cautioned that a swap can mean taking on a different roommate conflict and argued for escalating first."
+      ],
+      "follow_up": "The available replies do not show whether Housing intervened further or whether the resident moved."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1y4qmv4/urgent_apartment_leasing/",
+      "title": "Off-campus roommate listings on r/SJSU",
+      "topic": "Off-campus housing",
+      "summary": "A renter used the subreddit to look for someone to share a two-bedroom apartment after their roommate planned to move. The post is an example of peer-to-peer housing listings near SJSU. Availability, costs, and listing details can change."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xyssh9/i_built_a_site_that_predicts_how_full_sjsu/",
+      "title": "Student-built sPARK parking forecasts",
+      "topic": "Transportation and student projects",
+      "summary": "An SJSU student shared sPARK, an open-source side project that the creator says forecasts how busy campus parking garages may be up to a week out, shows garage counts, and estimates walking time to buildings. The creator says the model used a little over a year of parking data.",
+      "reply_notes": [
+        "The creator reported average forecast errors of about 5.6 percentage points overall, 4.1 on regular days, and 4.8 on holidays. They reported an error of about 20 points in spring opening week and about 7.8 in fall opening week after adding an adjustment based on past patterns. Midterms had received little testing. These are the creator's test results.",
+        "A commenter suggested contacting the SJSU SpartUp program. The creator expressed interest in better parking data and help covering server costs without plans to commercialize the project.",
+        "Some replies suggested public transportation as an alternative. Other commuters described limited service or a much longer trip and discussed the South Campus Garage as another option."
+      ],
+      "related_links": [
+        { "title": "sPARK parking forecast", "url": "https://sparkparking.vercel.app/sjsu" },
+        { "title": "sPARK source code and testing notes", "url": "https://github.com/ItaiHammer/sPARK" }
+      ]
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xvfva0/where_can_i_play_table_tennis_at_sjsu/",
+      "title": "Casual table tennis on campus",
+      "topic": "Recreation",
+      "summary": "A student asks where to play table tennis recreationally on or near campus during free time outside an organized class. The feed shows the question, with no confirmed venue or hours."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xy82y4/sharks_game_with_me_tmr/",
+      "title": "Finding other Spartans to attend a Sharks game",
+      "topic": "Sports and social life",
+      "summary": "A first-year student used r/SJSU to invite another Spartan to a San Jose Sharks game after getting an extra ticket. This was a one-time invitation and illustrates how students use the subreddit to connect over local sports."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1y5fyv3/is_today_blackout_wednesday/",
+      "title": "Downtown San Jose nightlife before Thanksgiving",
+      "topic": "Local culture and nightlife",
+      "summary": "Someone new to the United States asks about the night before Thanksgiving, which a friend called Blackout Wednesday, and whether downtown San Jose bars or clubs have anything going on. The post reflects curiosity about a local social scene without confirming an event or schedule."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1y5r2h6/marketing_would_you_use_a_solid_fragrance_instead/",
+      "title": "An aspiring founder looking for campus feedback",
+      "topic": "Entrepreneurship and student projects",
+      "summary": "A prospective founder shared a survey about a portable, unisex solid fragrance concept inspired by Indonesian-Chinese heritage. The post illustrates how people use the SJSU community to ask for feedback on an early product idea."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xy2kuf/someone_drop_their_tower_card_at_north_garage/",
+      "title": "A found Tower Card from North Garage",
+      "topic": "Lost and found",
+      "summary": "A poster says they found a Tower Card on the sixth floor of North Garage and turned it in at the campus police front desk they described as being by South Garage on the main campus. It was a notice about one specific found card, with no information about whether the owner recovered it."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xuq4s0/lost_keys_at_sjsu/",
+      "title": "Lost keys posted to the campus subreddit",
+      "topic": "Lost and found",
+      "summary": "A campus community member posted a photo about lost keys at SJSU. The feed snapshot does not establish the pickup location or whether the keys were recovered."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1y3a7rl/tower_id_card_replacement/",
+      "title": "Updating the photo on a Tower Card",
+      "topic": "Campus services",
+      "summary": "A student asks if they can replace their SJSU Tower Card to update an old ID photo and says they would pay for a replacement. The post asks about the process without confirming eligibility, policy, or fees."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xyz1v0/phishing_emails/",
+      "title": "Student discussion of a gift-card phishing email",
+      "topic": "Campus technology",
+      "summary": "A student recounts clicking a message that appeared to offer an Uber Eats gift card and describes it as a phishing email. The thread is a firsthand account and does not independently establish who sent the message or whether it was a simulation."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1y4ynbl/sjsu_business_commencement_txts_for_1217_at_930am/",
+      "title": "Families looking for extra commencement tickets",
+      "topic": "Campus events",
+      "summary": "A community member asks other Spartans about extra guest tickets for a December 17 business commencement session. The post reflects peer coordination around graduation ceremonies, with no confirmation of official ceremony times or ticket availability."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xh5xil/remembering_chi_lam_the_sjsu_student_who_was/",
+      "title": "Campus community remembrance of Chi Lam",
+      "topic": "Campus history",
+      "summary": "A community member remembered Chi Lam, an SJSU student who died after a traffic collision in 2014, and reflected on his connection to the university. The thread is a community remembrance."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1y5w1c7/h4_to_f1_students_kaiser_permanente_spouses_plan/",
+      "title": "Seeking peer experiences with a student health insurance waiver",
+      "topic": "International student support and health coverage",
+      "summary": "An international student asks about resubmitting or appealing a rejected health insurance waiver when covered as a dependent on an employer-sponsored plan. They are looking for peer experiences with documents and review timing. The thread does not establish the university's waiver criteria."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1y5juwb/msc/",
+      "title": "Students comparing Middle Class Scholarship timing",
+      "topic": "Financial aid",
+      "summary": "A poster asks if other students are still waiting for the Middle Class Scholarship. The thread records uncertainty among peers about disbursement and does not establish a payment date or an individual's award status."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1y33jqw/any_cpt_updates_yall/",
+      "title": "International students looking for CPT processing updates",
+      "topic": "International student support and employment",
+      "summary": "A student waiting to secure an internship asks whether International Student and Scholar Services (ISSS) has shared an update on Curricular Practical Training (CPT) processing.",
+      "reply_notes": [
+        "Asked where the news came from, the original poster said they had seen updates about other schools in an F-1 community and checked some of those schools."
+      ],
+      "follow_up": "The original poster later said they believed processing had resumed. The thread does not include an official ISSS notice or confirm a processing date or any student's work authorization."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xo38nz/our_school_cancelled_micrbiol_122_and_122l_and/",
+      "title": "Students organizing after a spring biology lab cancellation report",
+      "topic": "Student organizing",
+      "posted_on": "2026-11-04",
+      "summary": "Students reported that Bacterial Diversity (MICR/BIOL 122 and 122L) had disappeared from their Spring 2027 enrollment and that alternatives conflicted with some work or lab schedules. They said they created a group to compare options and petitioned for reinstatement, additional sections, or accommodations.",
+      "reply_notes": [
+        "A commenter reported getting department approval to substitute a similar CSU Online course for a different required elective. The original poster pointed out that the canceled course had a lab requirement, so this might not work for their situation.",
+        "Another commenter described MICR 127L as the alternative they had heard about and said its only time slot did not fit many students' schedules. A separate reply suggested bringing the situation to the department chair and advisors."
+      ],
+      "follow_up": "The available replies do not confirm that an alternative was approved or that the canceled sections were reinstated."
+    }
+  ]
+}
