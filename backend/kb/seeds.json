@@ -1,10 +1,10 @@
 {
   "$comment": [
-    "The curated allowlist: which public SJSU pages the knowledge base is built",
+    "The curated allowlist of public campus pages the knowledge base is built",
     "from. `python -m kb.ingest --sync-seeds` upserts these into public.kb_sources",
     "on `url`.",
     "",
-    "Every URL here returned HTTP 200 with content-type text/html when probed on",
+    "The original seed URLs returned HTTP 200 with content-type text/html on",
     "2026-09-30. That matters more than it sounds: plausible-looking paths like",
     "/faso/how-to-apply/, /bursar/tuition-and-fees/, /scholarships/,",
     "/parking/visitors/, /tours/ and /maps/ are all 404, and /housing/ is a",
@@ -70,7 +70,15 @@
     "into a confident wrong answer, which is worse than no answer. The catalog is",
     "still the highest-value source in the corpus -- course descriptions, degree",
     "requirements, the academic standing policy itself -- but it needs",
-    "crawl_depth > 0, and at crawl-delay 120 that is its own overnight job."
+    "crawl_depth > 0, and at crawl-delay 120 that is its own overnight job.",
+    "",
+    "--- 2026-12-08: campus life expansion ----------------------------------------",
+    "",
+    "Added public university and affiliated pages after successful extraction",
+    "through the KB crawler. Coverage includes transit, clubs, recreation, library",
+    "services, housing, food access, accessibility, work, events and campus services.",
+    "A second pass added student community centers, family resources, dorm logistics,",
+    "recreation guides, local arts venues and Bay Area transit connections."
   ],
   "sources": [
     {
@@ -327,6 +335,1037 @@
       "collection": "visiting",
       "audience_tags": [
         "guest"
+      ]
+    },
+    {
+      "url": "https://library.sjsu.edu/accessibility",
+      "collection": "campus-accessibility",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://library.sjsu.edu/accessibility/adaptive-equipment-king-library",
+      "collection": "campus-accessibility",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/aec/accomms/",
+      "collection": "campus-accessibility",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/aec/register/",
+      "collection": "campus-accessibility",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/aec/register/register-with-aec/",
+      "collection": "campus-accessibility",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/pride/resources/trans-intersex/bathroom-map.php",
+      "collection": "campus-accessibility",
+      "audience_tags": [
+        "student",
+        "guest",
+        "faculty"
+      ]
+    },
+    {
+      "url": "https://events.sjsu.edu/music",
+      "collection": "campus-arts-and-events",
+      "audience_tags": [
+        "student",
+        "guest",
+        "faculty"
+      ]
+    },
+    {
+      "url": "https://sjsuspartans.com/football-gameday-guide",
+      "collection": "campus-arts-and-events",
+      "audience_tags": [
+        "student",
+        "guest",
+        "faculty"
+      ]
+    },
+    {
+      "url": "https://sjsuspartans.com/student-tickets",
+      "collection": "campus-arts-and-events",
+      "audience_tags": [
+        "student",
+        "guest",
+        "faculty"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/campus-life/events.php",
+      "collection": "campus-arts-and-events",
+      "audience_tags": [
+        "student",
+        "guest",
+        "faculty"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/thompsongallery/",
+      "collection": "campus-arts-and-events",
+      "audience_tags": [
+        "student",
+        "guest",
+        "faculty"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/thompsongallery/visitor-info/",
+      "collection": "campus-arts-and-events",
+      "audience_tags": [
+        "student",
+        "guest",
+        "faculty"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/sjsucares/get-assistance/",
+      "collection": "campus-basic-needs",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/sjsucares/get-assistance/financial-assistance/crisis-grant.php",
+      "collection": "campus-basic-needs",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/sjsucares/get-assistance/food-assistance/",
+      "collection": "campus-basic-needs",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/sjsucares/get-assistance/food-assistance/calfresh.php",
+      "collection": "campus-basic-needs",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/sjsucares/get-assistance/food-assistance/spartan-food-pantry.php",
+      "collection": "campus-basic-needs",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/sjsucares/get-assistance/housing-assistance/housing-search-assistance.php",
+      "collection": "campus-basic-needs",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/sjsucares/get-assistance/housing-assistance/short-term-emergency-housing.php",
+      "collection": "campus-basic-needs",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/sjsucares/get-involved/spartanfoodpantry-volunteer.php",
+      "collection": "campus-basic-needs",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/fabs/services/commercial/food.php",
+      "collection": "campus-dining",
+      "audience_tags": [
+        "student",
+        "guest",
+        "faculty"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/bursar/how-we-can-help/faqs/student-id.php",
+      "collection": "campus-everyday-services",
+      "audience_tags": [
+        "student",
+        "guest",
+        "faculty"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/ombudsperson/",
+      "collection": "campus-everyday-services",
+      "audience_tags": [
+        "student",
+        "guest",
+        "faculty"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/police/services/escort.php",
+      "collection": "campus-everyday-services",
+      "audience_tags": [
+        "student",
+        "guest",
+        "faculty"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/studentunion/services-resources/maps-directories.php",
+      "collection": "campus-everyday-services",
+      "audience_tags": [
+        "student",
+        "guest",
+        "faculty"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/studentunion/student-union/lost-found.php",
+      "collection": "campus-everyday-services",
+      "audience_tags": [
+        "student",
+        "guest",
+        "faculty"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/housing/apply-for-housing/",
+      "collection": "campus-housing",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/housing/how-we-can-help/off-campus-housing-resources.php",
+      "collection": "campus-housing",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://careercenter.sjsu.edu/on-campus-jobs-federal-work-study/",
+      "collection": "campus-jobs-and-projects",
+      "audience_tags": [
+        "student",
+        "alumni"
+      ]
+    },
+    {
+      "url": "https://careercenter.sjsu.edu/resources/sjsu-handshake/",
+      "collection": "campus-jobs-and-projects",
+      "audience_tags": [
+        "student",
+        "alumni"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/as/departments/cac/signature-programs/community-garden.php",
+      "collection": "campus-jobs-and-projects",
+      "audience_tags": [
+        "student",
+        "alumni"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/ccll/students/",
+      "collection": "campus-jobs-and-projects",
+      "audience_tags": [
+        "student",
+        "alumni"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/research/students/student-funding-opportunities/",
+      "collection": "campus-jobs-and-projects",
+      "audience_tags": [
+        "student",
+        "alumni"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/urop/students/prospective-students/",
+      "collection": "campus-jobs-and-projects",
+      "audience_tags": [
+        "student",
+        "alumni"
+      ]
+    },
+    {
+      "url": "https://library.sjsu.edu/borrowing-requesting",
+      "collection": "campus-library",
+      "audience_tags": [
+        "student",
+        "faculty",
+        "alumni",
+        "guest"
+      ]
+    },
+    {
+      "url": "https://library.sjsu.edu/borrowing-requesting/access-off-campus",
+      "collection": "campus-library",
+      "audience_tags": [
+        "student",
+        "faculty",
+        "alumni",
+        "guest"
+      ]
+    },
+    {
+      "url": "https://library.sjsu.edu/library-hours",
+      "collection": "campus-library",
+      "audience_tags": [
+        "student",
+        "faculty",
+        "alumni",
+        "guest"
+      ]
+    },
+    {
+      "url": "https://library.sjsu.edu/student-computing-services/",
+      "collection": "campus-library",
+      "audience_tags": [
+        "student",
+        "faculty",
+        "alumni",
+        "guest"
+      ]
+    },
+    {
+      "url": "https://library.sjsu.edu/student-computing-services/klevr-lab",
+      "collection": "campus-library",
+      "audience_tags": [
+        "student",
+        "faculty",
+        "alumni",
+        "guest"
+      ]
+    },
+    {
+      "url": "https://library.sjsu.edu/student-computing-services/lending-policies",
+      "collection": "campus-library",
+      "audience_tags": [
+        "student",
+        "faculty",
+        "alumni",
+        "guest"
+      ]
+    },
+    {
+      "url": "https://library.sjsu.edu/student-computing-services/print-copy-scan",
+      "collection": "campus-library",
+      "audience_tags": [
+        "student",
+        "faculty",
+        "alumni",
+        "guest"
+      ]
+    },
+    {
+      "url": "https://library.sjsu.edu/student-computing-services/sound-studio",
+      "collection": "campus-library",
+      "audience_tags": [
+        "student",
+        "faculty",
+        "alumni",
+        "guest"
+      ]
+    },
+    {
+      "url": "https://sjlibrary.org/policies-procedures/behavior-library",
+      "collection": "campus-library",
+      "audience_tags": [
+        "student",
+        "faculty",
+        "alumni",
+        "guest"
+      ]
+    },
+    {
+      "url": "https://www.sjlibrary.org/policies-procedures/reservable-spaces",
+      "collection": "campus-library",
+      "audience_tags": [
+        "student",
+        "faculty",
+        "alumni",
+        "guest"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/campus-life/student-organizations.php",
+      "collection": "campus-organizations",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/getinvolved/leadership/leadership-catalog.php",
+      "collection": "campus-organizations",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/getinvolved/student-orgs/",
+      "collection": "campus-organizations",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/getinvolved/student-orgs/recognition-process.php",
+      "collection": "campus-organizations",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/mosaic/resources/spaces.php",
+      "collection": "campus-organizations",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/pride/about-us/",
+      "collection": "campus-organizations",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/studentunion/services-resources/reserve-space/",
+      "collection": "campus-organizations",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/studentunion/services-resources/reserve-space/forms-policies.php",
+      "collection": "campus-organizations",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://spartanrecreation.com/intramural-sports",
+      "collection": "campus-recreation",
+      "audience_tags": [
+        "student",
+        "guest",
+        "faculty"
+      ]
+    },
+    {
+      "url": "https://spartanrecreation.com/sportclub",
+      "collection": "campus-recreation",
+      "audience_tags": [
+        "student",
+        "guest",
+        "faculty"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/studentunion/spartan-recreation/",
+      "collection": "campus-recreation",
+      "audience_tags": [
+        "student",
+        "guest",
+        "faculty"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/studentunion/student-union/bowling.php",
+      "collection": "campus-recreation",
+      "audience_tags": [
+        "student",
+        "guest",
+        "faculty"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/studentunion/student-union/hours.php",
+      "collection": "campus-recreation",
+      "audience_tags": [
+        "student",
+        "guest",
+        "faculty"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/isss/events-programs/global-spartan-welcome.php",
+      "collection": "campus-student-support",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/peerconnections/about/appointment.php",
+      "collection": "campus-student-support",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/peerconnections/programs/tutoring.php",
+      "collection": "campus-student-support",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/veterans/",
+      "collection": "campus-student-support",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/wellness/access-services/",
+      "collection": "campus-student-support",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/wellness/access-services/counseling/",
+      "collection": "campus-student-support",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/writingcenter/tutoring/tutoring-appointments/",
+      "collection": "campus-student-support",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/it/services/communication-collaboration/print/",
+      "collection": "campus-technology",
+      "audience_tags": [
+        "student",
+        "guest",
+        "faculty"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/it/services/network/wifi-access.php",
+      "collection": "campus-technology",
+      "audience_tags": [
+        "student",
+        "guest",
+        "faculty"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/adminfinance/micromobility/",
+      "collection": "campus-transportation",
+      "audience_tags": [
+        "student",
+        "guest",
+        "faculty"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/as/departments/transportation-solutions/baypass/",
+      "collection": "campus-transportation",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/as/departments/transportation-solutions/bike/",
+      "collection": "campus-transportation",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/as/departments/transportation-solutions/bike/enclosures.php",
+      "collection": "campus-transportation",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/as/departments/transportation-solutions/mobility/",
+      "collection": "campus-transportation",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/parking/help/electric-vehicle-charging/",
+      "collection": "campus-transportation",
+      "audience_tags": [
+        "student",
+        "guest",
+        "faculty"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/parking/help/shuttle.php",
+      "collection": "campus-transportation",
+      "audience_tags": [
+        "student",
+        "guest",
+        "faculty"
+      ]
+    },
+    {
+      "url": "https://hammertheatre.com/about/",
+      "collection": "campus-arts-and-events",
+      "audience_tags": [
+        "student",
+        "guest",
+        "faculty"
+      ]
+    },
+    {
+      "url": "https://hammertheatre.com/accessibility/",
+      "collection": "campus-arts-and-events",
+      "audience_tags": [
+        "student",
+        "guest",
+        "faculty"
+      ]
+    },
+    {
+      "url": "https://hammertheatre.com/faq/",
+      "collection": "campus-arts-and-events",
+      "audience_tags": [
+        "student",
+        "guest",
+        "faculty"
+      ]
+    },
+    {
+      "url": "https://hammertheatre.com/volunteers/",
+      "collection": "campus-arts-and-events",
+      "audience_tags": [
+        "student",
+        "guest",
+        "faculty"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/sjsulovessj/408/",
+      "collection": "campus-arts-and-events",
+      "audience_tags": [
+        "student",
+        "guest",
+        "faculty"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/capise/",
+      "collection": "campus-belonging",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/chicanxlatinxssc/services.php",
+      "collection": "campus-belonging",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/discover/social-justice-and-success-centers/",
+      "collection": "campus-belonging",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/eop/eop/",
+      "collection": "campus-belonging",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/genec/",
+      "collection": "campus-belonging",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/isss/events-programs/beyond-global-spartan-welcome.php",
+      "collection": "campus-belonging",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/naissc/services/",
+      "collection": "campus-belonging",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/pride/programs/",
+      "collection": "campus-belonging",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/thebloc/index.php",
+      "collection": "campus-belonging",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/undocuspartan/help/",
+      "collection": "campus-belonging",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/wellness/resources/nutrition.php",
+      "collection": "campus-dining",
+      "audience_tags": [
+        "student",
+        "guest",
+        "faculty"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/as/departments/child-development-center/",
+      "collection": "campus-family-resources",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/genec/services/lactationroom.php",
+      "collection": "campus-family-resources",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/sjsucares/resources/parenting-students/",
+      "collection": "campus-family-resources",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/titleixeo/resources-guides/pregnancy-parenting-support/",
+      "collection": "campus-family-resources",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/housing/facilities-maintenance/tips-information/laundry.php",
+      "collection": "campus-housing",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/housing/how-we-can-help/move-in.php",
+      "collection": "campus-housing",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/housing/how-we-can-help/policies/guest-policy.php",
+      "collection": "campus-housing",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/housing/how-we-can-help/tours.php",
+      "collection": "campus-housing",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/housing/residential-life/abcs-residential-life.php",
+      "collection": "campus-housing",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/ihouse/index.html",
+      "collection": "campus-housing",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/isss/resources/housing.php",
+      "collection": "campus-housing",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://library.sjsu.edu/employment/employment-opportunities",
+      "collection": "campus-jobs-and-projects",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/careers/jobs/student-jobs.php",
+      "collection": "campus-jobs-and-projects",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/studentunion/get-involved/work-with-us/",
+      "collection": "campus-jobs-and-projects",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/sustainability/get-involved/",
+      "collection": "campus-jobs-and-projects",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://library.sjsu.edu/ask-librarian",
+      "collection": "campus-library",
+      "audience_tags": [
+        "student",
+        "guest",
+        "faculty",
+        "alumni"
+      ]
+    },
+    {
+      "url": "https://library.sjsu.edu/ttc/home",
+      "collection": "campus-library",
+      "audience_tags": [
+        "student",
+        "guest",
+        "faculty",
+        "alumni"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/as/departments/general-services-center/",
+      "collection": "campus-organizations",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/as/departments/general-services-center/as-students-organization-funding.php",
+      "collection": "campus-organizations",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/as/departments/government/committees.php",
+      "collection": "campus-organizations",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/as/funding.php",
+      "collection": "campus-organizations",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://spartanrecreation.com/fitness",
+      "collection": "campus-recreation",
+      "audience_tags": [
+        "student",
+        "guest",
+        "faculty",
+        "alumni"
+      ]
+    },
+    {
+      "url": "https://spartanrecreation.com/group-fitness",
+      "collection": "campus-recreation",
+      "audience_tags": [
+        "student",
+        "guest",
+        "faculty",
+        "alumni"
+      ]
+    },
+    {
+      "url": "https://spartanrecreation.com/membership",
+      "collection": "campus-recreation",
+      "audience_tags": [
+        "student",
+        "guest",
+        "faculty",
+        "alumni"
+      ]
+    },
+    {
+      "url": "https://spartanrecreation.com/outdoors",
+      "collection": "campus-recreation",
+      "audience_tags": [
+        "student",
+        "guest",
+        "faculty",
+        "alumni"
+      ]
+    },
+    {
+      "url": "https://spartanrecreation.com/spartansummit",
+      "collection": "campus-recreation",
+      "audience_tags": [
+        "student",
+        "guest",
+        "faculty",
+        "alumni"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/wellness/access-services/health-services.php",
+      "collection": "campus-student-support",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/wellness/grow-your-wellbeing/",
+      "collection": "campus-student-support",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/wellness/grow-your-wellbeing/outreach-workshops.php",
+      "collection": "campus-student-support",
+      "audience_tags": [
+        "student"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/adobe/resources/adobe-creative-cloud-frequently-asked-questions.php",
+      "collection": "campus-technology",
+      "audience_tags": [
+        "student",
+        "guest",
+        "faculty"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/it/services/applications/software-list.php",
+      "collection": "campus-technology",
+      "audience_tags": [
+        "student",
+        "guest",
+        "faculty"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/it/services/support/it-service-desk/first-time-login.php",
+      "collection": "campus-technology",
+      "audience_tags": [
+        "student",
+        "guest",
+        "faculty"
+      ]
+    },
+    {
+      "url": "https://www.bart.gov/stations/bery",
+      "collection": "campus-transportation",
+      "audience_tags": [
+        "student",
+        "guest",
+        "faculty"
+      ]
+    },
+    {
+      "url": "https://www.caltrain.com/station/sjdiridon",
+      "collection": "campus-transportation",
+      "audience_tags": [
+        "student",
+        "guest",
+        "faculty"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/as/departments/transportation-solutions/regional-transit/",
+      "collection": "campus-transportation",
+      "audience_tags": [
+        "student",
+        "guest",
+        "faculty"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/as/departments/transportation-solutions/regional-transit/bart.php",
+      "collection": "campus-transportation",
+      "audience_tags": [
+        "student",
+        "guest",
+        "faculty"
+      ]
+    },
+    {
+      "url": "https://www.sjsu.edu/as/departments/transportation-solutions/vta/",
+      "collection": "campus-transportation",
+      "audience_tags": [
+        "student",
+        "guest",
+        "faculty"
+      ]
+    },
+    {
+      "url": "https://www.vta.org/go/routes/rapid-523",
+      "collection": "campus-transportation",
+      "audience_tags": [
+        "student",
+        "guest",
+        "faculty"
+      ]
+    },
+    {
+      "url": "https://www.vta.org/lightrail",
+      "collection": "campus-transportation",
+      "audience_tags": [
+        "student",
+        "guest",
+        "faculty"
       ]
     }
   ]

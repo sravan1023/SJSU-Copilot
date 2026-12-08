@@ -95,7 +95,7 @@ async def _post(client: httpx.AsyncClient, path: str, body: dict) -> dict:
     for attempt in range(1, MAX_ATTEMPTS + 1):
         try:
             res = await client.post(
-                f"{BASE_URL}/{path}", params={"key": key}, json=body, timeout=TIMEOUT
+                f"{BASE_URL}/{path}", headers={"x-goog-api-key": key}, json=body, timeout=TIMEOUT
             )
         except httpx.HTTPError as exc:
             last = type(exc).__name__
