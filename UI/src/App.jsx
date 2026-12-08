@@ -3,7 +3,6 @@ import { flushSync } from 'react-dom';
 import { Menu, X } from 'lucide-react';
 import Sidebar from './components/Sidebar';
 import MainChat from './components/MainChat';
-import RightPanel from './components/RightPanel';
 import UserProfile from './components/UserProfile';
 import InternJobsAlertsPage from './internAlerts/InternJobsAlertsPage.tsx';
 import RegistrationInfoPage from './registration/RegistrationInfoPage.tsx';
@@ -272,8 +271,6 @@ export default function App() {
   const [navOpen, setNavOpen] = useState(false);
   const closingNav = (fn) => (...args) => { setNavOpen(false); return fn?.(...args); };
   const [currentPage, setCurrentPage] = useState('chat');
-  const [rightPanelContent, setRightPanelContent] = useState('empty');
-  const [rightPanelLinks, setRightPanelLinks] = useState([]);
   const [selectedModel, setSelectedModel] = useState(DEFAULT_MODEL_KEY);
 
   const [conversations, setConversations] = useState([]);
@@ -287,7 +284,6 @@ export default function App() {
   const [hasMoreMessages, setHasMoreMessages] = useState(false);
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [hasMoreConversations, setHasMoreConversations] = useState(false);
-  const messagesEndRef = useRef(null);
   const abortRef = useRef(null);
 
   const [projects, setProjects] = useState([]);
@@ -592,8 +588,6 @@ export default function App() {
     setActiveProjectId(projectId);
     setCurrentConversationId(null);
     setMessages([]);
-    setRightPanelContent('empty');
-    setRightPanelLinks([]);
     setCurrentPage('chat');
   };
 
@@ -604,8 +598,6 @@ export default function App() {
     setActiveProjectId(projectId);
     setCurrentConversationId(null);
     setMessages([]);
-    setRightPanelLinks([]);
-    setRightPanelContent('empty');
     setCurrentPage('chat');
     const prompt = typeof question === 'string' ? question.trim() : '';
     setInput(prompt || 'Using my project notes, list my open to-dos and deadlines: ');
@@ -645,8 +637,6 @@ export default function App() {
     setActiveProjectId(null);
     setCurrentConversationId(null);
     setMessages([]);
-    setRightPanelLinks([]);
-    setRightPanelContent('empty');
     setCurrentPage('chat');
     setInput(typeof prompt === 'string' ? prompt : '');
   };
@@ -687,8 +677,6 @@ export default function App() {
     setMessages([]);
     setCurrentPage('chat');
     setLoadingMessages(true);
-    setRightPanelContent('empty');
-    setRightPanelLinks([]);
 
     try {
       const msgs = await store.listMessages({ conversationId, limit: 30 });
@@ -697,10 +685,10 @@ export default function App() {
         text: m.content,
         sender: m.role === 'user' ? 'user' : 'bot',
         created_at: m.created_at,
+        citations: m.citations,
       }));
       setMessages(mapped);
       setHasMoreMessages(msgs.length === 30);
-      if (mapped.length > 0) setRightPanelContent('empty');
     } catch (err) {
       reportError("Couldn't open that chat.", err);
     } finally {
@@ -721,6 +709,7 @@ export default function App() {
         text: m.content,
         sender: m.role === 'user' ? 'user' : 'bot',
         created_at: m.created_at,
+        citations: m.citations,
       }));
       setMessages(prev => [...mapped, ...prev]);
       setHasMoreMessages(older.length === 30);
@@ -730,14 +719,6 @@ export default function App() {
       setLoadingMessages(false);
     }
   }, [store, currentConversationId, hasMoreMessages, loadingMessages, messages, reportError]);
-
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  };
-
-  useEffect(() => {
-    if (!loadingMessages) scrollToBottom();
-  }, [messages, loadingMessages]);
 
   // The shared tail of every assistant turn. Send, regenerate and
   // edit-and-resubmit differ only in how they prepare the thread, so the
@@ -860,9 +841,8 @@ export default function App() {
       });
 
       streamFinished = true;
-      const sources = assistantMeta?.sources || [];
-      setRightPanelLinks(sources);
-      setRightPanelContent(sources.length > 0 ? 'links' : 'empty');
+      const citations = Array.isArray(assistantMeta?.sources) ? assistantMeta.sources : [];
+      setMessages(prev => prev.map(m => m.id === tempId ? { ...m, citations } : m));
 
       // Persist the assistant message after the user's (created_at orders the
       // thread). Regenerate has no new user row to wait for.
@@ -871,6 +851,7 @@ export default function App() {
         conversationId,
         role: 'assistant',
         content: fullResponse,
+        citations,
       });
       turn.mark('assistant_saved');
 
@@ -894,7 +875,9 @@ export default function App() {
       }
 
       // Replace temp message with persisted one
-      setMessages(prev => prev.map(m => m.id === tempId ? { ...m, id: assistantRow.id, created_at: assistantRow.created_at } : m));
+      setMessages(prev => prev.map(m => m.id === tempId
+        ? { ...m, id: assistantRow.id, viewId: tempId, created_at: assistantRow.created_at }
+        : m));
 
       patchConversation(conversationId, {
         last_message_preview: previewFor(fullResponse),
@@ -959,8 +942,6 @@ export default function App() {
     setInput('');
     setIsTyping(true);
     setStreamStatus('received');
-    setRightPanelContent('empty');
-    setRightPanelLinks([]);
 
     await runAssistantTurn({
       turn,
@@ -1197,8 +1178,6 @@ export default function App() {
     setCurrentConversationId(null);
     setActiveProjectId(null);
     setMessages([]);
-    setRightPanelContent('empty');
-    setRightPanelLinks([]);
     setCurrentPage('chat');
   };
 
@@ -1234,8 +1213,6 @@ export default function App() {
       if (currentConversationId === convoId) {
         setCurrentConversationId(null);
         setMessages([]);
-        setRightPanelContent('empty');
-        setRightPanelLinks([]);
       }
     } catch (err) {
       reportError("Couldn't delete the chat.", err);
@@ -1291,8 +1268,6 @@ export default function App() {
     setMessages([]);
     setConversations([]);
     setCurrentConversationId(null);
-    setRightPanelContent('empty');
-    setRightPanelLinks([]);
     setCurrentPage('chat');
     setProjects([]);
     setProjectConversations({});
@@ -1362,7 +1337,7 @@ export default function App() {
   }
 
   return (
-    <div className="relative flex h-screen text-text-primary font-sans overflow-hidden transition-colors duration-300 bg-bg-main">
+    <div className="relative flex h-dvh text-text-primary font-sans overflow-hidden transition-colors duration-300 bg-bg-main">
       {/* Phones: the sidebar is a drawer over a dimmed page. */}
       {navOpen && (
         <div aria-hidden="true" onClick={() => setNavOpen(false)} className="fixed inset-0 z-30 bg-[#0E1B2C]/45 md:hidden" />
@@ -1560,7 +1535,7 @@ export default function App() {
             handleSend={handleSend}
             isTyping={isTyping}
             streamStatus={streamStatus}
-            messagesEndRef={messagesEndRef}
+            conversationId={currentConversationId}
             selectedModel={selectedModel}
             setSelectedModel={setSelectedModel}
             hasMoreMessages={hasMoreMessages}
@@ -1574,7 +1549,6 @@ export default function App() {
             onOpenProject={openProject}
             firstName={principal?.kind === 'guest' ? '' : (user?.user_metadata?.full_name || user?.user_metadata?.name || '').trim().split(/\s+/)[0]}
           />
-          <RightPanel rightPanelContent={rightPanelContent} links={rightPanelLinks} />
         </>
       )}
       </div>

@@ -691,7 +691,8 @@ def build_rag_prompt_text(context_blocks: list[str]) -> str:
         "Answer the question using the context below. "
         "If the context is incomplete, give the best possible answer and explicitly note what is missing. "
         "Only say you don't know if there is no relevant context at all. "
-        "Cite sources using [1], [2], etc.\n\n"
+        "Place numbered citations like [1] immediately after the claims they support. "
+        "The app lists sources separately, so omit a References or Sources section.\n\n"
         "Context:\n" + "\n\n".join(context_blocks)
     )
 

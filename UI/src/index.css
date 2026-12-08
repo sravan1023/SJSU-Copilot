@@ -264,7 +264,7 @@
   /* Body copy of an answer: comfortable measure and rhythm. */
   .prose-answer {
     font-size: 0.9875rem;
-    line-height: 1.7;
+    line-height: 1.65;
   }
   .prose-answer a {
     color: var(--primary);
@@ -294,6 +294,58 @@
     background: var(--bg-hover);
     padding: 0.1em 0.35em;
     border-radius: 3px;
+  }
+  .prose-answer pre code {
+    background: transparent;
+    padding: 0;
+    font-size: inherit;
+  }
+  .chat-table-scroll {
+    margin-block: 1rem;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    border: 1px solid var(--border-color);
+    border-radius: 0.625rem;
+    background: var(--bg-surface);
+  }
+  .chat-table-scroll:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
+  .chat-table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 0.875rem;
+    line-height: 1.5;
+  }
+  .chat-table :is(th, td) {
+    min-width: 7rem;
+    padding: 0.65rem 0.75rem;
+    vertical-align: top;
+    text-align: left;
+    border-right: 1px solid var(--border-color);
+    border-bottom: 1px solid var(--border-color);
+  }
+  .chat-table :is(th, td):last-child { border-right: 0; }
+  .chat-table tbody tr:last-child td { border-bottom: 0; }
+  .chat-table th {
+    background: var(--bg-hover);
+    font-weight: 600;
+  }
+  .chat-table-courses {
+    min-width: 41rem;
+    table-layout: fixed;
+  }
+  .chat-table-courses :is(th, td):first-child {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+  }
+  .chat-table-courses td:first-child { background: var(--bg-surface); }
+  @media (max-width: 639px) {
+    .chat-table-courses { min-width: 31rem; }
+    .chat-table-courses :is(th, td) { padding-inline: 0.6rem; }
   }
   .prose-answer blockquote {
     border-left: 2px solid var(--sjsu-gold);

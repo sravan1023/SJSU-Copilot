@@ -202,12 +202,13 @@ function ephemeralPersistence() {
 
     // The returned shape is load-bearing: runAssistantTurn reads `.id` and
     // `.created_at` off it to reconcile the optimistic row.
-    insertMessage: async ({ conversationId, role, content }) => {
+    insertMessage: async ({ conversationId, role, content, citations = [] }) => {
       const row = {
         id: nextId('guest-msg'),
         conversation_id: conversationId,
         role,
         content,
+        citations,
         created_at: new Date().toISOString(),
       };
       const thread = guestStore.messages.get(conversationId) || [];

@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback, useEffect } from 'react';
+import { createContext, useContext, useState, useRef, useCallback, useLayoutEffect, useMemo } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import {
@@ -9,13 +9,15 @@ import {
   RotateCw,
   Copy,
   Check,
-  X,
+  BookOpen,
   Loader2,
   ChevronLeft,
   ChevronRight,
   Folder,
 } from 'lucide-react';
 import { SuggestionCard } from './Common';
+import RightPanel from './RightPanel';
+import { answerWithSources, rehypeCitations } from '../services/chatSources';
 
 // ── CodeBlock — rendered inside markdown for fenced code ─────
 function CodeBlock({ language, children }) {
@@ -44,26 +46,6 @@ function CodeBlock({ language, children }) {
 }
 
 // ── Markdown renderer with custom code blocks ────────────────
-function formatReferences(text) {
-  const marker = 'references';
-  const idx = text.toLowerCase().indexOf(marker);
-  if (idx === -1) return text;
-
-  const before = text.slice(0, idx);
-  const after = text.slice(idx + marker.length).replace(/^:\s*/i, '');
-  const matches = [...after.matchAll(/\[(\d+)\]\s*([\s\S]*?)(?=\s*\[\d+\]|$)/g)];
-
-  if (matches.length === 0) return text;
-
-  const items = matches.map((match) => {
-    const num = match[1];
-    const body = match[2].replace(/\s+/g, ' ').trim();
-    return `- [${num}] ${body}`;
-  });
-
-  return `${before}References\n${items.join('\n')}`.trimEnd();
-}
-
 // Models break lines inside table cells with `<br>`, since a markdown table
 // cell can't hold a newline. Raw HTML is otherwise shown as text, so this turns
 // only that one tag into a real line break; every other tag stays inert text.
@@ -81,49 +63,86 @@ function rehypeLineBreaks() {
   return walk;
 }
 
-export function MarkdownContent({ text }) {
-  const formatted = formatReferences(text);
+const markdownText = (node) => node.value ?? (node.children || []).map(markdownText).join('');
+
+function isCourseTable(node) {
+  const head = node.children.find((child) => child.tagName === 'thead');
+  const row = head?.children.find((child) => child.tagName === 'tr');
+  const cells = row?.children.filter((child) => child.tagName === 'th') ?? [];
+  return cells.length === 3 && /^(semester|term)\b/i.test(markdownText(cells[0]).trim())
+    && /\b(courses?|classes)\b/i.test(markdownText(cells[1]));
+}
+
+const CitationAction = createContext(null);
+
+function CitationButton({ node, children }) {
+  const onCitation = useContext(CitationAction);
+  const number = node.properties.dataCitation;
   return (
-    <ReactMarkdown
-      remarkPlugins={[remarkGfm]}
-      rehypePlugins={[rehypeLineBreaks]}
-      components={{
-        code({ inline, className, children, ...props }) {
-          const match = /language-(\w+)/.exec(className || '');
-          if (!inline && (match || String(children).includes('\n'))) {
-            return <CodeBlock language={match?.[1]}>{children}</CodeBlock>;
-          }
-          return <code {...props}>{children}</code>;
-        },
-        a({ href, children }) {
-          return <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>;
-        },
-        p({ children }) {
-          return <p className="mb-3.5 last:mb-0">{children}</p>;
-        },
-        ul({ children }) {
-          return <ul className="mb-3.5 ml-5 list-disc space-y-1.5 marker:text-sjsu-gold">{children}</ul>;
-        },
-        ol({ children }) {
-          return <ol className="mb-3.5 ml-5 list-decimal space-y-1.5 marker:font-mono marker:text-[0.85em] marker:text-text-secondary">{children}</ol>;
-        },
-        table({ children }) {
-          return (
-            <div className="my-4 overflow-x-auto">
-              <table className="w-full border-collapse text-sm">{children}</table>
-            </div>
-          );
-        },
-        th({ children }) {
-          return <th className="border-b-[1.5px] border-rule px-2 py-1.5 text-left font-semibold">{children}</th>;
-        },
-        td({ children }) {
-          return <td className="border-b border-border-color px-2 py-1.5 align-top">{children}</td>;
-        },
-      }}
+    <button
+      type="button" aria-label={`Open source ${number}`}
+      className="mx-0.5 inline-flex min-h-[1.25rem] items-center rounded bg-primary-soft px-1.5 align-baseline text-[0.74em] font-semibold text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary"
+      onClick={(event) => onCitation?.(number, event.currentTarget)}
     >
-      {formatted}
-    </ReactMarkdown>
+      {children}
+    </button>
+  );
+}
+
+const markdownComponents = {
+  pre({ node }) {
+    const code = node.children.find((child) => child.tagName === 'code');
+    const language = code?.properties?.className?.find((name) => name.startsWith('language-'))?.slice(9);
+    return <CodeBlock language={language}>{markdownText(code ?? node)}</CodeBlock>;
+  },
+  button: CitationButton,
+  a({ href, children }) {
+    return <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>;
+  },
+  p({ children }) {
+    return <p className="mb-3.5 last:mb-0">{children}</p>;
+  },
+  ul({ children }) {
+    return <ul className="mb-3.5 ml-5 list-disc space-y-1.5 marker:text-sjsu-gold">{children}</ul>;
+  },
+  ol({ children }) {
+    return <ol className="mb-3.5 ml-5 list-decimal space-y-1.5 marker:font-mono marker:text-[0.85em] marker:text-text-secondary">{children}</ol>;
+  },
+  table({ node, children }) {
+    const courseTable = isCourseTable(node);
+    return (
+      <div className="chat-table-scroll" tabIndex={0} role="region" aria-label="Answer table">
+        <table className={courseTable ? 'chat-table chat-table-courses' : 'chat-table'}>
+          {courseTable && (
+            <colgroup><col className="w-[17%]" /><col className="w-[46%]" /><col className="w-[37%]" /></colgroup>
+          )}
+          {children}
+        </table>
+      </div>
+    );
+  },
+  th({ children, style }) {
+    return <th scope="col" style={style}>{children}</th>;
+  },
+  td({ children, style }) {
+    return <td style={style}>{children}</td>;
+  },
+};
+
+export function MarkdownContent({ text, sources = [], onCitation }) {
+  return (
+    <CitationAction.Provider value={onCitation}>
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        rehypePlugins={[
+          rehypeLineBreaks,
+          () => rehypeCitations(new Set(sources.map(({ number }) => number))),
+        ]}
+        components={markdownComponents}
+      >
+        {text}
+      </ReactMarkdown>
+    </CitationAction.Provider>
   );
 }
 
@@ -195,7 +214,7 @@ export default function MainChat({
   handleSend,
   isTyping,
   streamStatus,
-  messagesEndRef,
+  conversationId,
   selectedModel,
   setSelectedModel,
   hasMoreMessages,
@@ -210,21 +229,75 @@ export default function MainChat({
   onOpenProject,
 }) {
   const chatContainerRef = useRef(null);
+  const followingLatest = useRef(true);
+  const lastConversation = useRef(conversationId);
+  const historyAnchor = useRef(null);
+  const sourcesTrigger = useRef(null);
+  const [sourceSelection, setSourceSelection] = useState(null);
 
-  // Scroll-to-load-older
-  const handleChatScroll = useCallback(() => {
+  const sourceMessage = sourceSelection && sourceSelection.conversationId === conversationId
+    ? messages.find((message) => (message.viewId ?? message.id) === sourceSelection.messageId)
+    : null;
+  const selectedSources = useMemo(
+    () => sourceMessage ? answerWithSources(sourceMessage.text, sourceMessage.citations).sources : [],
+    [sourceMessage]
+  );
+  const sourcesOpen = selectedSources.length > 0;
+  const isEmptyChat = messages.length === 0;
+
+  const loadEarlier = useCallback(async () => {
     const el = chatContainerRef.current;
-    if (!el || !hasMoreMessages || loadingMessages) return;
-    if (el.scrollTop < 80) {
-      const prevHeight = el.scrollHeight;
-      onLoadOlderMessages?.();
-      requestAnimationFrame(() => {
-        if (chatContainerRef.current) {
-          chatContainerRef.current.scrollTop = chatContainerRef.current.scrollHeight - prevHeight;
-        }
-      });
-    }
+    if (!el || !hasMoreMessages || loadingMessages || historyAnchor.current || !onLoadOlderMessages) return;
+    const first = el.querySelector('[data-chat-message]');
+    if (!first) return;
+    historyAnchor.current = { element: first, top: first.getBoundingClientRect().top };
+    await onLoadOlderMessages();
   }, [hasMoreMessages, loadingMessages, onLoadOlderMessages]);
+
+  const handleChatScroll = () => {
+    const el = chatContainerRef.current;
+    if (!el) return;
+    followingLatest.current = el.scrollHeight - el.scrollTop - el.clientHeight < 56;
+    if (el.scrollTop < 80 && !followingLatest.current) void loadEarlier();
+  };
+
+  useLayoutEffect(() => {
+    const el = chatContainerRef.current;
+    if (!el) return;
+    if (lastConversation.current !== conversationId) {
+      lastConversation.current = conversationId;
+      historyAnchor.current = null;
+      followingLatest.current = true;
+    }
+    const anchor = historyAnchor.current;
+    if (anchor) {
+      if (anchor.element.isConnected) el.scrollTop += anchor.element.getBoundingClientRect().top - anchor.top;
+      if (!loadingMessages) historyAnchor.current = null;
+    } else if (followingLatest.current) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [messages, loadingMessages, conversationId, isTyping, sourcesOpen]);
+
+  useLayoutEffect(() => {
+    const el = chatContainerRef.current;
+    if (!el) return;
+    const resize = new ResizeObserver(() => {
+      if (followingLatest.current && !historyAnchor.current) el.scrollTop = el.scrollHeight;
+    });
+    resize.observe(el);
+    return () => resize.disconnect();
+  }, []);
+
+  function openSources(message, number, trigger) {
+    sourcesTrigger.current = trigger;
+    setSourceSelection({ conversationId, messageId: message.viewId ?? message.id, number });
+  }
+
+  function closeSources() {
+    setSourceSelection(null);
+    // Wait for the mobile dialog to leave the top layer before restoring focus.
+    requestAnimationFrame(() => sourcesTrigger.current?.focus({ preventScroll: true }));
+  }
 
   // ── Edit state ────────────────────────────────────────────
   const [editingId, setEditingId] = useState(null);
@@ -282,14 +355,20 @@ export default function MainChat({
 
   // The composer grows with its text, up to a limit.
   const composerRef = useRef(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = composerRef.current;
     if (!el) return;
     el.style.height = 'auto';
     el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
     // No scrollbar until the text outgrows the cap.
     el.style.overflowY = el.scrollHeight > 200 ? 'auto' : 'hidden';
-  }, [input]);
+  }, [input, isEmptyChat, sourcesOpen]);
+
+  function send() {
+    if (isTyping || !input.trim()) return;
+    followingLatest.current = true;
+    handleSend();
+  }
 
   // Inside a project, a way back to it sits where the date line would.
   const projectCrumb = project ? (
@@ -314,11 +393,11 @@ export default function MainChat({
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
-              if (input.trim()) handleSend();
+              send();
             }
           }}
           aria-label="Your question"
-          placeholder="Ask about deadlines, classes, your program…"
+          placeholder="Ask about SJSU"
           className="block max-h-[200px] w-full resize-none overflow-y-hidden bg-transparent px-4 pt-3.5 pb-1 text-[15px] leading-relaxed text-text-primary placeholder:text-text-secondary focus:outline-none"
         />
         <div className="flex items-center justify-between gap-3 px-2.5 pb-2.5 pt-1">
@@ -340,8 +419,9 @@ export default function MainChat({
             </div>
           </div>
           <button
-            onClick={handleSend}
-            disabled={!input.trim()}
+            type="button"
+            onClick={send}
+            disabled={isTyping || !input.trim()}
             aria-label="Send"
             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand text-on-brand transition-opacity hover:bg-brand-hover disabled:opacity-25 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-bg-input"
           >
@@ -356,12 +436,14 @@ export default function MainChat({
   );
 
   return (
-    <main className="flex-1 flex flex-col relative bg-bg-main transition-colors duration-300 min-w-0">
+    <>
+    <main className="flex min-h-0 min-w-0 flex-1 flex-col bg-bg-main">
       {/* Chat content */}
       <div
         ref={chatContainerRef}
         onScroll={handleChatScroll}
-        className={`relative flex-1 overflow-y-auto px-6 md:px-12 ${messages.length === 0 ? 'py-10' : 'pt-10 pb-44'}`}
+        data-chat-transcript
+        className={`min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 [overflow-anchor:none] md:px-8 ${messages.length === 0 ? 'py-10' : 'py-7'}`}
       >
         {messages.length === 0 ? (
           <div className="mx-auto flex min-h-full w-full max-w-2xl flex-col justify-center">
@@ -393,7 +475,7 @@ export default function MainChat({
             )}
           </div>
         ) : (
-          <div className="mx-auto max-w-2xl">
+          <div className="mx-auto max-w-3xl">
             {projectCrumb && <p className="-mt-4 mb-8">{projectCrumb}</p>}
             {loadingMessages && (
               <div className="flex justify-center py-3">
@@ -402,20 +484,22 @@ export default function MainChat({
             )}
             {hasMoreMessages && !loadingMessages && (
               <button
-                onClick={onLoadOlderMessages}
+                onClick={loadEarlier}
                 className="mb-6 w-full py-2 text-center text-xs text-text-secondary hover:text-text-primary"
               >
                 Load earlier messages
               </button>
             )}
 
-            {messages.map((msg, i) => (
-              <div key={msg.id} className="group">
+            {messages.map((msg, i) => {
+              const answer = msg.sender === 'bot' ? answerWithSources(msg.text, msg.citations) : null;
+              return (
+              <div key={msg.viewId ?? msg.id} data-chat-message className="group min-w-0">
                 {msg.sender === 'user' ? (
                   /* ── The question ── */
-                  <div className={`${i > 0 ? 'mt-12 pt-8 border-t border-border-color' : ''}`}>
+                  <div className={`flex flex-col items-end ${i > 0 ? 'mt-9' : ''}`}>
                     {editingId === msg.id ? (
-                      <div className="rounded-md border border-primary bg-bg-input p-2">
+                      <div className="w-full rounded-lg border border-primary bg-bg-input p-2">
                         <textarea
                           value={editText}
                           onChange={(e) => setEditText(e.target.value)}
@@ -423,7 +507,7 @@ export default function MainChat({
                             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submitEdit(); }
                             if (e.key === 'Escape') cancelEditing();
                           }}
-                          className="min-h-15 w-full resize-none bg-transparent px-2 py-1.5 font-display text-xl text-text-primary focus:outline-none"
+                          className="min-h-15 w-full resize-none bg-transparent px-2 py-1.5 text-[15px] leading-relaxed text-text-primary focus:outline-none"
                           aria-label="Edit your question"
                           autoFocus
                         />
@@ -435,27 +519,30 @@ export default function MainChat({
                         </div>
                       </div>
                     ) : (
-                      <div className="flex items-start gap-3">
-                        <p className="flex-1 whitespace-pre-wrap font-display text-[21px] font-semibold leading-snug text-text-primary">
-                          {msg.text}
-                        </p>
+                      <div className="flex max-w-[92%] items-start gap-1.5 sm:max-w-[80%]">
                         <button
                           onClick={() => startEditing(msg.id, msg.text)}
-                          className={`${quietButton} mt-0.5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100`}
+                          className={`${quietButton} mt-1.5 shrink-0 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100`}
                           title="Edit and ask again"
                           aria-label="Edit and ask again"
                         >
                           <Pencil size={14} />
                         </button>
+                        <p className="min-w-0 whitespace-pre-wrap break-words rounded-2xl bg-bg-hover px-3.5 py-2.5 text-[15px] leading-relaxed text-text-primary">
+                          {msg.text}
+                        </p>
                       </div>
                     )}
                     <VersionNav msg={msg} />
                   </div>
                 ) : (
                   /* ── The answer ── */
-                  <div className="mt-5">
-                    <div className="prose-answer text-text-primary">
-                      <MarkdownContent text={msg.text} />
+                  <div className="mt-5 min-w-0">
+                    <div className="prose-answer min-w-0 break-words text-text-primary">
+                      <MarkdownContent
+                        text={answer.text} sources={answer.sources}
+                        onCitation={(number, trigger) => openSources(msg, number, trigger)}
+                      />
                       {isStreaming(msg) && !msg.text && <StatusLine status={streamStatus} />}
                       {isStreaming(msg) && msg.text && (
                         <span aria-hidden="true" className="ml-0.5 inline-block h-[1.05em] w-[2px] animate-pulse bg-text-primary align-[-0.15em]" />
@@ -463,7 +550,7 @@ export default function MainChat({
                     </div>
 
                     {!isStreaming(msg) && msg.text && (
-                      <div className="mt-3 flex items-center gap-0.5 opacity-60 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+                      <div className="mt-3 flex flex-wrap items-center gap-0.5 text-text-secondary">
                         <button onClick={() => copyResponse(msg.id, msg.text)} className={quietButton} title="Copy answer" aria-label="Copy answer">
                           {copiedMsgId === msg.id ? <Check size={14} className="text-success" /> : <Copy size={14} />}
                         </button>
@@ -502,13 +589,24 @@ export default function MainChat({
                         >
                           <ThumbsDown size={14} fill={feedback[msg.id] === 'down' ? 'currentColor' : 'none'} />
                         </button>
+                        {answer.sources.length > 0 && (
+                          <button
+                            type="button" aria-expanded={sourceMessage === msg}
+                            aria-controls={sourceMessage === msg ? 'chat-sources' : undefined}
+                            className={`${quietButton} ml-2 inline-flex items-center gap-1.5 text-xs font-medium`}
+                            onClick={(event) => openSources(msg, null, event.currentTarget)}
+                          >
+                            <BookOpen size={14} aria-hidden="true" /> Sources
+                          </button>
+                        )}
                       </div>
                     )}
                     <VersionNav msg={msg} />
                   </div>
                 )}
               </div>
-            ))}
+              );
+            })}
 
             {/* Before streaming starts */}
             {isTyping && !messages.some((m) => isStreaming(m)) && (
@@ -516,15 +614,18 @@ export default function MainChat({
             )}
           </div>
         )}
-        <div ref={messagesEndRef} />
       </div>
 
       {/* Composer, docked once the conversation has started */}
       {messages.length > 0 && (
-        <div className="pointer-events-none absolute bottom-0 left-0 right-0 z-20 bg-gradient-to-t from-bg-main from-60% to-transparent px-6 md:px-12 pt-10 pb-5">
-          <div className="pointer-events-auto mx-auto w-full max-w-2xl">{composer}</div>
+        <div data-chat-composer className="shrink-0 border-t border-border-color bg-bg-main px-4 pb-3 pt-3 md:px-8">
+          <div className="mx-auto w-full max-w-3xl">{composer}</div>
         </div>
       )}
     </main>
+    {sourcesOpen && (
+      <RightPanel sources={selectedSources} activeNumber={sourceSelection.number} onClose={closeSources} />
+    )}
+    </>
   );
 }

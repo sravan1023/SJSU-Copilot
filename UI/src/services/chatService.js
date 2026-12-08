@@ -83,7 +83,7 @@ export async function deleteConversation(conversationId) {
 export async function fetchMessages({ conversationId, limit = 30, cursor = null }) {
   let query = supabase
     .from('messages')
-    .select('id, role, content, created_at')
+    .select('id, role, content, created_at, citations')
     .eq('conversation_id', conversationId)
     .order('created_at', { ascending: false })
     .limit(limit);
@@ -103,13 +103,14 @@ export async function fetchMessages({ conversationId, limit = 30, cursor = null 
  * (supabase/migrations/20260916000500_message_preview_trigger.sql), so this is
  * one round trip rather than two.
  */
-export async function insertMessage({ conversationId, role, content }) {
+export async function insertMessage({ conversationId, role, content, citations = [] }) {
   const { data, error } = await supabase
     .from('messages')
     .insert({
       conversation_id: conversationId,
       role,
       content,
+      citations,
     })
     .select()
     .single();
