@@ -1262,7 +1262,7 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
 
   const tailorLabel = trackedRoles.length
     ? `Tailor for ${trackedRoles[0].company}`
-    : 'Tailor with AI';
+    : 'Tailor with Student Support';
   const onTailorClick = trackedRoles.length ? tailor : onOpenJobBoard;
 
   const renderEditor = () => {

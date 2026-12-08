@@ -187,7 +187,7 @@ export default function JobFitRead({
             </p>
             <p className="mt-1.5 text-[12.5px] leading-relaxed text-text-secondary">
               See how your resume lines up with this role, what to emphasize, and what to address.
-              Analyzing shares your resume summary with the assistant only.
+              Analyzing sends your resume summary to Student Support; nothing is sent to the employer.
             </p>
           </div>
           <span className="shrink-0 rounded-full bg-bg-surface px-2 py-0.5 text-[9px] font-semibold uppercase tracking-[0.08em] text-text-secondary">
@@ -209,7 +209,7 @@ export default function JobFitRead({
           Analyze my fit
         </button>
         <p className="mt-2 text-[10px] leading-relaxed text-text-secondary">
-          Shares a summary of your master resume with the assistant only.
+          Sends a summary of your master resume to Student Support. Nothing is sent to the employer.
         </p>
       </section>
     );

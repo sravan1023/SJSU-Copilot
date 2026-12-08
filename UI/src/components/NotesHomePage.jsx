@@ -595,6 +595,10 @@ export default function NotesHomePage({
             </p>
           )}
         </section>
+
+        <p className="mt-10 text-xs text-text-secondary">
+          Notes are yours. Student Support reads them only when you ask.
+        </p>
       </div>
 
       {(menuFor || folderMenuFor) && (

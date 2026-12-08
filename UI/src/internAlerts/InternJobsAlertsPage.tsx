@@ -1147,7 +1147,7 @@ export default function InternJobsAlertsPage({
           )}
 
           <p className="mt-10 border-t border-border-color pt-4 text-[12px] leading-relaxed text-text-secondary">
-            Apply directly on the employer&apos;s site.
+            Student Support links to each employer&apos;s application and never submits one for you.
             Saved roles and your pipeline stay in this browser.
           </p>
         </div>

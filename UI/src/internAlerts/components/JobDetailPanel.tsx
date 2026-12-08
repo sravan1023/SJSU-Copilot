@@ -218,6 +218,10 @@ export default function JobDetailPanel({
               </button>
             )}
           </div>
+          <p className="mt-3 text-[10px] leading-relaxed text-text-secondary">
+            Student Support links to the employer&apos;s application and never submits one for you. Your
+            status stays in this browser.
+          </p>
         </footer>
       </div>
     </dialog>
