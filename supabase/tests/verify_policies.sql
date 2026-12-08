@@ -1438,3 +1438,178 @@ select pg_temp.expect_rows('snapshot c...07 holds exactly the four valid section
 select pg_temp.expect_rows('each stored section kept the count its producer stated',
   $q$select 1 from public.reg_class_sections where snapshot_id = 'c0000000-0000-4000-8000-000000000007' and (class_number, meeting_count) in ((41011, 1), (41012, 1), (41013, 2), (41014, 2))$q$,
   4, 'service_role');
+
+\echo ''
+\echo '=== 25. Notes and folders are private to their account (20261207000100) ==='
+select pg_temp.expect_rows('alice creates a folder (user_id defaults to her)',
+  $q$insert into public.note_folders (id, name) values ('f0000000-0000-4000-8000-0000000000a1', 'CS 147')$q$,
+  1, 'authenticated', '11111111-1111-1111-1111-111111111111');
+select pg_temp.expect_rows('bob creates a folder',
+  $q$insert into public.note_folders (id, name) values ('f0000000-0000-4000-8000-0000000000b1', 'Bob folder')$q$,
+  1, 'authenticated', '22222222-2222-2222-2222-222222222222');
+select pg_temp.expect_rows('alice creates a note in her folder',
+  $q$insert into public.notes (id, folder_id, title, body) values ('e0000000-0000-4000-8000-0000000000a1', 'f0000000-0000-4000-8000-0000000000a1', 'Lecture', 'cache misses')$q$,
+  1, 'authenticated', '11111111-1111-1111-1111-111111111111');
+select pg_temp.expect_rows('alice creates her General note',
+  $q$insert into public.notes (id, title, is_general) values ('e0000000-0000-4000-8000-0000000000a2', 'General', true)$q$,
+  1, 'authenticated', '11111111-1111-1111-1111-111111111111');
+select pg_temp.expect_rows('bob can have his own General note',
+  $q$insert into public.notes (title, is_general) values ('General', true)$q$,
+  1, 'authenticated', '22222222-2222-2222-2222-222222222222');
+select pg_temp.expect_violation('a second General note for one account is rejected',
+  $q$insert into public.notes (title, is_general) values ('General', true)$q$,
+  '23505', 'notes_one_general_per_user', 'authenticated', '11111111-1111-1111-1111-111111111111');
+select pg_temp.expect_rows('alice reads her own notes',
+  $q$select 1 from public.notes$q$,
+  2, 'authenticated', '11111111-1111-1111-1111-111111111111');
+select pg_temp.expect('anon cannot read notes',
+  $q$select 1 from public.notes$q$,
+  true, 'anon');
+select pg_temp.expect('anon cannot delete from notes',
+  $q$delete from public.notes$q$,
+  true, 'anon');
+select pg_temp.expect('anon cannot read note_folders',
+  $q$select 1 from public.note_folders$q$,
+  true, 'anon');
+select pg_temp.expect('anon cannot delete from note_folders',
+  $q$delete from public.note_folders$q$,
+  true, 'anon');
+select pg_temp.expect('anon cannot insert a note',
+  $q$insert into public.notes (user_id, title) values ('11111111-1111-1111-1111-111111111111', 'x')$q$,
+  true, 'anon');
+select pg_temp.expect_rows('bob cannot read alice''s notes',
+  $q$select 1 from public.notes where user_id = '11111111-1111-1111-1111-111111111111'$q$,
+  0, 'authenticated', '22222222-2222-2222-2222-222222222222');
+select pg_temp.expect_rows('bob cannot read alice''s folders',
+  $q$select 1 from public.note_folders where user_id = '11111111-1111-1111-1111-111111111111'$q$,
+  0, 'authenticated', '22222222-2222-2222-2222-222222222222');
+select pg_temp.expect_rows('bob cannot edit alice''s note',
+  $q$update public.notes set body = 'stolen' where id = 'e0000000-0000-4000-8000-0000000000a1'$q$,
+  0, 'authenticated', '22222222-2222-2222-2222-222222222222');
+select pg_temp.expect_rows('bob cannot delete alice''s note',
+  $q$delete from public.notes where id = 'e0000000-0000-4000-8000-0000000000a1'$q$,
+  0, 'authenticated', '22222222-2222-2222-2222-222222222222');
+select pg_temp.expect_rows('bob cannot rename alice''s folder',
+  $q$update public.note_folders set name = 'stolen' where id = 'f0000000-0000-4000-8000-0000000000a1'$q$,
+  0, 'authenticated', '22222222-2222-2222-2222-222222222222');
+select pg_temp.expect_rows('bob cannot delete alice''s folder',
+  $q$delete from public.note_folders where id = 'f0000000-0000-4000-8000-0000000000a1'$q$,
+  0, 'authenticated', '22222222-2222-2222-2222-222222222222');
+select pg_temp.expect('bob cannot insert a note as alice',
+  $q$insert into public.notes (user_id, title) values ('11111111-1111-1111-1111-111111111111', 'planted')$q$,
+  true, 'authenticated', '22222222-2222-2222-2222-222222222222');
+select pg_temp.expect('bob cannot insert a folder as alice',
+  $q$insert into public.note_folders (user_id, name) values ('11111111-1111-1111-1111-111111111111', 'planted')$q$,
+  true, 'authenticated', '22222222-2222-2222-2222-222222222222');
+select pg_temp.expect('alice cannot hand her note to bob',
+  $q$update public.notes set user_id = '22222222-2222-2222-2222-222222222222', folder_id = null where id = 'e0000000-0000-4000-8000-0000000000a1'$q$,
+  true, 'authenticated', '11111111-1111-1111-1111-111111111111');
+select pg_temp.expect_violation('bob cannot file a note in alice''s folder',
+  $q$insert into public.notes (folder_id, title) values ('f0000000-0000-4000-8000-0000000000a1', 'x')$q$,
+  '23503', 'notes_folder_owner_fkey', 'authenticated', '22222222-2222-2222-2222-222222222222');
+select pg_temp.expect_violation('alice cannot move her note into bob''s folder',
+  $q$update public.notes set folder_id = 'f0000000-0000-4000-8000-0000000000b1' where id = 'e0000000-0000-4000-8000-0000000000a1'$q$,
+  '23503', 'notes_folder_owner_fkey', 'authenticated', '11111111-1111-1111-1111-111111111111');
+select pg_temp.expect_violation('the General note cannot be filed in a folder',
+  $q$update public.notes set folder_id = 'f0000000-0000-4000-8000-0000000000a1' where id = 'e0000000-0000-4000-8000-0000000000a2'$q$,
+  '23514', 'notes_general_is_unfiled', 'authenticated', '11111111-1111-1111-1111-111111111111');
+select pg_temp.expect_violation('an oversized body is rejected',
+  $q$update public.notes set body = repeat('a', 200001) where id = 'e0000000-0000-4000-8000-0000000000a1'$q$,
+  '23514', 'notes_body_check', 'authenticated', '11111111-1111-1111-1111-111111111111');
+select pg_temp.expect_rows('a body at the size limit is stored',
+  $q$update public.notes set body = repeat('a', 200000) where id = 'e0000000-0000-4000-8000-0000000000a2'$q$,
+  1, 'authenticated', '11111111-1111-1111-1111-111111111111');
+select pg_temp.expect_violation('an empty title is rejected',
+  $q$update public.notes set title = '' where id = 'e0000000-0000-4000-8000-0000000000a1'$q$,
+  '23514', 'notes_title_check', 'authenticated', '11111111-1111-1111-1111-111111111111');
+select pg_temp.expect_violation('an empty folder name is rejected',
+  $q$update public.note_folders set name = '' where id = 'f0000000-0000-4000-8000-0000000000a1'$q$,
+  '23514', 'note_folders_name_check', 'authenticated', '11111111-1111-1111-1111-111111111111');
+update public.notes set updated_at = '2000-01-01' where id = 'e0000000-0000-4000-8000-0000000000a1';
+select pg_temp.expect_rows('alice moves her note out of the folder',
+  $q$update public.notes set folder_id = null where id = 'e0000000-0000-4000-8000-0000000000a1'$q$,
+  1, 'authenticated', '11111111-1111-1111-1111-111111111111');
+select pg_temp.expect_rows('alice moves it back',
+  $q$update public.notes set folder_id = 'f0000000-0000-4000-8000-0000000000a1' where id = 'e0000000-0000-4000-8000-0000000000a1'$q$,
+  1, 'authenticated', '11111111-1111-1111-1111-111111111111');
+select pg_temp.expect_rows('moving a note does not change updated_at',
+  $q$select 1 from public.notes where id = 'e0000000-0000-4000-8000-0000000000a1' and updated_at = '2000-01-01'$q$,
+  1, 'authenticated', '11111111-1111-1111-1111-111111111111');
+select pg_temp.expect_rows('alice deletes her folder',
+  $q$delete from public.note_folders where id = 'f0000000-0000-4000-8000-0000000000a1'$q$,
+  1, 'authenticated', '11111111-1111-1111-1111-111111111111');
+select pg_temp.expect_rows('its note survives, unfiled and still hers',
+  $q$select 1 from public.notes where id = 'e0000000-0000-4000-8000-0000000000a1' and folder_id is null and user_id = '11111111-1111-1111-1111-111111111111'$q$,
+  1, 'authenticated', '11111111-1111-1111-1111-111111111111');
+select pg_temp.expect_rows('deleting a folder does not change updated_at',
+  $q$select 1 from public.notes where id = 'e0000000-0000-4000-8000-0000000000a1' and updated_at = '2000-01-01'$q$,
+  1, 'authenticated', '11111111-1111-1111-1111-111111111111');
+select pg_temp.expect_rows('alice edits the note',
+  $q$update public.notes set body = 'edited' where id = 'e0000000-0000-4000-8000-0000000000a1'$q$,
+  1, 'authenticated', '11111111-1111-1111-1111-111111111111');
+select pg_temp.expect_rows('editing the body bumps updated_at',
+  $q$select 1 from public.notes where id = 'e0000000-0000-4000-8000-0000000000a1' and updated_at > '2000-01-01'$q$,
+  1, 'authenticated', '11111111-1111-1111-1111-111111111111');
+DO $$
+DECLARE bad text;
+BEGIN
+  SELECT string_agg(r || ' ' || p || ' ' || t, ', ') INTO bad
+    FROM unnest(array['anon','authenticated']) r,
+         unnest(array['public.notes','public.note_folders']) t,
+         unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']) p
+   WHERE has_table_privilege(r, t, p)
+     AND NOT (r = 'authenticated' AND p IN ('SELECT','INSERT','UPDATE','DELETE'));
+  IF bad IS NULL THEN RAISE NOTICE '  ok   notes tables grant nothing beyond authenticated CRUD';
+  ELSE RAISE NOTICE '  FAIL extra privileges on notes tables: %', bad; END IF;
+END $$;
+DO $$
+DECLARE n int;
+BEGIN
+  INSERT INTO auth.users(id, email) VALUES ('44444444-4444-4444-4444-444444444444', 'dave@sjsu.edu');
+  INSERT INTO public.note_folders (id, user_id, name) VALUES ('f0000000-0000-4000-8000-0000000000d1', '44444444-4444-4444-4444-444444444444', 'f');
+  INSERT INTO public.notes (user_id, folder_id, title) VALUES ('44444444-4444-4444-4444-444444444444', 'f0000000-0000-4000-8000-0000000000d1', 'n');
+  DELETE FROM auth.users WHERE id = '44444444-4444-4444-4444-444444444444';
+  SELECT (SELECT count(*) FROM public.notes WHERE user_id = '44444444-4444-4444-4444-444444444444')
+       + (SELECT count(*) FROM public.note_folders WHERE user_id = '44444444-4444-4444-4444-444444444444') INTO n;
+  IF n = 0 THEN RAISE NOTICE '  ok   deleting an account removes its notes and folders';
+  ELSE RAISE NOTICE '  FAIL % rows left after account deletion', n; END IF;
+EXCEPTION WHEN others THEN RAISE NOTICE '  FAIL account deletion with notes: %', sqlerrm;
+END $$;
+
+\echo ''
+\echo '=== 26. Resumes are private to their account (20261204000100) ==='
+select pg_temp.expect_rows('alice creates her master resume',
+  $q$insert into public.resumes (id, content) values ('e1000000-0000-4000-8000-0000000000a1', '{"name":"Alice"}')$q$,
+  1, 'authenticated', '11111111-1111-1111-1111-111111111111');
+select pg_temp.expect_rows('alice reads her resume',
+  $q$select 1 from public.resumes$q$,
+  1, 'authenticated', '11111111-1111-1111-1111-111111111111');
+select pg_temp.expect_rows('bob cannot read alice''s resume',
+  $q$select 1 from public.resumes$q$,
+  0, 'authenticated', '22222222-2222-2222-2222-222222222222');
+select pg_temp.expect_rows('bob cannot edit alice''s resume',
+  $q$update public.resumes set name = 'stolen' where id = 'e1000000-0000-4000-8000-0000000000a1'$q$,
+  0, 'authenticated', '22222222-2222-2222-2222-222222222222');
+select pg_temp.expect_rows('bob cannot delete alice''s resume',
+  $q$delete from public.resumes where id = 'e1000000-0000-4000-8000-0000000000a1'$q$,
+  0, 'authenticated', '22222222-2222-2222-2222-222222222222');
+select pg_temp.expect('bob cannot insert a resume as alice',
+  $q$insert into public.resumes (user_id) values ('11111111-1111-1111-1111-111111111111')$q$,
+  true, 'authenticated', '22222222-2222-2222-2222-222222222222');
+select pg_temp.expect('a signed-in user cannot truncate resumes',
+  $q$truncate public.resumes$q$,
+  true, 'authenticated', '22222222-2222-2222-2222-222222222222');
+select pg_temp.expect('anon cannot read resumes',
+  $q$select 1 from public.resumes$q$,
+  true, 'anon');
+DO $$
+DECLARE bad text;
+BEGIN
+  SELECT string_agg(r || ' ' || p, ', ') INTO bad
+    FROM unnest(array['anon','authenticated']) r,
+         unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']) p
+   WHERE has_table_privilege(r, 'public.resumes', p)
+     AND NOT (r = 'authenticated' AND p IN ('SELECT','INSERT','UPDATE','DELETE'));
+  IF bad IS NULL THEN RAISE NOTICE '  ok   resumes grants nothing beyond authenticated CRUD';
+  ELSE RAISE NOTICE '  FAIL extra privileges on resumes: %', bad; END IF;
+END $$;
