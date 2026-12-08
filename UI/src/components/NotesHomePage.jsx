@@ -1,16 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowRight,
   Check,
+  ChevronDown,
   FileText,
   Folder,
   FolderPlus,
   MoreHorizontal,
   Pencil,
+  Pin,
   Plus,
   Search,
   Sparkles,
   Trash2,
+  X,
 } from 'lucide-react';
 import {
   GENERAL_KEY,
@@ -20,19 +22,14 @@ import {
   preview,
   relativeTime,
   searchSnippet,
-  wordCount,
 } from '../services/notebookStore';
 import NotesAskPanel from './NotesAskPanel';
 
-// The Notes landing surface: a General scratchpad, the student's notes, and
-// folders that group notes by class or subject. Notes are rows, not cards.
-// Nothing here edits note bodies — rows open the document page.
-
 const OUTLINE_BUTTON =
-  'inline-flex h-9 items-center justify-center gap-1.5 rounded-md border border-border-color bg-bg-surface px-3 text-xs font-medium text-text-secondary shadow-sm transition-colors hover:bg-bg-hover hover:text-text-primary';
+  'inline-flex min-h-9 items-center justify-center gap-1.5 rounded-md border border-border-color bg-bg-surface px-3 text-sm font-medium text-text-secondary hover:bg-bg-hover hover:text-text-primary focus-visible:outline-2 focus-visible:outline-primary';
 
 const BRAND_BUTTON =
-  'inline-flex h-9 items-center justify-center gap-1.5 rounded-md bg-brand px-3 text-xs font-medium text-on-brand transition-colors hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-40';
+  'inline-flex min-h-9 items-center justify-center gap-1.5 rounded-md bg-brand px-3 text-sm font-medium text-on-brand hover:bg-brand-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40';
 
 const GHOST_BUTTON =
   'inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary';
@@ -44,35 +41,10 @@ function itemTime(item) {
   return Date.parse(item.updatedAt) || 0;
 }
 
-function GroupHeader({ id, kind = 'folder', title, hint, count, children }) {
-  return (
-    <div className="flex items-center gap-2">
-      {kind === 'file' ? (
-        <FileText size={15} className="shrink-0 text-text-secondary" aria-hidden="true" />
-      ) : (
-        <Folder size={15} className="shrink-0 text-text-secondary" aria-hidden="true" />
-      )}
-      <h2 id={id} className="truncate text-sm font-semibold text-text-primary">
-        {title}
-      </h2>
-      {typeof count === 'number' && (
-        <span className="text-xs text-text-secondary">{count}</span>
-      )}
-      {hint && (
-        <span className="rounded-full bg-bg-hover px-1.5 py-0.5 text-[10px] font-medium text-text-secondary">
-          {hint}
-        </span>
-      )}
-      {children && <div className="ml-auto flex items-center gap-1">{children}</div>}
-    </div>
-  );
-}
-
 function NoteRow({
   item,
   folderName,
   query,
-  showFolder,
   menuOpen,
   onOpen,
   onToggleMenu,
@@ -81,47 +53,38 @@ function NoteRow({
   onMove,
   onDelete,
 }) {
-  const words = wordCount(item.text);
+  const isGeneral = item.kind === 'general';
+  const Icon = isGeneral ? Pin : FileText;
   const needle = query.trim().toLowerCase();
   const bodyMatches = needle && plainText(item.text).toLowerCase().includes(needle);
   const body = bodyMatches ? searchSnippet(item.text, query) : preview(item.text, 140);
 
   return (
-    <li className="group relative flex items-center gap-3 px-3 py-3 transition-colors first:rounded-t-xl last:rounded-b-xl hover:bg-bg-hover sm:px-4">
-      <FileText size={16} className="shrink-0 text-text-secondary" aria-hidden="true" />
-
+    <li className="group relative flex items-center gap-2 border-b border-border-color hover:bg-bg-hover/60 sm:gap-3">
       <button
         type="button"
         onClick={onOpen}
         aria-label={`Open ${item.title}`}
-        className="min-w-0 flex-1 rounded-sm text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        className="flex min-w-0 flex-1 items-start gap-3 rounded-sm py-3 pl-1 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
       >
-        <span className="flex min-w-0 items-center gap-2">
-          <span className="truncate text-sm font-medium text-text-primary">{item.title}</span>
-          {item.kind === 'general' && (
-            <span className="shrink-0 rounded-full bg-bg-hover px-1.5 py-0.5 text-[10px] font-medium text-text-secondary">
-              Scratchpad
-            </span>
-          )}
-        </span>
-        <span className="mt-0.5 block truncate text-xs text-text-secondary">
-          {body || 'No notes yet.'}
+        <Icon size={16} className={`mt-0.5 shrink-0 ${isGeneral ? 'text-primary' : 'text-text-secondary'}`} aria-hidden="true" />
+        <span className="min-w-0 flex-1">
+          <span className="flex min-w-0 items-baseline gap-2">
+            <span className="truncate text-sm font-semibold text-text-primary">{item.title}</span>
+            {isGeneral && <span className="shrink-0 text-xs text-text-secondary">Scratchpad</span>}
+          </span>
+          <span className="mt-1 block truncate text-xs text-text-secondary">
+            {folderName && <span className="font-medium text-text-secondary">{folderName}{body && ' · '}</span>}
+            {body || (isGeneral ? 'Quick notes and drafts' : !folderName && 'Empty note')}
+          </span>
         </span>
       </button>
 
-      <div className="hidden shrink-0 items-center gap-2 text-[11px] text-text-secondary md:flex">
-        {showFolder && folderName && (
-          <span className="max-w-32 truncate rounded-full bg-bg-hover px-2 py-0.5">
-            {folderName}
-          </span>
-        )}
-        {item.updatedAt && <span>{relativeTime(item.updatedAt)}</span>}
-        <span>
-          {words} {words === 1 ? 'word' : 'words'}
-        </span>
+      <div className="hidden w-20 shrink-0 text-right text-xs text-text-secondary sm:block">
+        {item.updatedAt && <time dateTime={item.updatedAt}>{relativeTime(item.updatedAt)}</time>}
       </div>
 
-      {item.kind !== 'general' && (
+      {isGeneral ? <div aria-hidden="true" className="hidden w-8 sm:block" /> : (
         <div className="relative shrink-0">
           <button
             type="button"
@@ -135,9 +98,6 @@ function NoteRow({
 
           {menuOpen && (
             <div className="absolute right-0 top-full z-30 mt-1 w-48 rounded-lg border border-border-color bg-bg-surface p-1 shadow-2xl">
-              <button type="button" onClick={onOpen} className={MENU_ITEM}>
-                <ArrowRight size={14} aria-hidden="true" /> Open
-              </button>
               {onAsk && (
                 <button type="button" onClick={onAsk} className={MENU_ITEM}>
                   <Sparkles size={14} aria-hidden="true" /> Ask about this note
@@ -166,20 +126,10 @@ function NoteRow({
   );
 }
 
-function NoteList({ items, rowProps }) {
-  return (
-    <ul className="mt-2 divide-y divide-border-color rounded-xl border border-border-color bg-bg-surface">
-      {items.map((item) => (
-        <NoteRow key={item.key} {...rowProps(item)} />
-      ))}
-    </ul>
-  );
-}
-
-function FolderSection({
+function FolderRow({
   folder,
-  items,
-  rowProps,
+  selected,
+  onSelect,
   folderMenuOpen,
   onToggleFolderMenu,
   onNewNote,
@@ -187,109 +137,41 @@ function FolderSection({
   onDeleteFolder,
 }) {
   return (
-    <section className="mt-6" aria-labelledby={`folder-${folder.id}`}>
-      <GroupHeader id={`folder-${folder.id}`} title={folder.name} count={items.length}>
+    <li className="flex items-center justify-between gap-2 border-b border-border-color last:border-b-0">
+      <button type="button" aria-pressed={selected} onClick={onSelect}
+        className={`flex min-h-10 min-w-0 flex-1 items-center gap-2 rounded-sm px-1 text-left text-sm focus-visible:outline-2 focus-visible:outline-primary ${selected ? 'font-semibold text-primary' : 'text-text-primary hover:bg-bg-hover'}`}>
+        <Folder size={15} className="shrink-0" aria-hidden="true" />
+        <span className="truncate">{folder.name}</span>
+      </button>
+      <div className="relative">
         <button
           type="button"
-          onClick={onNewNote}
-          title={`New note in ${folder.name}`}
-          aria-label={`New note in ${folder.name}`}
+          onClick={onToggleFolderMenu}
+          aria-label={`Folder actions for ${folder.name}`}
+          aria-expanded={folderMenuOpen}
           className={GHOST_BUTTON}
         >
-          <Plus size={16} />
+          <MoreHorizontal size={16} />
         </button>
-        <div className="relative">
-          <button
-            type="button"
-            onClick={onToggleFolderMenu}
-            aria-label={`Folder actions for ${folder.name}`}
-            aria-expanded={folderMenuOpen}
-            className={GHOST_BUTTON}
-          >
-            <MoreHorizontal size={16} />
-          </button>
-          {folderMenuOpen && (
-            <div className="absolute right-0 top-full z-30 mt-1 w-44 rounded-lg border border-border-color bg-bg-surface p-1 shadow-2xl">
-              <button type="button" onClick={onNewNote} className={MENU_ITEM}>
-                <Plus size={14} aria-hidden="true" /> New note
-              </button>
-              <button type="button" onClick={onRenameFolder} className={MENU_ITEM}>
-                <Pencil size={14} aria-hidden="true" /> Rename folder
-              </button>
-              <button
-                type="button"
-                onClick={onDeleteFolder}
-                className={`${MENU_ITEM} text-danger hover:bg-danger-soft`}
-              >
-                <Trash2 size={14} aria-hidden="true" /> Delete folder
-              </button>
-            </div>
-          )}
-        </div>
-      </GroupHeader>
-
-      {items.length ? (
-        <NoteList items={items} rowProps={rowProps} />
-      ) : (
-        <div className="mt-2 flex items-center justify-between gap-3 rounded-xl border border-dashed border-border-color px-4 py-3">
-          <p className="text-xs text-text-secondary">No notes in this folder yet.</p>
-          <button
-            type="button"
-            onClick={onNewNote}
-            className="text-xs font-medium text-primary hover:underline"
-          >
-            Add one
-          </button>
-        </div>
-      )}
-    </section>
-  );
-}
-
-function ContinueWriting({ item, folderName, onOpen }) {
-  const words = wordCount(item.text);
-
-  return (
-    <section aria-label="Continue writing" className="mt-6">
-      <div className="relative flex items-center gap-4 overflow-hidden rounded-xl border border-border-color bg-bg-surface px-4 py-3 shadow-sm sm:px-5">
-        <button
-          type="button"
-          onClick={onOpen}
-          aria-label={`Continue ${item.title}`}
-          className="absolute inset-0 z-0 rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-        />
-
-        <span className="pointer-events-none relative flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary">
-          <FileText size={17} aria-hidden="true" />
-        </span>
-
-        <div className="pointer-events-none relative min-w-0 flex-1">
-          <p className="text-[10px] font-semibold uppercase tracking-widest text-text-secondary">
-            Continue writing
-          </p>
-          <div className="mt-0.5 flex min-w-0 items-center gap-2">
-            <h2 className="truncate text-sm font-semibold text-text-primary">{item.title}</h2>
-            {folderName && (
-              <span className="hidden max-w-36 shrink-0 truncate rounded-full bg-bg-hover px-2 py-0.5 text-[10px] font-medium text-text-secondary sm:inline">
-                {folderName}
-              </span>
-            )}
+        {folderMenuOpen && (
+          <div className="absolute right-0 top-full z-30 mt-1 w-44 rounded-lg border border-border-color bg-bg-surface p-1 shadow-2xl">
+            <button type="button" onClick={onNewNote} className={MENU_ITEM}>
+              <Plus size={14} aria-hidden="true" /> New note
+            </button>
+            <button type="button" onClick={onRenameFolder} className={MENU_ITEM}>
+              <Pencil size={14} aria-hidden="true" /> Rename folder
+            </button>
+            <button
+              type="button"
+              onClick={onDeleteFolder}
+              className={`${MENU_ITEM} text-danger hover:bg-danger-soft`}
+            >
+              <Trash2 size={14} aria-hidden="true" /> Delete folder
+            </button>
           </div>
-          <p className="truncate text-xs text-text-secondary">{preview(item.text, 160)}</p>
-        </div>
-
-        <div className="pointer-events-none relative hidden shrink-0 items-center gap-3 text-[11px] text-text-secondary sm:flex">
-          {item.updatedAt && <span>{relativeTime(item.updatedAt)}</span>}
-          <span>
-            {words} {words === 1 ? 'word' : 'words'}
-          </span>
-        </div>
-
-        <span className="pointer-events-none relative hidden shrink-0 items-center gap-1 text-xs font-medium text-primary sm:inline-flex">
-          Open <ArrowRight size={14} aria-hidden="true" />
-        </span>
+        )}
       </div>
-    </section>
+    </li>
   );
 }
 
@@ -333,6 +215,8 @@ export default function NotesHomePage({
   const [query, setQuery] = useState('');
   const [menuFor, setMenuFor] = useState(null);
   const [folderMenuFor, setFolderMenuFor] = useState(null);
+  const [foldersOpen, setFoldersOpen] = useState(false);
+  const [selectedFolderId, setSelectedFolderId] = useState(null);
   const [renameTarget, setRenameTarget] = useState(null);
   const [renameValue, setRenameValue] = useState('');
   const [deleteTarget, setDeleteTarget] = useState(null);
@@ -343,6 +227,7 @@ export default function NotesHomePage({
   const [askOpen, setAskOpen] = useState(false);
   const [askNoteKey, setAskNoteKey] = useState(null);
   const searchRef = useRef(null);
+  const foldersRef = useRef(null);
 
   const items = useMemo(() => {
     const list = [
@@ -377,7 +262,8 @@ export default function NotesHomePage({
     [folders]
   );
 
-  const general = items.find((item) => item.kind === 'general');
+  const [general] = items;
+  const activeFolder = folderById.get(selectedFolderId);
 
   const sortedNotebooks = useMemo(
     () =>
@@ -389,7 +275,7 @@ export default function NotesHomePage({
 
   const allCandidates = useMemo(() => {
     const list = [];
-    if ((generalNotes || '').trim()) {
+    if (plainText(generalNotes).trim()) {
       list.push({
         key: GENERAL_KEY,
         label: 'General',
@@ -398,7 +284,7 @@ export default function NotesHomePage({
       });
     }
     for (const item of sortedNotebooks) {
-      if (!item.text.trim()) continue;
+      if (!plainText(item.text).trim()) continue;
       const folderName = item.folderId
         ? folderById.get(item.folderId)?.name || ''
         : '';
@@ -427,72 +313,20 @@ export default function NotesHomePage({
     };
   }, [askNoteKey, items, folderById]);
 
-  const folderGroups = useMemo(
-    () =>
-      folders.map((folder) => ({
-        folder,
-        items: sortedNotebooks.filter((item) => item.folderId === folder.id),
-      })),
-    [folders, sortedNotebooks]
-  );
-
-  const unfiled = useMemo(
-    () =>
-      sortedNotebooks.filter(
-        (item) => !item.folderId || !folderById.has(item.folderId)
-      ),
-    [sortedNotebooks, folderById]
-  );
-
-  const totalWords = useMemo(
-    () => items.reduce((sum, item) => sum + wordCount(item.text), 0),
-    [items]
-  );
-
+  const hasWrittenNotes = allCandidates.length > 0;
   const needle = query.trim().toLowerCase();
 
-  const searchResults = useMemo(() => {
-    if (!needle) return [];
-    return items
-      .filter((item) => {
-        const folderName = item.folderId
-          ? folderById.get(item.folderId)?.name || ''
-          : '';
-        return (
-          item.title.toLowerCase().includes(needle) ||
-          plainText(item.text).toLowerCase().includes(needle) ||
-          folderName.toLowerCase().includes(needle)
-        );
-      })
-      .sort((a, b) => {
-        if (a.kind === 'general') return -1;
-        if (b.kind === 'general') return 1;
-        return itemTime(b) - itemTime(a);
-      });
-  }, [items, needle, folderById]);
-
-  const recent = useMemo(() => {
-    if (needle) return null;
-    const written = items.filter((item) => item.text.trim());
-    if (written.length < 2) return null;
-    return [...written].sort((a, b) => itemTime(b) - itemTime(a))[0];
-  }, [items, needle]);
-
-  const summary = needle
-    ? `${searchResults.length} of ${items.length} ${
-        items.length === 1 ? 'note' : 'notes'
-      }`
-    : [
-        `${items.length} ${items.length === 1 ? 'note' : 'notes'}`,
-        folders.length
-          ? `${folders.length} ${folders.length === 1 ? 'folder' : 'folders'}`
-          : '',
-        totalWords
-          ? `${totalWords.toLocaleString()} ${totalWords === 1 ? 'word' : 'words'}`
-          : '',
-      ]
-        .filter(Boolean)
-        .join(' · ');
+  const visibleNotes = useMemo(() => {
+    const list = activeFolder
+      ? sortedNotebooks.filter((item) => item.folderId === activeFolder.id)
+      : [general, ...sortedNotebooks];
+    if (!needle) return list;
+    return list.filter((item) => (
+      item.title.toLowerCase().includes(needle) ||
+      plainText(item.text).toLowerCase().includes(needle) ||
+      folderById.get(item.folderId)?.name.toLowerCase().includes(needle)
+    ));
+  }, [activeFolder, folderById, general, needle, sortedNotebooks]);
 
   // Cmd/Ctrl+K focuses the inline search on this surface; the document page
   // keeps its own quick-switch palette.
@@ -504,7 +338,7 @@ export default function NotesHomePage({
       }
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'j') {
         event.preventDefault();
-        if (totalWords > 0) {
+        if (hasWrittenNotes) {
           setAskNoteKey(null);
           setAskOpen(true);
         }
@@ -517,16 +351,15 @@ export default function NotesHomePage({
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [query, totalWords]);
+  }, [query, hasWrittenNotes]);
 
   const folderNameFor = (item) =>
     item.folderId ? folderById.get(item.folderId)?.name || '' : '';
 
   const rowProps = (item) => ({
     item,
-    folderName: folderNameFor(item),
+    folderName: activeFolder ? '' : folderNameFor(item),
     query,
-    showFolder: Boolean(needle),
     menuOpen: menuFor === item.key,
     onOpen: () => {
       setMenuFor(null);
@@ -536,11 +369,11 @@ export default function NotesHomePage({
       setFolderMenuFor(null);
       setMenuFor((current) => (current === item.key ? null : item.key));
     },
-    onAsk: () => {
+    onAsk: plainText(item.text).trim() ? () => {
       setMenuFor(null);
       setAskNoteKey(item.key);
       setAskOpen(true);
-    },
+    } : undefined,
     onRename: () => {
       setMenuFor(null);
       setRenameTarget({ kind: 'notebook', id: item.key, title: item.title });
@@ -603,190 +436,124 @@ export default function NotesHomePage({
       aria-labelledby="notes-home-title"
       className="h-full min-h-0 min-w-0 flex-1 overflow-y-auto bg-bg-main text-text-primary"
     >
-      <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 md:px-10 md:py-10">
-        <header>
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <div>
-              <h1 id="notes-home-title" className="text-3xl font-bold tracking-tight">
-                Notes
-              </h1>
-              <p className="mt-1 text-sm text-text-secondary">{summary}</p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="relative w-full sm:w-56">
-                <Search
-                  size={15}
-                  className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-text-secondary"
-                  aria-hidden="true"
-                />
-                <input
-                  ref={searchRef}
-                  value={query}
-                  onChange={(event) => {
-                    setQuery(event.target.value);
-                    setMenuFor(null);
-                    setFolderMenuFor(null);
-                  }}
-                  placeholder="Search notes…"
-                  aria-label="Search notes"
-                  className="h-9 w-full rounded-md border border-border-color bg-bg-surface pl-8 pr-3 text-sm text-text-primary outline-none placeholder:text-text-secondary/70 focus:border-primary"
-                />
-              </div>
-              <button
-                type="button"
-                onClick={() => onNewNotebook?.()}
-                className={BRAND_BUTTON}
-              >
-                <Plus size={15} aria-hidden="true" /> New note
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setAskNoteKey(null);
-                  setAskOpen(true);
-                }}
-                disabled={totalWords === 0}
-                title="Ask across your notes (⌘J)"
-                className={OUTLINE_BUTTON}
-              >
-                <Sparkles size={14} aria-hidden="true" /> Ask my notes
-              </button>
-            </div>
+      <div className="mx-auto w-full max-w-3xl px-4 pb-10 pt-6 sm:px-8 sm:pt-9">
+        <header className="flex items-center justify-between gap-3">
+          <div>
+            <h1 id="notes-home-title" className="font-display text-3xl font-semibold tracking-tight">Notes</h1>
+            <p className="mt-1 text-xs text-text-secondary">Saved on this device</p>
           </div>
+          <button type="button" onClick={() => onNewNotebook?.(activeFolder?.id)} className={BRAND_BUTTON}>
+            <Plus size={16} aria-hidden="true" /> New note
+          </button>
         </header>
 
-        {recent && (
-          <ContinueWriting
-            item={recent}
-            folderName={folderNameFor(recent)}
-            onOpen={() => onOpenNotebook?.(recent.key)}
-          />
-        )}
-
-        <div className="mt-8 flex items-center justify-between gap-3">
-          <h2 className="text-sm font-semibold text-text-primary">
-            {needle ? 'Search results' : 'Your notes'}
-          </h2>
-          <button type="button" onClick={openCreateFolder} className={OUTLINE_BUTTON}>
-            <FolderPlus size={15} aria-hidden="true" /> New folder
-          </button>
+        <div className="mt-5 flex flex-col gap-2 sm:mt-6 sm:flex-row sm:items-center sm:gap-3">
+          <div className="relative min-w-0 flex-1">
+            <Search size={16} className="pointer-events-none absolute left-3 top-3 text-text-secondary" aria-hidden="true" />
+            <input
+              ref={searchRef}
+              type="search"
+              value={query}
+              onChange={(event) => {
+                setQuery(event.target.value);
+                setMenuFor(null);
+                setFolderMenuFor(null);
+              }}
+              placeholder={activeFolder ? 'Search this folder…' : 'Search notes…'}
+              aria-label="Search notes"
+              className="h-10 w-full rounded-md border border-border-color bg-bg-surface pl-9 pr-3 text-sm text-text-primary placeholder:text-text-secondary focus-visible:outline-2 focus-visible:outline-primary"
+            />
+          </div>
+          <div className="flex shrink-0 items-center gap-3">
+            <button ref={foldersRef} type="button" aria-expanded={foldersOpen} aria-controls="notes-home-folders"
+              onClick={() => {
+                setFoldersOpen(!foldersOpen);
+                setMenuFor(null);
+                setFolderMenuFor(null);
+              }}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-md px-1 text-sm font-medium text-text-secondary hover:text-text-primary focus-visible:outline-2 focus-visible:outline-primary">
+              <Folder size={15} aria-hidden="true" /> Folders
+              <ChevronDown size={13} aria-hidden="true" className={foldersOpen ? 'rotate-180' : undefined} />
+            </button>
+            {hasWrittenNotes && (
+              <button type="button" onClick={() => { setAskNoteKey(null); setAskOpen(true); }}
+                className="rounded-md px-1 py-2 text-sm font-medium text-text-secondary hover:text-text-primary focus-visible:outline-2 focus-visible:outline-primary">
+                Ask all notes
+              </button>
+            )}
+          </div>
         </div>
 
-        {needle ? (
-          searchResults.length ? (
-            <NoteList items={searchResults} rowProps={rowProps} />
-          ) : (
-            <div className="mt-4 rounded-xl border border-dashed border-border-color p-10 text-center">
-              <p className="text-sm text-text-secondary">
-                No notes match “{query}”.
-              </p>
-              <button
-                type="button"
-                onClick={() => setQuery('')}
-                className={`${OUTLINE_BUTTON} mt-4`}
-              >
-                Clear search
-              </button>
-            </div>
-          )
-        ) : (
-          <>
-            <section className="mt-4" aria-labelledby="notes-general">
-              <h2 id="notes-general" className="sr-only">
-                General
-              </h2>
-              <NoteList items={general ? [general] : []} rowProps={rowProps} />
-            </section>
-
-            {folderGroups.map(({ folder, items: folderItems }) => (
-              <FolderSection
-                key={folder.id}
-                folder={folder}
-                items={folderItems}
-                rowProps={rowProps}
-                folderMenuOpen={folderMenuFor === folder.id}
-                onToggleFolderMenu={() => {
-                  setMenuFor(null);
-                  setFolderMenuFor((current) =>
-                    current === folder.id ? null : folder.id
-                  );
-                }}
-                onNewNote={() => {
-                  setFolderMenuFor(null);
-                  onNewNotebook?.(folder.id);
-                }}
-                onRenameFolder={() => {
-                  setFolderMenuFor(null);
-                  setRenameTarget({
-                    kind: 'folder',
-                    id: folder.id,
-                    title: folder.name,
-                  });
-                  setRenameValue(folder.name);
-                }}
-                onDeleteFolder={() => {
-                  setFolderMenuFor(null);
-                  setDeleteTarget({
-                    kind: 'folder',
-                    id: folder.id,
-                    title: folder.name,
-                    count: notebooks.filter(
-                      (notebook) => notebook.folderId === folder.id
-                    ).length,
-                  });
-                }}
-              />
-            ))}
-
-            {unfiled.length > 0 && (
-              <section className="mt-6" aria-labelledby="notes-unfiled">
-                <GroupHeader
-                  id="notes-unfiled"
-                  kind="file"
-                  title="Unfiled"
-                  count={unfiled.length}
+        <section id="notes-home-folders" aria-label="Folders" hidden={!foldersOpen}
+          className="mt-3 rounded-md border border-border-color bg-bg-surface px-3 py-1">
+          {folders.length > 0 && (
+            <ul className="border-b border-border-color">
+              {folders.map((folder) => (
+                <FolderRow
+                  key={folder.id}
+                  folder={folder}
+                  selected={activeFolder?.id === folder.id}
+                  onSelect={() => {
+                    setSelectedFolderId(folder.id);
+                    setFolderMenuFor(null);
+                    setFoldersOpen(false);
+                    foldersRef.current?.focus();
+                  }}
+                  folderMenuOpen={folderMenuFor === folder.id}
+                  onToggleFolderMenu={() => {
+                    setMenuFor(null);
+                    setFolderMenuFor((current) => current === folder.id ? null : folder.id);
+                  }}
+                  onNewNote={() => {
+                    setFolderMenuFor(null);
+                    onNewNotebook?.(folder.id);
+                  }}
+                  onRenameFolder={() => {
+                    setFolderMenuFor(null);
+                    setRenameTarget({ kind: 'folder', id: folder.id, title: folder.name });
+                    setRenameValue(folder.name);
+                  }}
+                  onDeleteFolder={() => {
+                    setFolderMenuFor(null);
+                    setDeleteTarget({
+                      kind: 'folder',
+                      id: folder.id,
+                      title: folder.name,
+                      count: notebooks.filter((notebook) => notebook.folderId === folder.id).length,
+                    });
+                  }}
                 />
-                <NoteList items={unfiled} rowProps={rowProps} />
-              </section>
-            )}
+              ))}
+            </ul>
+          )}
+          <button type="button" onClick={openCreateFolder}
+            className="inline-flex min-h-10 items-center gap-2 rounded-sm px-1 text-sm font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary">
+            <FolderPlus size={15} aria-hidden="true" /> New folder
+          </button>
+        </section>
 
-            {notebooks.length === 0 && folders.length === 0 && (
-              <div className="mt-6 rounded-xl border border-dashed border-border-color p-8 text-center">
-                <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-bg-hover text-text-secondary">
-                  <FolderPlus size={18} aria-hidden="true" />
-                </div>
-                <h2 className="mt-3 text-sm font-semibold text-text-primary">
-                  Group notes by subject
-                </h2>
-                <p className="mx-auto mt-1 max-w-md text-xs leading-5 text-text-secondary">
-                  Create a folder for a class or project, then keep its notes
-                  together. General stays as your scratchpad.
-                </p>
-                <div className="mt-4 flex flex-wrap justify-center gap-2">
-                  <button
-                    type="button"
-                    onClick={openCreateFolder}
-                    className={OUTLINE_BUTTON}
-                  >
-                    <FolderPlus size={15} aria-hidden="true" /> New folder
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onNewNotebook?.()}
-                    className={BRAND_BUTTON}
-                  >
-                    <Plus size={15} aria-hidden="true" /> New note
-                  </button>
-                </div>
-              </div>
-            )}
-          </>
+        {activeFolder && (
+          <div className="mt-4 inline-flex max-w-full items-center gap-2 rounded-md bg-bg-hover pl-2.5 text-sm text-text-primary">
+            <Folder size={14} aria-hidden="true" className="shrink-0" />
+            <span className="truncate">{activeFolder.name}</span>
+            <button type="button" aria-label={`Clear ${activeFolder.name} folder filter`} className={GHOST_BUTTON}
+              onClick={() => { setSelectedFolderId(null); setMenuFor(null); foldersRef.current?.focus(); }}>
+              <X size={15} aria-hidden="true" />
+            </button>
+          </div>
         )}
 
-        <p className="mt-10 text-xs text-text-secondary">
-          Notes are yours. The assistant reads them only when you ask.
-        </p>
+        <section aria-label={activeFolder ? `Notes in ${activeFolder.name}` : 'Notes list'} className="mt-4 border-t border-border-color">
+          {visibleNotes.length > 0 ? (
+            <ul>
+              {visibleNotes.map((item) => <NoteRow key={item.key} {...rowProps(item)} />)}
+            </ul>
+          ) : (
+            <p className="py-5 text-sm text-text-secondary" role="status">
+              {needle ? 'No matching notes.' : 'No notes in this folder yet.'}
+            </p>
+          )}
+        </section>
       </div>
 
       {(menuFor || folderMenuFor) && (
@@ -900,8 +667,8 @@ export default function NotesHomePage({
               ? deleteTarget.count
                 ? `The folder is removed and its ${deleteTarget.count} ${
                     deleteTarget.count === 1 ? 'note moves' : 'notes move'
-                  } to Unfiled. Nothing is deleted.`
-                : 'The folder is removed. No notes are affected.'
+                  } back to the main list.`
+                : 'This will remove the empty folder.'
               : 'This note is stored in this browser. Deleting it removes its text for good.'}
           </p>
           <div className="mt-4 flex justify-end gap-2">
@@ -944,7 +711,7 @@ export default function NotesHomePage({
               }`}
             >
               <FileText size={15} className="shrink-0 text-text-secondary" aria-hidden="true" />
-              <span className="flex-1 truncate">Unfiled</span>
+              <span className="flex-1 truncate">No folder</span>
               {moveFolderId === '' && <Check size={15} className="shrink-0" />}
             </button>
             {folders.map((folder) => (
