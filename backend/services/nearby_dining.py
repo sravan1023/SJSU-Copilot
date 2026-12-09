@@ -165,7 +165,7 @@ def _load_snapshot() -> dict[str, Any]:
 
 
 async def _fetch_live_overpass() -> dict[str, Any]:
-    headers = {"User-Agent": "SJSU-Copilot/1.0", "Accept": "application/json"}
+    headers = {"User-Agent": "SJSU-Student-Support/1.0", "Accept": "application/json"}
     client = runtime.get_crawl_client()
     if client is not None:
         resp = await client.post(

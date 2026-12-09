@@ -575,7 +575,7 @@ def build_ics(principal_key: str, booking_id: str) -> tuple[str, str]:
     lines = [
         "BEGIN:VCALENDAR",
         "VERSION:2.0",
-        "PRODID:-//SJSU Copilot//Faculty Office Hours//EN",
+        "PRODID:-//SJSU Student Support//Faculty Office Hours//EN",
         "BEGIN:VEVENT",
         f"UID:sjsu-copilot-{booking['id']}@sjsu.edu",
         f"DTSTAMP:{_ics_utc(datetime.now(tz=timezone.utc))}",

@@ -49,7 +49,7 @@ app.include_router(nearby_dining.router, prefix="/api")
 
 @app.get("/")
 def health():
-    return {"status": "ok", "service": "sjsu-copilot-backend"}
+    return {"status": "ok", "service": "sjsu-student-support-backend"}
 
 
 if __name__ == "__main__":

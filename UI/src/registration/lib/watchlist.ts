@@ -73,7 +73,7 @@ function periods(item: WatchedDate): [string, string][] {
 }
 export function deadlineCalendar(items: WatchedDate[], now = new Date()) {
   const stamp = now.toISOString().replace(/[-:]/g,'').replace(/\.\d{3}/,'');
-  const lines = ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//SJSU Copilot//Deadline Watchlist//EN','CALSCALE:GREGORIAN'];
+  const lines = ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//SJSU Student Support//Deadline Watchlist//EN','CALSCALE:GREGORIAN'];
   for (const item of items) {
     const sources = item.sources.map(s => SOURCE_NAME[s.category] + ': ' + s.url);
     for (const [first,last] of periods(item)) {

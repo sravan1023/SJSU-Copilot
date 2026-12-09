@@ -88,7 +88,7 @@ export function calendar(sections: ClassSection[], term: string, plan: PlanId, n
   const { slots, pending } = schedule(sections);
   const skipped = new Set(pending.map(p => p.section.class_number));
   const stamp = now.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
-  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//SJSU Copilot//Schedule Planner//EN', 'CALSCALE:GREGORIAN',
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//SJSU Student Support//Schedule Planner//EN', 'CALSCALE:GREGORIAN',
     'BEGIN:VTIMEZONE','TZID:America/Los_Angeles',
     'BEGIN:DAYLIGHT','DTSTART:20070311T020000','RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU','TZOFFSETFROM:-0800','TZOFFSETTO:-0700','END:DAYLIGHT',
     'BEGIN:STANDARD','DTSTART:20071104T020000','RRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU','TZOFFSETFROM:-0700','TZOFFSETTO:-0800','END:STANDARD','END:VTIMEZONE'];
