@@ -22,7 +22,7 @@ export default function Signup({ onSignup, onSwitchToLogin }) {
     const { data, error: authError } = await supabase.auth.signUp({
       email,
       password,
-      options: { data: { full_name: fullName } },
+      options: { data: { full_name: fullName }, emailRedirectTo: window.location.origin },
     });
     setLoading(false);
     if (authError) {
