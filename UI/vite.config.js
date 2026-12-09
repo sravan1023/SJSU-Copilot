@@ -1,9 +1,13 @@
+import process from 'node:process'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
 // https://vite.dev/config/
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   plugins: [react()],
+  define: {
+    __APP_VERSION__: JSON.stringify(command === 'build' ? (process.env.VITE_APP_VERSION || 'dev') : 'dev'),
+  },
   // The Typst compiler worker is an ES module with code-split imports.
   worker: {
     format: 'es',
@@ -25,4 +29,4 @@ export default defineConfig({
       'maplibre-gl',
     ],
   },
-})
+}))

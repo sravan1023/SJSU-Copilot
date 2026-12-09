@@ -43,7 +43,7 @@ export default function ScopedBehaviorPanel({ open, onClose, scope, scopeLabel, 
         </div>
         <div className="flex items-start justify-between gap-4 border-b border-border-color px-7 pt-5 pb-4">
           <div className="min-w-0">
-            <p className="kicker">{where} answer style</p>
+            <p className="kicker">{where} personalization</p>
             <h2 id="scoped-behavior-title" className="mt-1 truncate font-display text-[28px] font-semibold leading-tight text-text-primary">
               {scopeLabel || 'Untitled'}
             </h2>

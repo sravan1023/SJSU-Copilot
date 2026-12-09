@@ -152,14 +152,23 @@ export async function saveDegreeProgress(userId, report) {
  * Finish onboarding: pick an audience, optionally declare an affiliation, and
  * store any audience-specific fields.
  *
- * `onboarded_at` is always set, including on a skip, so a skip is durable and
- * the visitor is not re-prompted on every load.
+ * Setting `onboarded_at` locks `active_audience` (the database refuses later
+ * changes), so both are written in this one update.
  */
 export async function completeOnboarding(userId, { audience, affiliation, details }) {
-  const profile = await updateProfile(userId, {
-    active_audience: audience,
-    onboarded_at: new Date().toISOString(),
-  });
+  const { data: profile, error } = await supabase
+    .from('profiles')
+    .update({ active_audience: audience, onboarded_at: new Date().toISOString() })
+    .eq('id', userId)
+    .is('onboarded_at', null)
+    .select()
+    .maybeSingle();
+  if (error) throw error;
+  if (!profile) {
+    const { data, error: readError } = await supabase.from('profiles').select('*').eq('id', userId).single();
+    if (readError) throw readError;
+    return data;
+  }
 
   // Best-effort: onboarding has already succeeded from the user's point of
   // view once the profile row is updated, and re-prompting them because a

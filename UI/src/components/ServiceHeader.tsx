@@ -22,6 +22,7 @@ interface ServiceHeaderProps {
   actions?: ReactNode;
   tabs?: ServiceTab[];
   tabLabel?: string;
+  keyboardTabs?: boolean;
 }
 
 /** One top bar for every service page: back, kicker/title, description, actions, tabs. */
@@ -35,6 +36,7 @@ export default function ServiceHeader({
   actions,
   tabs,
   tabLabel = 'Sections',
+  keyboardTabs = false,
 }: ServiceHeaderProps) {
   return (
     <div>
@@ -70,9 +72,10 @@ export default function ServiceHeader({
         <div
           role="tablist"
           aria-label={tabLabel}
+          aria-orientation="horizontal"
           className="mt-5 flex gap-6 overflow-x-auto border-b border-border-color"
         >
-          {tabs.map((tab) => (
+          {tabs.map((tab, index) => (
             <button
               key={tab.id}
               id={tab.idAttr}
@@ -80,7 +83,22 @@ export default function ServiceHeader({
               role="tab"
               aria-selected={tab.active}
               aria-controls={tab.controls}
+              tabIndex={keyboardTabs ? (tab.active ? 0 : -1) : undefined}
               onClick={tab.onClick}
+              onKeyDown={keyboardTabs ? event => {
+                const last = tabs.length - 1;
+                const target: Record<string, number> = {
+                  ArrowLeft: index === 0 ? last : index - 1,
+                  ArrowRight: index === last ? 0 : index + 1,
+                  Home: 0,
+                  End: last,
+                };
+                if (!Object.hasOwn(target, event.key)) return;
+                event.preventDefault();
+                const next = tabs[target[event.key]];
+                if (next.idAttr) document.getElementById(next.idAttr)?.focus();
+                next.onClick();
+              } : undefined}
               className={`-mb-px inline-flex shrink-0 items-center gap-1.5 border-b-2 pb-3 text-[14px] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                 tab.active
                   ? 'border-sjsu-gold font-semibold text-text-primary'

@@ -239,6 +239,10 @@ _SCOPE_DEFAULTS = {
     "faculty": (60.0, 20.0, 30.0, 10.0),
     "dining": (60.0, 20.0, 30.0, 10.0),
     "job_description": (30.0, 6.0, 10.0, 3.0),
+    "account_delete": (0.05, 3.0, 1.0, 1.0),
+    "account_chats": (0.2, 3.0, 1.0, 1.0),
+    "account_export": (0.2, 3.0, 1.0, 1.0),
+    "memory": (30.0, 12.0, 1.0, 1.0),
 }
 
 
@@ -264,7 +268,7 @@ def scope_ip_limit(scope: str) -> Limit:
     return Limit(_num(f"{prefix}_IP_RATE_PER_MIN", 120), _num(f"{prefix}_IP_RATE_BURST", 40))
 
 
-def rate_limited_scope(scope: str):
+def rate_limited_scope(scope: str, *, principal_dependency=require_principal):
     """Dependency factory: `rate_limited` with its own buckets under `scope`.
 
     Every key is prefixed with the scope, for the principal AND the address, so
@@ -275,7 +279,7 @@ def rate_limited_scope(scope: str):
 
     def dependency(
         request: Request,
-        principal: Principal = Depends(require_principal),
+        principal: Principal = Depends(principal_dependency),
     ) -> Principal:
         if not _enabled():
             return principal

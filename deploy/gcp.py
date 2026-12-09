@@ -28,6 +28,7 @@ JOBS = {
     "campus-refresh": ("campus.registration.refresh", "15m", "1", "0 5 * * *", DB_SECRETS),
     "intern-jobs-refresh": ("services.intern_jobs_refresh", "15m", "1", "0 6 * * *", DB_SECRETS),
     "kb-ingest": ("kb.ingest", "12h", "0", "0 1 * * 1", (*DB_SECRETS, "GOOGLE_EMBEDDING_KEY")),
+    "memory-maintenance": ("services.memory_maintenance", "5m", "1", "30 3 * * *", DB_SECRETS),
 }
 
 
@@ -164,6 +165,9 @@ def deploy_backend(image):
         "REG_RATE_GUEST_PER_MIN", "REG_RATE_GUEST_BURST", "REG_IP_RATE_PER_MIN", "REG_IP_RATE_BURST",
         "REG_API_ENABLED", "REG_CHAT_ENABLED", "DEGREE_CONTEXT_ENABLED", "FACULTY_HOURS_ENABLED",
         "NEARBY_DINING_ENABLED", "JOB_FETCHER_PERSIST_WORKER_RESULTS", "PIPELINE_KEY",
+        "MEMORY_ENABLED", "MEMORY_LEARNING_ENABLED", "MEMORY_SUMMARIES_ENABLED", "MEMORY_RECALL_ENABLED",
+        "MEMORY_IMPORT_ENABLED", "MEMORY_WORKER_ENABLED", "MEMORY_IGNORE_LEGACY_PROMPT",
+        "MEMORY_READ_TIMEOUT_S", "MEMORY_PROVIDER_TOKENS_PER_MIN",
     ) if values.get(k)}
     plain.update(CLOUD_RUN_CLIENT_IP="true", KB_RETRIEVAL_ENABLED="true", RATE_LIMIT_ENABLED="true",
                  CRISIS_CARD_ENABLED="true", ALLOWED_ORIGINS=f"{SITE},https://{HOSTING_SITE}.firebaseapp.com")
@@ -172,7 +176,8 @@ def deploy_backend(image):
         env_file.write_text(json.dumps(plain), encoding="utf-8")
         gcloud("run", "deploy", SERVICE, f"--image={image}", f"--region={REGION}",
                f"--service-account={account('sjsuss-backend')}", "--min=1", "--max=1", "--cpu=1",
-               "--memory=1Gi", "--cpu-throttling", "--concurrency=80", "--timeout=300s",
+               "--memory=1Gi", "--no-cpu-throttling" if plain.get("MEMORY_WORKER_ENABLED") == "true" else "--cpu-throttling",
+               "--concurrency=80", "--timeout=300s",
                "--allow-unauthenticated", f"--env-vars-file={env_file}",
                f"--set-secrets={secret_refs(SERVICE_SECRETS)}")
 
@@ -224,8 +229,11 @@ def configure_hosting(enforce):
     values = dotenv_values(ui / ".env")
     if not values.get("VITE_SUPABASE_ANON_KEY") or not values.get("VITE_SUPABASE_URL"):
         raise SystemExit("Set the UI's public Supabase URL and anon key before building.")
+    revision = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, text=True).strip()
+    version = f"{revision} ({datetime.now(timezone.utc):%Y-%m-%d})"
     env = {**os.environ, "VITE_API_BASE": url, "VITE_SUPABASE_URL": values["VITE_SUPABASE_URL"],
-           "VITE_SUPABASE_ANON_KEY": values["VITE_SUPABASE_ANON_KEY"], "VITE_ENABLE_JOB_FETCHER_SCHEDULER": "false"}
+           "VITE_SUPABASE_ANON_KEY": values["VITE_SUPABASE_ANON_KEY"], "VITE_ENABLE_JOB_FETCHER_SCHEDULER": "false",
+           "VITE_APP_VERSION": version}
     npm = "npm.cmd" if os.name == "nt" else "npm"
     subprocess.run([npm, "run", "build"], cwd=ui, env=env, check=True)
     config.write_text(json.dumps(hosting, indent=2) + "\n", encoding="utf-8")

@@ -1,49 +1,36 @@
-import { supabase } from '../supabaseClient';
+import { authedJsonHeaders } from './authToken';
 
-const memoryEnabled = import.meta.env.VITE_ENABLE_MEMORY !== 'false';
+const API = import.meta.env.VITE_API_BASE || 'http://localhost:8000';
 
-/**
- * Retrieve memory context for a conversation.
- * Returns a formatted prompt string to prepend to the system prompt.
- *
- * @param {string} conversationId
- * @returns {Promise<string>} memory prompt text (empty string if none)
- */
-export async function retrieveMemoryContext(conversationId) {
-  if (!memoryEnabled) return '';
-  const { data, error } = await supabase.functions.invoke('memory/retrieve', {
-    body: { conversation_id: conversationId },
+async function request(path = '', data, signal) {
+  const response = await fetch(`${API}/api/memory${path}`, {
+    method: data ? 'POST' : 'GET',
+    headers: await authedJsonHeaders(),
+    body: data ? JSON.stringify(data) : undefined,
+    signal,
+    cache: 'no-store',
   });
-
-  if (error) {
-    console.warn('Memory retrieval failed:', error.message);
-    return '';
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    if (body.detail === 'memory_content_ineligible') {
+      throw new Error('This text can’t be saved. Choose a short excerpt without sensitive or third-party details.');
+    }
+    throw new Error('Memory is unavailable right now. Try again.');
   }
-
-  return data?.memoryPrompt ?? '';
+  return response.json();
 }
 
-/**
- * Process a user-assistant exchange to extract and store memories.
- * Fire-and-forget — errors are logged but not thrown.
- *
- * @param {string} conversationId
- * @param {string} messageId - the assistant message ID (provenance)
- * @param {string} userMessage
- * @param {string} assistantMessage
- */
-export async function processMemoryExtraction(conversationId, messageId, userMessage, assistantMessage) {
-  if (!memoryEnabled) return;
-  const { error } = await supabase.functions.invoke('memory/process', {
-    body: {
-      conversation_id: conversationId,
-      message_id: messageId,
-      user_message: userMessage,
-      assistant_message: assistantMessage,
-    },
-  });
+export const loadMemoryFeatures = signal => request('/features', undefined, signal);
+export const loadChatMemory = id => request(`/chat/${id}`);
+export const changeMemory = (action, data = {}) => request('', { action, ...data });
 
-  if (error) {
-    console.warn('Memory extraction failed:', error.message);
+export async function loadMemories(signal) {
+  const data = await request('', undefined, signal);
+  let cursor = data.next;
+  while (cursor) {
+    const page = await request(`?after=${encodeURIComponent(cursor)}`, undefined, signal);
+    data.items.push(...page.items);
+    cursor = page.next;
   }
+  return data;
 }

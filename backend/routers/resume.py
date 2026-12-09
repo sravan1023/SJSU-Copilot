@@ -13,7 +13,9 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 
-from auth import require_user
+from audiences import roles_for_feature
+from auth import require_role
+from services.account_auth import require_live_user
 from services.resume_latex import (
     LatexCompileError,
     LatexUnavailable,
@@ -22,6 +24,7 @@ from services.resume_latex import (
 )
 
 router = APIRouter(tags=["resume"])
+RESUME_ROLE = Depends(require_role(*roles_for_feature("resume"), principal_dependency=require_live_user))
 
 # Tectonic runs a TeX engine and may need to fetch packages on its first run.
 # One compile at a time keeps that from becoming a CPU/memory pile-up.
@@ -102,8 +105,8 @@ class ResumeExportRequest(BaseModel):
     extra_sections: list[ExtraSection] = Field(default_factory=list)
 
 
-@router.post("/resume/export")
-async def export_resume(payload: ResumeExportRequest, _principal=Depends(require_user)):
+@router.post("/resume/export", dependencies=[RESUME_ROLE])
+async def export_resume(payload: ResumeExportRequest):
     data = payload.model_dump(exclude={"format"})
     tex = build_jake_tex(data)
     if len(tex) > 250_000:

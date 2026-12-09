@@ -98,6 +98,14 @@ def is_audience(value: str | None) -> bool:
     return bool(value) and value in all_audiences()
 
 
+def roles_for_feature(feature: str) -> tuple[str, ...]:
+    """Use the configured roles directly, without the chat audience fallback."""
+    return tuple(
+        role for role, audience in all_audiences().items()
+        if feature in audience["features"]
+    )
+
+
 def get(audience: str | None) -> dict:
     """One audience's config, falling back to the default.
 

@@ -21,6 +21,7 @@ from services.conversation_state import (  # noqa: E402
     merge_behavior,
     adapt_behavior,
 )
+from services.policy_compiler import STYLE_INSTRUCTIONS, compile_policy  # noqa: E402
 
 
 # test runner 
@@ -104,6 +105,8 @@ def test_simple_factual():
     _check("urgency normal", state["urgency"] == "normal")
     _check("phase = opening", state["phase"] == "opening")
     _check("format = markdown (default)", auto["response_format"] == "markdown")
+    assert adapted["response_length"] == "balanced"
+    assert adapted["emoji_usage"] == "none"
 
 
 def test_list_request():
@@ -111,7 +114,7 @@ def test_list_request():
     state, auto, adapted = run_full_pipeline(msg("Can you list the CS electives for next semester? Compare them too."))
     _check("format_hint = bullet-heavy", state["format_hint"] == "bullet-heavy", state["format_hint"])
     _check("auto format = bullet-heavy", auto["response_format"] == "bullet-heavy")
-    _check("structured hint present", any("bullet" in h.lower() or "structured" in h.lower() for h in adapted.get("_adaptationHints", [])))
+    assert STYLE_INSTRUCTIONS["bullet-heavy"] in compile_policy("SJSU", adapted)["prompt"]
 
 
 def test_brief_request():
@@ -119,6 +122,22 @@ def test_brief_request():
     state, auto, _ = run_full_pipeline(msg("Briefly, what is the GPA requirement for the CS major?"))
     _check("format_hint = plain", state["format_hint"] == "plain")
     _check("auto format = plain", auto["response_format"] == "plain")
+    assert auto["response_length"] == "concise"
+
+
+def test_brief_checklist():
+    _, _, adapted = run_full_pipeline(msg("Briefly, give me a checklist for my advisor meeting."))
+    assert (adapted["response_length"], adapted["response_format"]) == ("concise", "bullet-heavy")
+
+
+def test_manual_style_reaches_prompt():
+    for length in ("detailed", "concise"):
+        settings = {"response_tone": "casual", "response_length": length, "response_format": "plain"}
+        _, _, adapted = run_full_pipeline(msg("What are the steps to enroll?"), settings)
+        prompt = compile_policy("SJSU", adapted)["prompt"]
+        for preference in settings.values():
+            assert STYLE_INSTRUCTIONS[preference] in prompt
+        assert "bullet" not in prompt.lower()
 
 
 def test_first_message():
@@ -138,10 +157,13 @@ def test_deep_conversation():
         turns.append(f"turn {i}")
     state, auto, adapted = run_full_pipeline(convo(*turns))
     _check("phase = deep", state["phase"] == "deep", state["phase"])
-    _check("auto length = concise (deep)", auto["response_length"] == "concise")
-    # Note: auto already set length=concise, so adapt_behavior skips the deep
-    # branch and no extra hint is emitted. The outcome (concise) is what matters.
-    _check("adapted length is concise", adapted["response_length"] == "concise")
+    assert auto["response_length"] == adapted["response_length"] == "balanced"
+    for request, length in [
+        ("Walk me through that with an example.", "detailed"),
+        ("Can you make that shorter?", "concise"),
+    ]:
+        _, _, followup = run_full_pipeline(convo(*turns, request))
+        assert followup["response_length"] == length
 
 
 def test_emoji_mirror():
@@ -308,6 +330,8 @@ def main():
     test_simple_factual()
     test_list_request()
     test_brief_request()
+    test_brief_checklist()
+    test_manual_style_reaches_prompt()
     test_first_message()
     test_deep_conversation()
     test_emoji_mirror()

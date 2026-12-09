@@ -1,9 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Check } from 'lucide-react';
-import ServiceHeader from './ServiceHeader';
 import { supabase } from '../supabaseClient';
-import MemoryManagement from './MemoryManagement';
-import BehaviorSettings from './BehaviorSettings';
 import {
   updateProfile,
   saveAudienceDetails,
@@ -75,9 +72,7 @@ function Field({ field, value, onChange, inputClass, labelClass }) {
   );
 }
 
-export default function UserProfile({ onBack, user, audience, onProfileChange, behaviorSettings, onUpdateBehavior, onClearBehavior }) {
-  // Only the fields the user has set; a missing field is Auto.
-  const manualOverrides = useMemo(() => behaviorSettings || {}, [behaviorSettings]);
+export default function UserProfile({ user, audience, appRole, onProfileChange }) {
   // Universal identity fields, the same for every audience.
   const [formData, setFormData] = useState({
     firstName: '',
@@ -94,7 +89,6 @@ export default function UserProfile({ onBack, user, audience, onProfileChange, b
 
   const [saved, setSaved] = useState(false);
   const [saveError, setSaveError] = useState('');
-  const [activeTab, setActiveTab] = useState('profile'); // 'profile' | 'style' | 'memory'
 
   // Load profile from Supabase on mount
   useEffect(() => {
@@ -197,169 +191,127 @@ export default function UserProfile({ onBack, user, audience, onProfileChange, b
   const initials = (fullName || formData.email || '?')
     .split(/[\s.@]+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
 
-  const tabs = [
-    { id: 'profile', label: 'Profile' },
-    { id: 'style', label: 'Answer style' },
-    { id: 'memory', label: 'Memory' },
-  ];
-
   return (
-    <div className="relative flex-1 flex flex-col bg-bg-main overflow-y-auto transition-colors duration-300">
-      {/* Header */}
-      <header className="sticky top-0 z-10 border-b border-border-color bg-bg-main/90 backdrop-blur-sm">
-        <div className="mx-auto w-full max-w-5xl px-5 pt-5 md:px-10">
-          <ServiceHeader
-            onBack={onBack}
-            kicker="Your account"
-            title="Settings"
-            tabs={tabs.map((t) => ({
-              id: t.id,
-              label: t.label,
-              active: activeTab === t.id,
-              onClick: () => setActiveTab(t.id),
-              idAttr: `settings-tab-${t.id}`,
-            }))}
-            tabLabel="Settings sections"
-          />
-        </div>
-      </header>
+    <form onSubmit={handleSubmit} className="settings-stack">
 
-      {/* Body */}
-      {activeTab === 'style' ? (
-        <div className="mx-auto w-full max-w-5xl px-8 py-10">
-          <BehaviorSettings overrides={manualOverrides} onUpdate={onUpdateBehavior} onClear={onClearBehavior} />
+        {/* Nameplate */}
+        <div className="settings-card flex flex-wrap items-center gap-4 p-4 sm:px-5">
+          <div
+            aria-hidden="true"
+            className="flex size-13 shrink-0 items-center justify-center rounded-full bg-primary-soft text-lg font-bold text-primary"
+          >
+            {initials}
+          </div>
+          <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+            <p className="text-lg font-bold tracking-tight">{fullName || 'Your profile'}</p>
+            {formData.email && <p className="text-sm text-text-secondary">{formData.email}</p>}
+          </div>
         </div>
-      ) : activeTab === 'memory' ? (
-        <div className="mx-auto w-full max-w-3xl px-8 py-10">
-          <MemoryManagement user={user} />
-        </div>
-      ) : (
-      /* Form */
-      <div className="flex-1 flex justify-center px-8 py-10">
-        <form onSubmit={handleSubmit} className="w-full max-w-2xl space-y-10">
 
-          {/* Nameplate */}
-          <div className="flex items-center gap-5">
-            <div
-              aria-hidden="true"
-              className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-brand font-display text-2xl font-semibold text-on-brand"
-            >
-              {initials}
+        {/* Personal Information -- the same for every audience */}
+        <section className="settings-card" aria-labelledby="settings-personal-details">
+          <h3 id="settings-personal-details" className="settings-card-title">Personal details</h3>
+          <div className="settings-row grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="profile-first" className={labelClass}>First name</label>
+              <input
+                id="profile-first"
+                type="text"
+                name="firstName"
+                autoComplete="given-name"
+                value={formData.firstName}
+                onChange={handleChange}
+                className={inputClass}
+              />
             </div>
-            <div className="min-w-0">
-              <h2 className="font-display text-2xl font-semibold text-text-primary">
-                {fullName || <span className="italic text-text-secondary">Your name</span>}
-              </h2>
-              <p className="truncate font-mono text-[13px] text-text-secondary">
-                {formData.email || 'your.email@sjsu.edu'}
-              </p>
-              {audience?.label && <p className="kicker mt-1.5">{audience.label}</p>}
+            <div>
+              <label htmlFor="profile-last" className={labelClass}>Last name</label>
+              <input
+                id="profile-last"
+                type="text"
+                name="lastName"
+                autoComplete="family-name"
+                value={formData.lastName}
+                onChange={handleChange}
+                className={inputClass}
+              />
+            </div>
+            <div>
+              <label htmlFor="profile-phone" className={labelClass}>Phone</label>
+              <input
+                id="profile-phone"
+                type="tel"
+                name="phone"
+                autoComplete="tel"
+                value={formData.phone}
+                onChange={handleChange}
+                placeholder="(408) 555-1234"
+                className={inputClass}
+              />
+            </div>
+            <div>
+              <label htmlFor="profile-email" className={labelClass}>
+                Email <span className="font-normal text-text-secondary">· can&rsquo;t be changed</span>
+              </label>
+              {/* Read-only: `email` is deliberately outside the UPDATE
+                  allowlist, since it is the subject of the domain gate.
+                  Showing it as editable would promise a save that the
+                  database refuses. */}
+              <input
+                id="profile-email"
+                type="email"
+                value={formData.email}
+                readOnly
+                className={`${inputClass} bg-bg-main text-text-secondary`}
+              />
             </div>
           </div>
+          <dl className="settings-row">
+            <dt className="settings-label">App role</dt>
+            <dd className="mt-0.5 text-sm text-text-secondary">{appRole}</dd>
+          </dl>
+        </section>
 
-          {/* Personal Information -- the same for every audience */}
-          <section>
-            <h3 className="rule-title mb-5 text-xl text-text-primary">About you</h3>
-            <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-              <div>
-                <label htmlFor="profile-first" className={labelClass}>First name</label>
-                <input
-                  id="profile-first"
-                  type="text"
-                  name="firstName"
-                  autoComplete="given-name"
-                  value={formData.firstName}
-                  onChange={handleChange}
-                  className={inputClass}
+        {/* Audience-specific -- driven by UI/src/config/audiences.json, so a
+            visitor is not asked for a GPA and an alum is not offered a class
+            standing of 'Freshman'. */}
+        {fields.length > 0 && (
+          <section className="settings-card" aria-labelledby="settings-campus-details">
+            <h3 id="settings-campus-details" className="settings-card-title">
+              {audience?.label ? `${audience.label} details` : 'Details'}
+            </h3>
+            <div className="settings-row grid grid-cols-1 gap-4 sm:grid-cols-2">
+              {fields.map((field) => (
+                <Field
+                  key={field.name}
+                  field={field}
+                  value={audienceData[field.name]}
+                  onChange={handleAudienceChange}
+                  inputClass={inputClass}
+                  labelClass={labelClass}
                 />
-              </div>
-              <div>
-                <label htmlFor="profile-last" className={labelClass}>Last name</label>
-                <input
-                  id="profile-last"
-                  type="text"
-                  name="lastName"
-                  autoComplete="family-name"
-                  value={formData.lastName}
-                  onChange={handleChange}
-                  className={inputClass}
-                />
-              </div>
-              <div>
-                <label htmlFor="profile-phone" className={labelClass}>Phone</label>
-                <input
-                  id="profile-phone"
-                  type="tel"
-                  name="phone"
-                  autoComplete="tel"
-                  value={formData.phone}
-                  onChange={handleChange}
-                  placeholder="(408) 555-1234"
-                  className={inputClass}
-                />
-              </div>
-              <div>
-                <label htmlFor="profile-email" className={labelClass}>
-                  Email <span className="font-normal text-text-secondary">· can&rsquo;t be changed</span>
-                </label>
-                {/* Read-only: `email` is deliberately outside the UPDATE
-                    allowlist, since it is the subject of the domain gate.
-                    Showing it as editable would promise a save that the
-                    database refuses. */}
-                <input
-                  id="profile-email"
-                  type="email"
-                  value={formData.email}
-                  readOnly
-                  className={`${inputClass} cursor-not-allowed bg-bg-hover/50 font-mono text-[14px] text-text-secondary`}
-                />
-              </div>
+              ))}
             </div>
           </section>
+        )}
 
-          {/* Audience-specific -- driven by UI/src/config/audiences.json, so a
-              visitor is not asked for a GPA and an alum is not offered a class
-              standing of 'Freshman'. */}
-          {fields.length > 0 && (
-            <section>
-              <h3 className="rule-title mb-5 text-xl text-text-primary">
-                {audience?.label ? `${audience.label} details` : 'Details'}
-              </h3>
-              <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-                {fields.map((field) => (
-                  <Field
-                    key={field.name}
-                    field={field}
-                    value={audienceData[field.name]}
-                    onChange={handleAudienceChange}
-                    inputClass={inputClass}
-                    labelClass={labelClass}
-                  />
-                ))}
-              </div>
-            </section>
+        {/* Save */}
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="submit"
+            className="min-h-10 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-on-brand transition-colors hover:bg-brand-hover"
+          >
+            Save changes
+          </button>
+          {saved && (
+            <span role="status" className="inline-flex items-center gap-1.5 text-sm font-medium text-success">
+              <Check size={15} aria-hidden="true" /> Saved
+            </span>
           )}
-
-          {/* Save */}
-          <div className="flex items-center gap-4 border-t border-border-color pt-6 pb-8">
-            <button
-              type="submit"
-              className="rounded-md bg-brand px-7 py-2.5 text-[15px] font-semibold text-on-brand transition-colors hover:bg-brand-hover"
-            >
-              Save changes
-            </button>
-            {saved && (
-              <span role="status" className="inline-flex items-center gap-1.5 text-sm font-medium text-success">
-                <Check size={15} aria-hidden="true" /> Saved
-              </span>
-            )}
-            {saveError && (
-              <span role="alert" className="text-sm font-medium text-danger">{saveError}</span>
-            )}
-          </div>
-        </form>
-      </div>
-      )}
-    </div>
+          {saveError && (
+            <span role="alert" className="text-sm font-medium text-danger">{saveError}</span>
+          )}
+        </div>
+    </form>
   );
 }

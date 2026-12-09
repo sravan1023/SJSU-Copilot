@@ -182,6 +182,27 @@ def test_every_affiliation_maps_to_an_audience():
     )
 
 
+def test_feature_matrix():
+    shared = {"notes", "facultyHours", "campusMap"}
+    registration = {"registrationInfo"}
+    career = {"internAlerts", "resume"}
+    expected = {
+        "student": shared | registration | career | {"degreeProgress"},
+        "alumni": shared | registration | career,
+        "faculty": shared | {"teachingCalendar", "teachingResources"},
+        "guest": shared | registration,
+    }
+    for role, features in expected.items():
+        configured = audiences.all_audiences()[role].get("features")
+        _check(f"{role} has the expected features",
+               isinstance(configured, list) and len(configured) == len(features) and set(configured) == features)
+    _check("the resume gate includes student and alumni",
+           set(audiences.roles_for_feature("resume")) == {"student", "alumni"})
+    _check("the Job Board gate includes student and alumni",
+           set(audiences.roles_for_feature("internAlerts")) == {"student", "alumni"})
+    _check("an unknown feature grants access to no one", not audiences.roles_for_feature("unknown"))
+
+
 def test_declared_affiliations_are_real_enum_values():
     print("\n[1.3] declaresAffiliation is an enum value or null")
     enum_values = _enum_values(_sql(AUDIENCE_MODEL), "affiliation_kind") or set()
@@ -322,6 +343,7 @@ def main():
     for fn in (
         test_audience_ids_match_every_check_constraint,
         test_every_affiliation_maps_to_an_audience,
+        test_feature_matrix,
         test_declared_affiliations_are_real_enum_values,
         test_profile_columns_are_in_the_update_allowlist,
         test_profile_fields_are_well_formed,

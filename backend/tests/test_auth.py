@@ -219,6 +219,12 @@ def test_the_session_credentials_can_be_overridden():
     assert auth.guest_secret() == SESSION_GUEST_SECRET
 
 
+def test_token_issued_ten_seconds_in_the_future_is_accepted():
+    token = _es256(iat=int(time.time()) + 10)
+    response = _request("POST", "/account-only", token=token, app=_account_app, jwks=_StubJWKS())
+    assert response.status_code == 200
+
+
 def test_a_missing_header_is_never_forgiven():
     """There is no mode in which an unauthenticated request is served.
 
@@ -410,7 +416,8 @@ def _grants_route(mock, rows, status=200):
 
 def _jobs(token, jwks, mock_rows=None, status=200):
     with respx.mock(assert_all_called=False) as mock, \
-         patch("routers.jobs.run_job_fetch_cycle", _fake_job_cycle):
+         patch("routers.jobs.run_job_fetch_cycle", _fake_job_cycle), \
+         patch("services.account_auth.live_auth_user"):
         route = _grants_route(mock, mock_rows if mock_rows is not None else [], status)
         res = _request("POST", "/api/jobs/fetch", token=token, jwks=jwks, json={})
         return res, route
@@ -480,7 +487,8 @@ def test_postgrest_failure_fails_closed_and_is_not_cached():
             headers = {"Authorization": f"Bearer {token}"}
             async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
                 first = await go(c, headers)
-                with patch("routers.jobs.run_job_fetch_cycle", _fake_job_cycle):
+                with patch("routers.jobs.run_job_fetch_cycle", _fake_job_cycle), \
+                     patch("services.account_auth.live_auth_user"):
                     second = await go(c, headers)
                 return first, second
 

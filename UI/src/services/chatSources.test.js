@@ -12,6 +12,16 @@ test('keeps citation numbers when a source URL is unavailable', () => {
   ]);
 });
 
+test('lists only the sources the answer cites, keeping their numbers', () => {
+  const citations = [
+    { title: 'Library', url: 'https://library.example.edu/borrow' },
+    { title: 'Registrar', url: 'https://example.edu/registrar' },
+    { title: 'Software', url: 'https://example.edu/software' },
+  ];
+  assert.deepEqual(answerWithSources('Drop by census [2].', citations).sources.map((s) => s.number), [2]);
+  assert.equal(answerWithSources('No citations here.', citations).sources.length, 3);
+});
+
 test('moves a trailing bibliography into Sources when numbered URLs are known', () => {
   const url = 'https://example.edu/registrar';
   const text = `Answer [1].\n\n## References\n- [1] [Registrar](${url})`;

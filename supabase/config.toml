@@ -1,1 +1,4 @@
 project_id = "vhwvdgpuvnzbtefqgigf"
+
+[auth.email]
+enable_confirmations = true

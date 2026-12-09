@@ -8,7 +8,7 @@ import { supabase } from '../supabaseClient';
 export async function fetchProjects() {
   const { data, error } = await supabase
     .from('projects')
-    .select('id, name, description, created_at, updated_at')
+    .select('id, name, description, created_at, updated_at, use_account_memory')
     .order('updated_at', { ascending: false });
   if (error) throw error;
   return data;

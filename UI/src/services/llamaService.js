@@ -6,6 +6,7 @@
  */
 
 import { authedJsonHeaders } from './authToken';
+import { DEFAULT_MODEL_KEY } from './chatPreferences';
 
 const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8000';
 
@@ -17,7 +18,6 @@ const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8000';
  *
  * The legacy '8b'/'70b' keys are still accepted by the backend.
  */
-const DEFAULT_MODEL_KEY = 'quality';
 
 /**
  * Turn a non-2xx response into something a person can act on.
@@ -104,10 +104,10 @@ function describeStreamError(error) {
  * @param {(status: string) => void} [options.onStatus] - progress before the first answer token
  * @param {AbortSignal} [options.signal] - optional abort signal
  * @param {Object} [options.behavior] - behavior settings
- * @param {string} [options.memoryPrompt] - memory context to inject
+ * @param {string} [options.notesContext] - selected notebook excerpts
  * @returns {Promise<Object>} validator metadata, plus `timings`
  */
-export async function sendMessage({ messages, model = DEFAULT_MODEL_KEY, onChunk, onReplace, onStatus, signal, behavior, memoryPrompt, audience }) {
+export async function sendMessage({ messages, model = DEFAULT_MODEL_KEY, onChunk, onReplace, onStatus, signal, behavior, notesContext, audience, memoryMode, conversationId, projectId, memoryOperationId }) {
   // Marks for the latency work. `headers` is the dead-air metric: how long the
   // browser waits for response headers, which is where retrieval used to sit.
   const timings = { send: performance.now() };
@@ -125,7 +125,11 @@ export async function sendMessage({ messages, model = DEFAULT_MODEL_KEY, onChunk
       messages,
       model,
       behavior: behavior || null,
-      memory_prompt: memoryPrompt || null,
+      notes_context: notesContext || null,
+      memory_mode: memoryMode,
+      conversation_id: conversationId,
+      project_id: projectId,
+      memory_operation_id: memoryOperationId,
       // Selects prompt text and which domains retrieval prefers. The server
       // does not trust it for anything authorization-shaped.
       audience: audience || null,
@@ -145,6 +149,7 @@ export async function sendMessage({ messages, model = DEFAULT_MODEL_KEY, onChunk
   let streamError = null;
   // Sent in the first status frame, so it is known even if the stream fails.
   let requestId = null;
+  let memoryAction = null;
   let validatorMeta = {
     validatorsRun: [],
     validatorsPassed: true,
@@ -181,7 +186,9 @@ export async function sendMessage({ messages, model = DEFAULT_MODEL_KEY, onChunk
         break read;
       }
 
-      if (typeof parsed.token === 'string') {
+      if (parsed.memory?.id) {
+        memoryAction = parsed.memory;
+      } else if (typeof parsed.token === 'string') {
         if (timings.firstToken === undefined) timings.firstToken = performance.now();
         onChunk?.(parsed.token);
       } else if (typeof parsed.replace === 'string') {
@@ -198,6 +205,7 @@ export async function sendMessage({ messages, model = DEFAULT_MODEL_KEY, onChunk
           sources: parsed.sources || [],
           // Set for structured answers, e.g. { kind: 'crisis' } for the crisis card.
           card: parsed.card || null,
+          memoryReceipt: parsed.memory_receipt || null,
           requestId: parsed.request_id || requestId,
         };
       }
@@ -212,7 +220,7 @@ export async function sendMessage({ messages, model = DEFAULT_MODEL_KEY, onChunk
     throw streamFailure(describeStreamError(streamError), timings, requestId);
   }
 
-  return { ...validatorMeta, timings };
+  return { ...validatorMeta, memoryAction, timings };
 }
 
 /**

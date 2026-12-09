@@ -1,8 +1,10 @@
 import { useState } from 'react';
+import { ChevronDown, RotateCcw } from 'lucide-react';
 import { MarkdownContent } from './MainChat';
 import { DEFAULT_BEHAVIOR } from '../services/behaviorService';
+import PreferenceSelect from './PreferenceSelect';
 
-// Answer style: the controls on the left, and on the right one sample answer
+// Personalization: the controls on the left, and on the right one sample answer
 // that rewrites itself from all four settings at once, set exactly as a real
 // answer is set in the chat.
 
@@ -136,10 +138,12 @@ export default function BehaviorSettings({
   onUpdate,
   onClear,
   stacked = false,
+  children,
   autoLabel = 'Auto',
   autoTitle = 'Adapts to each conversation',
 }) {
   const [busy, setBusy] = useState(null);
+  const [pendingStyle, setPendingStyle] = useState(null);
   const set = overrides || {};
   const styleFields = STYLE_OPTIONS.map((o) => o.field);
   const anySet = styleFields.some((f) => set[f] != null);
@@ -162,11 +166,81 @@ export default function BehaviorSettings({
   // Auto fields read as the defaults in the sample.
   const shown = { ...DEFAULT_BEHAVIOR, ...set };
 
+  if (!stacked) {
+    const storedOrder = Array.isArray(set.priority_stack) ? set.priority_stack.join(',') : null;
+    const priority = FOCUS.find(option => option.stack.join(',') === storedOrder) ?? FOCUS.find(option => option.id === focus);
+    const style = { ...set, ...pendingStyle };
+    const sample = Object.fromEntries(styleFields.map(field => [field, style[field] ?? DEFAULT_BEHAVIOR[field]]));
+
+    const applyStyle = async (changes, save) => {
+      if (busy) return;
+      setPendingStyle(changes);
+      try {
+        await run('style', save);
+      } finally {
+        setPendingStyle(null);
+      }
+    };
+    const changeStyle = (field, value) => {
+      if ((set[field] ?? null) === value) return;
+      return applyStyle({ [field]: value }, () => value == null ? onClear([field]) : onUpdate({ [field]: value }));
+    };
+
+    return (
+      <div className="personalization-layout">
+        <section className="settings-card response-style-card" aria-labelledby="response-style-title">
+          <header className="response-style-heading">
+            <h3 id="response-style-title" className="settings-card-title">Response style</h3>
+            {anySet && <button className="preferences-reset me-4 md:me-5" type="button" disabled={!!busy} onClick={() =>
+              applyStyle(Object.fromEntries(styleFields.map(field => [field, null])), () => onClear(styleFields))}>
+              <RotateCcw size={13} aria-hidden="true" /> Reset to Auto
+            </button>}
+          </header>
+          {STYLE_OPTIONS.map(({ field, label, options }) => (
+            <PreferenceSelect key={field} id={`style-${field}`} label={label} value={style[field] ?? ''}
+              description={field === 'response_tone' ? 'Auto adapts to each conversation.' : undefined}
+              disabled={!!busy} onChange={value => changeStyle(field, value || null)}>
+              <option value="">Auto</option>
+              {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+            </PreferenceSelect>
+          ))}
+          <details className="response-preview">
+            <summary className="settings-row preference-row">
+              Answer preview
+              <ChevronDown size={16} aria-hidden="true" />
+            </summary>
+            <div className="settings-row" id="personalization-sample">
+              <p className="preview-question">{QUESTION}</p>
+              <div className="preview-answer prose-answer">
+                <MarkdownContent text={sampleAnswer(sample)} />
+              </div>
+            </div>
+          </details>
+        </section>
+        <section className="settings-card" aria-labelledby="chat-settings-title">
+          <h3 id="chat-settings-title" className="settings-card-title">Chat preferences</h3>
+          <div className="chat-preference-list">
+            {children}
+            <PreferenceSelect id="response-priority" label="When goals conflict" value={priority?.id ?? 'custom'} disabled={!!busy}
+              description={priority?.desc} onChange={value => {
+                const next = FOCUS.find(item => item.id === value);
+                if (next) run(value, () => onUpdate({ priority_stack: next.stack }));
+              }}>
+              {!priority && <option value="custom" disabled>Custom order</option>}
+              {FOCUS.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
+            </PreferenceSelect>
+          </div>
+        </section>
+      </div>
+    );
+  }
+
   return (
-    <div className={stacked ? 'space-y-10' : 'grid gap-x-14 gap-y-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]'}>
-      <div className="min-w-0">
+    <div className="space-y-10">
+      <div className="answer-style-controls min-w-0">
+        <section className="answer-style-options">
         <div className="flex items-baseline justify-between border-b-[1.5px] border-rule pb-2">
-          <h2 className="kicker">How answers read</h2>
+          <h3 className="kicker">How answers read</h3>
           {anySet && (
             <button type="button" onClick={() => run('all', () => onClear(styleFields))} className="text-[13px] font-medium text-primary hover:underline">
               Set all to {autoLabel}
@@ -179,9 +253,11 @@ export default function BehaviorSettings({
             <Segmented label={label} value={set[field] ?? null} options={options} onChange={(v) => choose(field, v)} disabled={!!busy} autoLabel={autoLabel} autoTitle={autoTitle} />
           </div>
         ))}
+        </section>
 
-        <div className="mt-12 border-b-[1.5px] border-rule pb-2">
-          <h2 className="kicker">When goals conflict</h2>
+        <section className="answer-style-priorities mt-12">
+        <div className="border-b-[1.5px] border-rule pb-2">
+          <h3 className="kicker">When goals conflict</h3>
         </div>
         <div role="radiogroup" aria-label="When goals conflict">
           {FOCUS.map((f) => {
@@ -207,10 +283,11 @@ export default function BehaviorSettings({
           })}
         </div>
         {focus === 'custom' && <p className="mt-3 text-[13px] italic text-text-secondary">Custom order</p>}
+        </section>
       </div>
 
       {/* The sample, held in view while the controls change */}
-      <aside aria-label="Sample answer" className={stacked ? '' : 'lg:sticky lg:top-44 lg:self-start'}>
+      <aside aria-label="Sample answer">
         <div className="rounded-lg border border-border-color bg-bg-surface">
           <div className="flex items-center justify-between border-b border-border-color px-5 py-2.5">
             <span className="kicker">Sample answer</span>

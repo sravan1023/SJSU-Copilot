@@ -36,7 +36,7 @@ export function forgetNotePrefs(id) {
 }
 
 /** Where notes were kept before accounts: shared by everyone on the browser. */
-const LEGACY_KEYS = [
+export const LEGACY_KEYS = [
   'copilot-general-notes-v1',
   'copilot-notebooks-v1',
   'copilot-notebook-folders-v1',

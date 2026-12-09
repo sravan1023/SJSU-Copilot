@@ -68,7 +68,16 @@ def load_questions(path: pathlib.Path) -> list[dict]:
 
 
 def question_text(row: dict) -> str:
-    return row["messages"][-1]["content"]
+    """The query chat would search with, not just the last message.
+
+    Chat builds it with prepare_rag_query, which prefixes a short follow-up
+    ("how much is it?") with the previous user turn. Searching the bare last
+    message under-reports every follow-up. Gated turns (None) fall back to the
+    raw text; reaches_retrieval excludes them anyway.
+    """
+    from services.web_search import prepare_rag_query
+
+    return prepare_rag_query(row["messages"]) or row["messages"][-1]["content"]
 
 
 def reaches_retrieval(row: dict) -> bool:
@@ -127,7 +136,7 @@ async def evaluate(
         text = question_text(row)
         started = time.perf_counter()
         chunks = await kb_retrieval.search_kb(
-            text, row.get("audience"), include_authenticated=False, k=k
+            text, row.get("audience"), k=k
         )
         elapsed_ms = (time.perf_counter() - started) * 1000
 

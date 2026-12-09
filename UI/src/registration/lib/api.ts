@@ -152,6 +152,30 @@ export function fetchClasses(query: ClassQuery, signal?: AbortSignal): Promise<C
   return getJson<ClassesPayload>(`/api/registration/classes?${p}`, signal);
 }
 
+export interface ExamSlot {
+  date: string | null;
+  start: string | null;
+  end: string | null;
+}
+
+export interface FinalExamPayload {
+  status: 'ok' | 'not_loaded' | 'not_found';
+  section: Pick<ClassSection, 'course_key' | 'section'> | null;
+  exam: {
+    status: 'ok' | 'cant_compute' | 'no_set_time';
+    slot: ExamSlot | null;
+    periods?: ExamSlot[];
+    makeup: ExamSlot | null;
+    why: string;
+  } | null;
+  exam_snapshot: Snapshot | null;
+}
+
+export function fetchFinalExam(term: string, classNumber: string, signal?: AbortSignal): Promise<FinalExamPayload> {
+  const params = new URLSearchParams({ term, class_number: classNumber });
+  return getJson<FinalExamPayload>(`/api/registration/final-exam?${params}`, signal);
+}
+
 export interface OfferingsPayload {
   term: string;
   label: string;

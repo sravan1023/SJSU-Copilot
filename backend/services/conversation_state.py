@@ -14,7 +14,7 @@ SENSITIVITY_PATTERN = re.compile(
 
 URGENCY_PATTERN = re.compile(
     r"\b(asap|urgent(?:ly)?|quick(?:ly)?|due (today|tomorrow|tonight|this week|by \w+)|"
-    r"deadline|emergency|right now|need (?:this |it )?now|time.?sensitive|running out of time|"
+    r"emergency|right now|need (?:this |it )?now|time.?sensitive|running out of time|"
     r"in a hurry|short on time)\b",
     re.IGNORECASE,
 )
@@ -49,15 +49,23 @@ TECHNICAL_PATTERN = re.compile(
 # -- New patterns for auto-detect (Phase 1) ---
 
 FORMAT_LIST_PATTERN = re.compile(
-    r"\b(list|steps|compare|pros and cons|overview|summary|breakdown|checklist|"
-    r"differences? between|versus|vs\.?|what are the|give me .* options|"
-    r"rank|top \d+|advantages|disadvantages)\b",
+    r"^list\b|\b(list (?:the|my|some|all)|a list of|as a list|in a list|"
+    r"steps|bullets?|bullet points?|checklist|pros and cons|top \d+)\b",
     re.IGNORECASE,
 )
 
 BRIEF_ANSWER_PATTERN = re.compile(
-    r"\b(in (one|a) (sentence|word|line)|briefly|tldr|tl;dr|short answer|"
-    r"quick question|yes or no|just tell me|simple answer|one.?liner)\b",
+    r"\b(in (?:one|a) (?:sentence|word|line)|briefly|keep it (?:short|brief)|"
+    r"make (?:it|that) shorter|tl;?dr|(?:short|brief) (?:answer|reply|email|draft|summary|checklist)|"
+    r"quick question|yes or no|"
+    r"just tell me|simple answer|one[- ]liner)\b",
+    re.IGNORECASE,
+)
+
+DETAILED_ANSWER_PATTERN = re.compile(
+    r"\b(in detail|in depth|step[- ]by[- ]step|walk me through|"
+    r"detailed (?:explanation|plan|review|example)|"
+    r"go (?:deeper|into detail)|elaborate on|expand on)\b",
     re.IGNORECASE,
 )
 
@@ -116,11 +124,21 @@ def analyze_conversation_state(messages: list[dict]) -> dict:
     else:
         expertise = "unknown"
 
-    # Format hint — detect if user is asking for structured output
-    if BRIEF_ANSWER_PATTERN.search(last_user):
-        format_hint = "plain"
-    elif FORMAT_LIST_PATTERN.search(last_user):
+    # A brief checklist still wants a list. Length and format are separate.
+    brief = bool(BRIEF_ANSWER_PATTERN.search(last_user))
+    if brief:
+        length = "concise"
+    elif DETAILED_ANSWER_PATTERN.search(last_user):
+        length = "detailed"
+    elif urgency == "high":
+        length = "concise"
+    else:
+        length = "balanced"
+
+    if FORMAT_LIST_PATTERN.search(last_user):
         format_hint = "bullet-heavy"
+    elif brief:
+        format_hint = "plain"
     else:
         format_hint = "markdown"
 
@@ -149,6 +167,7 @@ def analyze_conversation_state(messages: list[dict]) -> dict:
         "expertise": expertise,
         "emotional_tone": emotional_tone,
         "urgency": urgency,
+        "length_hint": length,
         "format_hint": format_hint,
         "emoji_mirror": emoji_mirror,
         "tone_formality": tone_formality,
@@ -212,18 +231,6 @@ def generate_default_behavior(state: dict) -> dict:
     else:
         tone = "friendly"
 
-    # -- Length ---
-    if state["urgency"] == "high":
-        length = "concise"
-    elif state["phase"] == "deep":
-        length = "concise"
-    elif state["task_phase"] == "reviewing":
-        length = "concise"
-    elif state["task_phase"] == "asking" and state["phase"] != "deep":
-        length = "detailed"
-    else:
-        length = "balanced"
-
     # -- Format ---
     fmt = state["format_hint"]  # plain, bullet-heavy, or markdown
 
@@ -232,10 +239,8 @@ def generate_default_behavior(state: dict) -> dict:
         emoji = "none"
     elif state["emotional_tone"] == "distressed":
         emoji = "none"
-    elif state["emoji_mirror"] != "none":
-        emoji = state["emoji_mirror"]
     else:
-        emoji = "occasional"
+        emoji = state["emoji_mirror"]
 
     # -- Priority stack ---
     stack = list(DEFAULT_PRIORITY_STACK)
@@ -250,7 +255,7 @@ def generate_default_behavior(state: dict) -> dict:
 
     return {
         "response_tone": tone,
-        "response_length": length,
+        "response_length": state["length_hint"],
         "response_format": fmt,
         "emoji_usage": emoji,
         "priority_stack": stack,
@@ -264,8 +269,7 @@ def adapt_behavior(base_behavior: dict | None, state: dict) -> dict | None:
     Works with both auto-generated and user-provided behavior.
     When behavior is auto-generated, length/tone are already set from state,
     so this function focuses on contextual hints and priority reordering.
-    When behavior includes manual overrides, length/tone adaptations only
-    apply if the user hasn't explicitly set them.
+    The merged length and format already account for manual overrides.
     """
     if not base_behavior:
         return base_behavior
@@ -275,24 +279,8 @@ def adapt_behavior(base_behavior: dict | None, state: dict) -> dict | None:
     is_manual = base_behavior.get("_has_manual_overrides", False)
     hints = []
 
-    # 1. Response length — only override if user hasn't manually set it
-    if not (is_manual and "response_length" in base_behavior.get("_manual_fields", set())):
-        if state["urgency"] == "high":
-            adapted["response_length"] = "concise"
-            hints.append("The user is in a hurry. Be brief and direct — give the answer first, skip preamble.")
-        elif state["phase"] == "deep" and adapted.get("response_length") != "concise":
-            adapted["response_length"] = "concise"
-            hints.append("This is a deep conversation. The user has context; skip re-explaining background. Be concise.")
-        elif state["task_phase"] == "reviewing":
-            adapted["response_length"] = "concise"
-            hints.append("The user wants a review. Give direct, actionable feedback without lengthy preamble.")
-        elif (
-            state["task_phase"] == "asking"
-            and state["phase"] != "deep"
-            and adapted.get("response_length") == "balanced"
-        ):
-            adapted["response_length"] = "detailed"
-            hints.append("The user is asking a question early in the conversation. Give a thorough, well-explained answer.")
+    if state["urgency"] == "high":
+        hints.append("The user is in a hurry. Lead with the most time-sensitive action.")
 
     # 2. Priority stack reordering (always applies — safety/distress override everything)
     stack = adapted["priority_stack"]
@@ -321,15 +309,9 @@ def adapt_behavior(base_behavior: dict | None, state: dict) -> dict | None:
 
     # 3. Expertise hints
     if state["expertise"] == "expert":
-        hints.append("The user appears experienced. Skip basic definitions, use field-appropriate terminology.")
+        hints.append("Use the user's terminology. Explain concepts they ask about, even if they use technical language.")
     elif state["expertise"] == "beginner":
         hints.append("The user appears newer to this topic. Avoid jargon, explain clearly, use simple examples.")
-
-    # 4. Format hint
-    if state["format_hint"] == "plain":
-        hints.append("The user wants a brief, plain answer. Skip markdown formatting and bullet points.")
-    elif state["format_hint"] == "bullet-heavy":
-        hints.append("The user is asking for structured information. Use bullet points, numbered lists, or tables.")
 
     if hints:
         adapted["_adaptationHints"] = hints

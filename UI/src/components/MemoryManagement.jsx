@@ -1,358 +1,200 @@
-import { useState, useEffect, useCallback } from 'react';
-import { Trash2, Archive, RotateCcw, Search, X, Pencil, Check, RefreshCw } from 'lucide-react';
-import { supabase } from '../supabaseClient';
+import { useEffect, useRef, useState } from 'react';
+import { changeMemory, loadMemories } from '../services/memoryService';
 
-// ── Helpers ───────────────────────────────────────────────
-const SCOPE_LABELS = { global: 'Global', project: 'Project', conversation: 'Chat' };
-const CATEGORY_LABELS = {
-  preference: 'Preference', decision: 'Decision', constraint: 'Constraint',
-  fact: 'Fact', task: 'Task', context: 'Context',
-};
+const switches = [
+  ['saved_memories', 'Saved memories', 'Use and save details you explicitly ask the assistant to remember.'],
+  ['learn_from_chats', 'Learn from my chats', 'Let the assistant learn useful details from future chats.'],
+  ['reference_chat_history', 'Reference chat history', 'Look back at past chats when you ask about them.'],
+];
 
-function timeAgo(dateStr) {
-  const diff = Date.now() - new Date(dateStr).getTime();
-  const mins = Math.floor(diff / 60000);
-  if (mins < 1) return 'just now';
-  if (mins < 60) return `${mins}m ago`;
-  const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return `${hrs}h ago`;
-  const days = Math.floor(hrs / 24);
-  if (days < 7) return `${days}d ago`;
-  return new Date(dateStr).toLocaleDateString();
-}
+const inputClass = 'w-full rounded-md border border-border-color bg-bg-input px-3 py-2 text-sm';
 
-// ── Memory row ────────────────────────────────────────────
-function MemoryRow({ memory, projectName, onArchive, onRestore, onDelete, onEdit }) {
-  const [editing, setEditing] = useState(false);
-  const [editContent, setEditContent] = useState(memory.content);
-  const [saving, setSaving] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  const [expanded, setExpanded] = useState(false);
-  const isLong = memory.content.length > 140;
-  const isArchived = memory.status === 'archived';
+export default function MemoryManagement({ features, onOpenSource, projects = [] }) {
+  const [data, setData] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+  const [search, setSearch] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [editor, setEditor] = useState(null);
+  const [paste, setPaste] = useState('');
+  const [review, setReview] = useState(null);
+  const confirmation = useRef(null);
+  const active = useRef(null);
 
-  const handleSave = async () => {
-    if (!editContent.trim() || editContent.trim() === memory.content) {
-      setEditing(false);
-      return;
-    }
-    setSaving(true);
-    await onEdit(memory.id, editContent.trim());
-    setSaving(false);
-    setEditing(false);
-  };
+  useEffect(() => {
+    const controller = new AbortController();
+    active.current = controller;
+    loadMemories(controller.signal).then(setData).catch(() => {
+      if (!controller.signal.aborted) setError('Couldn’t load memories. Try again.');
+    });
+    return () => controller.abort();
+  }, [attempt]);
 
-  const handleKeyDown = (e) => {
-    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) handleSave();
-    if (e.key === 'Escape') { setEditing(false); setEditContent(memory.content); }
-  };
-
-  const iconBtn = 'rounded p-1 text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary';
-
-  return (
-    <li className={`group relative flex gap-4 py-4 transition-opacity ${isArchived ? 'opacity-55' : ''}`}>
-      {/* Importance, out of 10 */}
-      <span
-        className="w-7 shrink-0 pt-0.5 text-right font-mono text-xs text-text-secondary"
-        title={`Importance: ${memory.importance}/10`}
-      >
-        {String(memory.importance).padStart(2, '0')}
-      </span>
-
-      {/* Content */}
-      <div className="min-w-0 flex-1">
-        {editing ? (
-          <div className="space-y-2">
-            <textarea
-              value={editContent}
-              onChange={(e) => setEditContent(e.target.value)}
-              onKeyDown={handleKeyDown}
-              aria-label="Edit memory"
-              className="w-full resize-none rounded-md border border-border-color bg-bg-input px-3 py-2 text-[15px] text-text-primary transition-colors focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/15"
-              rows={2}
-              autoFocus
-            />
-            <div className="flex items-center gap-3">
-              <button
-                onClick={handleSave}
-                disabled={saving}
-                className="rounded-md bg-brand px-3 py-1 text-xs font-semibold text-on-brand transition-colors hover:bg-brand-hover disabled:opacity-50"
-              >
-                {saving ? 'Saving…' : 'Save'}
-              </button>
-              <button
-                onClick={() => { setEditing(false); setEditContent(memory.content); }}
-                className="text-xs text-text-secondary hover:text-text-primary"
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        ) : (
-          <p className="text-[15px] leading-relaxed text-text-primary">
-            {isLong && !expanded ? `${memory.content.slice(0, 140)}…` : memory.content}
-            {isLong && (
-              <button
-                onClick={() => setExpanded(v => !v)}
-                className="ml-1.5 text-xs text-primary underline decoration-primary/30 underline-offset-2 hover:decoration-sjsu-gold"
-              >
-                {expanded ? 'less' : 'more'}
-              </button>
-            )}
-          </p>
-        )}
-
-        {/* Meta row */}
-        <p className="mt-1.5 flex flex-wrap items-center gap-x-2 text-[11px] text-text-secondary">
-          <span className="font-semibold uppercase tracking-[0.1em]">{CATEGORY_LABELS[memory.category] || memory.category}</span>
-          <span aria-hidden="true">·</span>
-          <span>{SCOPE_LABELS[memory.scope] || memory.scope}{memory.scope === 'project' && projectName ? `: ${projectName}` : ''}</span>
-          <span aria-hidden="true">·</span>
-          <span>{timeAgo(memory.created_at)}</span>
-          {isArchived && <><span aria-hidden="true">·</span><span className="italic">archived</span></>}
-        </p>
-      </div>
-
-      {/* Actions, on hover or keyboard focus */}
-      <div className="flex shrink-0 items-start gap-0.5 pt-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
-        {!editing && !isArchived && (
-          <button onClick={() => { setEditing(true); setEditContent(memory.content); }} className={iconBtn} title="Edit" aria-label="Edit memory">
-            <Pencil size={13} />
-          </button>
-        )}
-        {!isArchived ? (
-          <button onClick={() => onArchive(memory.id)} className={iconBtn} title="Archive" aria-label="Archive memory">
-            <Archive size={13} />
-          </button>
-        ) : (
-          <button onClick={() => onRestore(memory.id)} className={iconBtn} title="Restore" aria-label="Restore memory">
-            <RotateCcw size={13} />
-          </button>
-        )}
-        {confirmDelete ? (
-          <span className="flex items-center gap-0.5">
-            <button onClick={() => onDelete(memory.id)} className="rounded p-1 text-danger hover:bg-danger-soft" title="Confirm delete" aria-label="Confirm delete">
-              <Check size={13} />
-            </button>
-            <button onClick={() => setConfirmDelete(false)} className={iconBtn} title="Cancel" aria-label="Cancel delete">
-              <X size={13} />
-            </button>
-          </span>
-        ) : (
-          <button
-            onClick={() => setConfirmDelete(true)}
-            className="rounded p-1 text-text-secondary transition-colors hover:bg-danger-soft hover:text-danger"
-            title="Delete"
-            aria-label="Delete memory"
-          >
-            <Trash2 size={13} />
-          </button>
-        )}
-      </div>
-    </li>
-  );
-}
-
-// ── Main component ────────────────────────────────────────
-export default function MemoryManagement({ user }) {
-  const [memories, setMemories] = useState([]);
-  const [projectNames, setProjectNames] = useState({});
-  const [loading, setLoading] = useState(true);
-  const [scopeFilter, setScopeFilter] = useState('all');
-  const [statusFilter, setStatusFilter] = useState('active');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [confirmClearAll, setConfirmClearAll] = useState(false);
-
-  const loadMemories = useCallback(async () => {
-    if (!user?.id) return;
-    setLoading(true);
+  async function run(action, payload, onSuccess, refresh = true) {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    const signal = active.current?.signal;
     try {
-      const { data, error } = await supabase
-        .from('memories')
-        .select('*')
-        .eq('user_id', user.id)
-        .order('importance', { ascending: false })
-        .order('created_at', { ascending: false });
-      if (error) throw error;
-      setMemories(data || []);
-
-      const projectIds = [...new Set((data || []).filter(m => m.project_id).map(m => m.project_id))];
-      if (projectIds.length > 0) {
-        const { data: pData } = await supabase.from('projects').select('id, name').in('id', projectIds);
-        const map = {};
-        (pData || []).forEach(p => { map[p.id] = p.name; });
-        setProjectNames(map);
-      }
+      const result = await changeMemory(action, payload);
+      if (signal?.aborted) return;
+      onSuccess?.(result);
+      if (refresh) setData(await loadMemories(signal));
     } catch (err) {
-      console.error('Failed to load memories:', err.message);
+      if (!signal?.aborted) setError(err.message);
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setBusy(false);
     }
-  }, [user?.id]);
+  }
 
-  useEffect(() => { loadMemories(); }, [loadMemories]);
+  if (!data) {
+    return error ? <div><p role="alert">{error}</p><button className="settings-button" onClick={() => {
+      setError('');
+      setAttempt(value => value + 1);
+    }}>Retry</button></div> : <p role="status">Loading memories…</p>;
+  }
 
-  const handleArchive = async (id) => {
-    const { error } = await supabase.from('memories').update({ status: 'archived' }).eq('id', id);
-    if (!error) setMemories(prev => prev.map(m => m.id === id ? { ...m, status: 'archived' } : m));
-  };
-  const handleRestore = async (id) => {
-    const { error } = await supabase.from('memories').update({ status: 'active' }).eq('id', id);
-    if (!error) setMemories(prev => prev.map(m => m.id === id ? { ...m, status: 'active' } : m));
-  };
-  const handleDelete = async (id) => {
-    const { error } = await supabase.from('memories').delete().eq('id', id);
-    if (!error) setMemories(prev => prev.filter(m => m.id !== id));
-  };
-  const handleEdit = async (id, newContent) => {
-    const { error } = await supabase
-      .from('memories')
-      .update({ content: newContent, updated_at: new Date().toISOString() })
-      .eq('id', id);
-    if (!error) setMemories(prev => prev.map(m => m.id === id ? { ...m, content: newContent } : m));
-  };
-  const handleClearAll = async () => {
-    const ids = memories.filter(m => m.status === 'active').map(m => m.id);
-    if (!ids.length) return;
-    const { error } = await supabase.from('memories').delete().in('id', ids);
-    if (!error) {
-      setMemories(prev => prev.filter(m => m.status !== 'active'));
-      setConfirmClearAll(false);
-    }
-  };
+  const projectName = id => projects.find(project => project.id === id)?.name ?? 'Project memory';
+  const filtered = data.items.filter(item => item.content.toLowerCase().includes(search.trim().toLowerCase()));
+  const groups = [
+    ['Saved', filtered.filter(item => !item.project_id && item.source !== 'learned')],
+    ['Learned', filtered.filter(item => !item.project_id && item.source === 'learned')],
+    ...[...new Set(filtered.map(item => item.project_id).filter(Boolean))].map(id =>
+      [projectName(id), filtered.filter(item => item.project_id === id)]),
+  ];
+  const summaries = [
+    data.summaries.find(row => !row.project_id) || { project_id: null },
+    ...data.summaries.filter(row => row.project_id),
+  ];
 
-  const filtered = memories.filter(m => {
-    if (scopeFilter !== 'all' && m.scope !== scopeFilter) return false;
-    if (statusFilter !== 'all' && m.status !== statusFilter) return false;
-    if (searchQuery && !m.content.toLowerCase().includes(searchQuery.toLowerCase())) return false;
-    return true;
-  });
-
-  const activeCount = memories.filter(m => m.status === 'active').length;
-
-  const filterClass = (active) =>
-    `-mb-px border-b-2 pb-1.5 text-[13px] font-medium transition-colors ${
-      active
-        ? 'border-sjsu-gold text-text-primary'
-        : 'border-transparent text-text-secondary hover:text-text-primary'
-    }`;
-
-  // ── Render ──────────────────────────────────────────────
   return (
-    <div className="space-y-5">
-      {/* Toolbar */}
-      <div className="space-y-4">
-        {/* Search */}
-        <div className="flex items-center gap-2">
-          <div className="relative flex-1">
-            <Search size={14} aria-hidden="true" className="pointer-events-none absolute left-0 top-1/2 -translate-y-1/2 text-text-secondary" />
-            <input
-              type="search"
-              aria-label="Search memories"
-              placeholder="Search memories"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full border-0 border-b border-border-color bg-transparent py-2 pl-6 pr-7 text-[15px] text-text-primary placeholder:text-text-secondary/70 transition-colors focus:border-primary focus:outline-none [&::-webkit-search-cancel-button]:hidden"
-            />
-            {searchQuery && (
-              <button onClick={() => setSearchQuery('')} aria-label="Clear search" className="absolute right-0 top-1/2 -translate-y-1/2 text-text-secondary hover:text-text-primary">
-                <X size={14} />
-              </button>
-            )}
-          </div>
-          <button
-            onClick={loadMemories}
-            className="rounded p-2 text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary"
-            title="Refresh"
-            aria-label="Refresh memories"
-          >
-            <RefreshCw size={15} className={loading ? 'animate-spin' : ''} />
-          </button>
-        </div>
-
-        {/* Filters row */}
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-border-color">
-          <div className="flex items-center gap-4" role="group" aria-label="Scope">
-            {['all', 'global', 'project', 'conversation'].map(s => (
-              <button key={s} onClick={() => setScopeFilter(s)} aria-pressed={scopeFilter === s} className={filterClass(scopeFilter === s)}>
-                {s === 'all' ? 'All' : s === 'conversation' ? 'Chat' : s.charAt(0).toUpperCase() + s.slice(1)}
-              </button>
-            ))}
-          </div>
-          <span className="h-4 w-px bg-border-color pb-1.5" aria-hidden="true" />
-          <div className="flex items-center gap-4" role="group" aria-label="Status">
-            {[
-              { key: 'active', label: 'Active' },
-              { key: 'archived', label: 'Archived' },
-              { key: 'all', label: 'Any status' },
-            ].map(({ key, label }) => (
-              <button key={key} onClick={() => setStatusFilter(key)} aria-pressed={statusFilter === key} className={filterClass(statusFilter === key)}>
-                {label}
-              </button>
-            ))}
-          </div>
-          <div className="flex-1" />
-          {activeCount > 0 && (
-            confirmClearAll ? (
-              <div className="flex items-center gap-2 pb-1.5">
-                <span className="text-xs font-medium text-danger">Delete every active memory?</span>
-                <button onClick={handleClearAll} className="rounded bg-danger px-2 py-0.5 text-xs font-semibold text-bg-main hover:opacity-90">Delete</button>
-                <button onClick={() => setConfirmClearAll(false)} className="text-xs text-text-secondary hover:text-text-primary">Keep</button>
-              </div>
-            ) : (
-              <button
-                onClick={() => setConfirmClearAll(true)}
-                className="pb-1.5 text-xs text-text-secondary transition-colors hover:text-danger"
-              >
-                Clear all
-              </button>
-            )
-          )}
-        </div>
-      </div>
-
-      {/* List */}
-      {loading ? (
-        <div className="animate-pulse">
-          {[1, 2, 3].map(i => (
-            <div key={i} className="flex gap-4 border-b border-border-color py-4">
-              <div className="h-3 w-7 rounded bg-border-color" />
-              <div className="flex-1 space-y-2">
-                <div className="h-3.5 w-3/4 rounded bg-border-color" />
-                <div className="h-3 w-1/2 rounded bg-border-color/60" />
-              </div>
+    <div className="settings-stack">
+      {error && <p role="alert" className="text-sm text-danger">{error}</p>}
+      <section className="settings-card">
+        <h3 className="settings-card-title">Memory controls</h3>
+        {switches.filter(([key]) => key === 'saved_memories' ||
+          key === 'learn_from_chats' && features.learning ||
+          key === 'reference_chat_history' && features.recall).map(([key, title, detail]) => (
+          <label key={key} className="settings-row settings-control-row cursor-pointer">
+            <span><span className="settings-label" id={key + '-label'}>{title}</span><span id={key + '-help'} className="settings-detail block">{detail}</span></span>
+            <input type="checkbox" role="switch" aria-labelledby={key + '-label'} aria-describedby={key + '-help'}
+              className="settings-toggle" checked={data.settings[key]} disabled={busy}
+              onChange={event => run('settings', { [key]: event.target.checked })} />
+          </label>
+        ))}
+      </section>
+      {features.summaries && <section className="settings-card">
+        <h3 className="settings-card-title">What I know about you</h3>
+        {summaries.map(summary => {
+          const key = summary.project_id || 'account';
+          return (
+            <div className="settings-row space-y-2" key={key}>
+              {summary.project_id && <h4 className="settings-label">{projectName(summary.project_id)}</h4>}
+              {editor?.key === key ? (
+                <form className="space-y-2" onSubmit={event => {
+                  event.preventDefault();
+                  run('summary', { project_id: summary.project_id, text: editor.text }, () => setEditor(null));
+                }}>
+                  <textarea aria-label="Your summary text" className={inputClass} rows={3} maxLength={1200} value={editor.text}
+                    onChange={event => setEditor({ key, text: event.target.value })} />
+                  <button className="settings-button" disabled={busy}>Save</button>
+                  <button type="button" className="settings-button ms-2" onClick={() => setEditor(null)}>Cancel</button>
+                </form>
+              ) : <>
+                {summary.user_edited_text && <p className="whitespace-pre-wrap text-sm">{summary.user_edited_text}</p>}
+                {!summary.dirty && summary.summary && <p className="whitespace-pre-wrap text-sm">{summary.summary}</p>}
+                {!summary.user_edited_text && (summary.dirty || !summary.summary) &&
+                  <p className="text-sm text-text-secondary">No summary yet.</p>}
+                <button className="settings-button" onClick={() => setEditor({
+                  key, text: summary.user_edited_text || (summary.dirty ? '' : summary.summary) || '',
+                })}>Edit summary</button>
+              </>}
             </div>
-          ))}
+          );
+        })}
+      </section>}
+      <section className="settings-card">
+        <h3 className="settings-card-title">Manage memories</h3>
+        <div className="settings-row settings-control-row">
+          <input type="search" aria-label="Search memories" placeholder="Search memories" className={inputClass}
+            value={search} onChange={event => setSearch(event.target.value)} />
         </div>
-      ) : filtered.length === 0 ? (
-        <div className="py-14 text-center">
-          <p className="font-display text-xl font-semibold text-text-primary">
-            {memories.length === 0 ? 'Nothing remembered yet' : 'Nothing matches'}
-          </p>
-          <p className="mx-auto mt-1.5 max-w-sm font-display text-[15px] italic text-text-secondary">
-            {memories.length === 0 ? '' : 'Try another filter.'}
-          </p>
+        {filtered.length === 0 && <p className="settings-row text-sm text-text-secondary">{search ? 'No matching memories.' : 'No memories yet.'}</p>}
+        {groups.filter(([, items]) => items.length > 0).map(([title, items]) => (
+          <section key={items[0].project_id ?? title}>
+            <h4 className="settings-row settings-label">{title}</h4>
+            <ul>{items.map(item => (
+              <li className="settings-row space-y-2" key={item.id}>
+                {editor?.key === item.id ? (
+                  <form className="space-y-2" onSubmit={event => {
+                    event.preventDefault();
+                    run('edit', { id: item.id, text: editor.text }, () => setEditor(null));
+                  }}>
+                    <textarea aria-label="Memory text" className={inputClass} rows={2} maxLength={300} required value={editor.text}
+                      onChange={event => setEditor({ key: item.id, text: event.target.value })} />
+                    <button className="settings-button" disabled={busy}>Save</button>
+                    <button type="button" className="settings-button ms-2" onClick={() => setEditor(null)}>Cancel</button>
+                  </form>
+                ) : (
+                  <div className="settings-control-row">
+                    <div>
+                      <p className="text-sm [overflow-wrap:anywhere]">{item.content}</p>
+                      <p className="settings-detail capitalize">{item.category} · {new Date(item.created_at).toLocaleDateString()}
+                        {item.source === 'imported' && ' · Imported'}
+                      </p>
+                      {item.source_conversation_id && <button type="button" className="text-xs text-primary underline"
+                        onClick={() => onOpenSource(item.source_conversation_id, item.project_id)}>From this chat</button>}
+                    </div>
+                    <div className="flex gap-2">
+                      <button className="settings-button" onClick={() => setEditor({ key: item.id, text: item.content })}>Edit</button>
+                      <button className="settings-button settings-button-danger" disabled={busy}
+                        onClick={() => run('delete', { id: item.id })}>Delete</button>
+                    </div>
+                  </div>
+                )}
+              </li>
+            ))}</ul>
+          </section>
+        ))}
+        <div className="settings-row">
+          <button className="settings-button settings-button-danger" disabled={busy} onClick={() => confirmation.current.showModal()}>Delete all memory</button>
         </div>
-      ) : (
-        <>
-          <p className="kicker">
-            {filtered.length} {filtered.length === 1 ? 'memory' : 'memories'} <span className="normal-case tracking-normal font-normal">· sorted by importance</span>
-          </p>
-          <ul className="divide-y divide-border-color border-t border-border-color">
-            {filtered.map(memory => (
-              <MemoryRow
-                key={memory.id}
-                memory={memory}
-                projectName={memory.project_id ? projectNames[memory.project_id] : null}
-                onArchive={handleArchive}
-                onRestore={handleRestore}
-                onDelete={handleDelete}
-                onEdit={handleEdit}
-              />
-            ))}
-          </ul>
-        </>
-      )}
+      </section>
+      {features.import && <section className="settings-card">
+        <h3 className="settings-card-title">Import memories</h3>
+        <div className="settings-row space-y-3">
+          {review === null ? <form className="space-y-2" onSubmit={event => {
+            event.preventDefault();
+            run('import_draft', { text: paste }, result => { setReview(result.items.map(item => ({ ...item, accepted: false }))); setPaste(''); }, false);
+          }}>
+            <label className="settings-label" htmlFor="memory-import">Paste memories from another assistant</label>
+            <textarea id="memory-import" className={inputClass} rows={4} maxLength={6000} required value={paste} onChange={event => setPaste(event.target.value)} />
+            <button className="settings-button" disabled={busy || !paste.trim()}>Review memories</button>
+          </form> : <>
+            {review.length === 0 && <p className="text-sm">No eligible memories found.</p>}
+            {review.map((item, index) => <div key={index} className="flex gap-2">
+              <input type="checkbox" aria-label={`Include memory ${index + 1}`} checked={item.accepted} onChange={event =>
+                setReview(rows => rows.map((row, i) => i === index ? { ...row, accepted: event.target.checked } : row))} />
+              <input className={inputClass} aria-label={`Memory ${index + 1}`} value={item.text} maxLength={300} onChange={event =>
+                setReview(rows => rows.map((row, i) => i === index ? { ...row, text: event.target.value } : row))} />
+            </div>)}
+            <button className="settings-button" disabled={busy || !review.some(item => item.accepted)} onClick={() => run('import', {
+              items: review.filter(item => item.accepted).map(({ text, category }) => ({ text, category })),
+            }, () => setReview(null))}>Save selected memories</button>
+            <button className="settings-button ms-2" onClick={() => setReview(null)}>Cancel</button>
+          </>}
+        </div>
+      </section>}
+      <dialog ref={confirmation} aria-labelledby="clear-memory-title"
+        className="m-auto w-[calc(100%-2rem)] max-w-md rounded-xl border border-border-color bg-bg-surface p-5 text-text-primary backdrop:bg-black/45">
+        <h3 id="clear-memory-title" className="font-semibold">Delete all memory?</h3>
+        <p className="my-3 text-sm text-text-secondary">This deletes saved and learned memories and their summaries. Your chats stay in history.</p>
+        <div className="flex justify-end gap-2">
+          <button className="settings-button" autoFocus onClick={() => confirmation.current.close()}>Cancel</button>
+          <button className="settings-button settings-button-confirm" disabled={busy}
+            onClick={() => run('clear', {}, () => confirmation.current.close())}>Delete all memory</button>
+        </div>
+      </dialog>
     </div>
   );
 }

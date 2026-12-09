@@ -1,6 +1,7 @@
 ﻿import { Bookmark, Check, Download, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Notice, primaryBtn, textLink } from './shared';
+import { downloadCalendar } from './lib/ical';
 import { deadlineCalendar, deadlineId, readDates, SOURCE_NAME, type WatchedDate } from './lib/watchlist';
 
 export function useWatchlist(owner: string) {
@@ -52,10 +53,7 @@ export function DeadlineWatchlist({ store, onBrowse }: { store: Watchlist; onBro
     setSelection(prev => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; });
   }
   function download() {
-    const url = URL.createObjectURL(new Blob([deadlineCalendar(selected)], {type:'text/calendar;charset=utf-8'}));
-    const link = document.createElement('a');
-    link.href = url; link.download = 'sjsu-watched-deadlines.ics'; link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    downloadCalendar(deadlineCalendar(selected), 'sjsu-watched-deadlines.ics');
   }
   return <section aria-labelledby="watchlist-heading">
     <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border-color pb-3">

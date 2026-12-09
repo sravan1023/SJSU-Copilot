@@ -2,7 +2,7 @@
 
 A campus assistant for San José State University. Ask it a question about SJSU, such as a deadline, a class, parking or your degree, and it answers from SJSU's own public web pages, with links to where each answer came from.
 
-> This is a student capstone project. It is not an official SJSU service, and it only uses information that SJSU publishes publicly. Always confirm anything important, like your own records, in MySJSU.
+> SJSU Student Support is a student capstone project. For official records and deadlines, check MySJSU or the relevant SJSU office.
 
 ## What it does
 
@@ -22,11 +22,11 @@ A campus assistant for San José State University. Ask it a question about SJSU,
 
 **Notes.** A home for everything you've written: a General scratchpad, your own notes, and folders that keep notes for the same class or subject together. Each note opens into a block editor with a table of contents. The Ask panel answers from the note you're reading — or from all your notes on the home page — and shows which notes it used. Notes and folders stay in this browser. The assistant reads them only when you ask and never writes to them.
 
-**Your settings.** Choose how answers read (tone, length, format) and watch a sample answer change as you do.
+**Settings.** Personalize answers and chat defaults, manage account data and sessions, and open Help & about for shortcuts and privacy information.
 
 ## Trying it
 
-- **With an SJSU email:** sign up with your @sjsu.edu address to keep your chats, projects and settings.
+- **With SJSU Google:** select **Continue with Google** and choose your @sjsu.edu account to keep your chats, projects, and settings. Existing password accounts can use **Sign in with email**.
 - **As a guest:** start chatting right away. Guest chats aren't saved.
 
 ## Good to know

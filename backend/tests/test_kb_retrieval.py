@@ -98,13 +98,13 @@ def test_enabled_reads_the_env_per_call():
 
 @pytest.mark.parametrize(
     "principal_kind,expected",
-    [("guest", False), ("user", True)],
+    [("guest", None), ("user", "11111111-1111-1111-1111-111111111111")],
 )
-def test_include_authenticated_follows_the_principal(principal_kind, expected):
+def test_authenticated_kb_account_follows_the_principal(principal_kind, expected):
     seen = {}
 
-    async def _capture(question, audience, *, include_authenticated, k=None):
-        seen["include_authenticated"] = include_authenticated
+    async def _capture(question, audience, *, user_id=None, k=None):
+        seen["user_id"] = user_id
         return []
 
     async def _no_search(*a, **kw):
@@ -113,17 +113,20 @@ def test_include_authenticated_follows_the_principal(principal_kind, expected):
     with patch.dict(os.environ, ON), \
          patch.object(kb_retrieval, "search_kb", _capture), \
          patch("services.web_search._search_within", _no_search):
-        asyncio.run(build_rag_prompt(MESSAGES, "guest", principal_kind=principal_kind))
+        asyncio.run(build_rag_prompt(
+            MESSAGES, "guest", principal_kind=principal_kind,
+            user_id="11111111-1111-1111-1111-111111111111",
+        ))
 
-    assert seen["include_authenticated"] is expected
+    assert seen["user_id"] == expected
 
 
 def test_an_unknown_principal_kind_under_shares():
     """The default must be the least-privileged value, not the most useful one."""
     seen = {}
 
-    async def _capture(question, audience, *, include_authenticated, k=None):
-        seen["include_authenticated"] = include_authenticated
+    async def _capture(question, audience, *, user_id=None, k=None):
+        seen["user_id"] = user_id
         return []
 
     async def _no_search(*a, **kw):
@@ -135,7 +138,7 @@ def test_an_unknown_principal_kind_under_shares():
         # No principal_kind passed at all -- the signature default applies.
         asyncio.run(build_rag_prompt(MESSAGES, "guest"))
 
-    assert seen["include_authenticated"] is False
+    assert seen["user_id"] is None
 
 
 # ── Branch behaviour ──────────────────────────────────────────────────────────
@@ -238,7 +241,7 @@ def test_search_kb_never_raises_and_returns_a_list():
 
     with patch.dict(os.environ, ON), patch.object(kb_retrieval, "_search", _boom):
         got = asyncio.run(
-            kb_retrieval.search_kb("x", "guest", include_authenticated=False)
+            kb_retrieval.search_kb("x", "guest")
         )
     assert got == []
 

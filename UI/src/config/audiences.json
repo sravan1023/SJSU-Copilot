@@ -28,6 +28,7 @@
   "audiences": {
     "student": {
       "id": "student",
+      "features": ["notes", "registrationInfo", "facultyHours", "campusMap", "degreeProgress", "internAlerts", "resume"],
       "label": "Student",
       "blurb": "Currently enrolled at SJSU",
       "welcomeHeadline": "What do you need help with today?",
@@ -61,6 +62,7 @@
 
     "alumni": {
       "id": "alumni",
+      "features": ["notes", "registrationInfo", "facultyHours", "campusMap", "internAlerts", "resume"],
       "label": "Alum",
       "blurb": "Graduated from SJSU",
       "welcomeHeadline": "Welcome back. What can I help you find?",
@@ -93,6 +95,7 @@
 
     "faculty": {
       "id": "faculty",
+      "features": ["notes", "teachingCalendar", "teachingResources", "facultyHours", "campusMap"],
       "label": "Faculty & Staff",
       "blurb": "Teaching or working at SJSU",
       "welcomeHeadline": "What can I help you with?",
@@ -107,10 +110,10 @@
       ],
       "promptContext": "You are helping an SJSU faculty or staff member. They work here; answer from the employee side (policy, curriculum, administration) rather than the student side, and do not explain things to them as though they were a student.",
       "suggestions": [
-        { "title": "Academic Calendar", "subtitle": "When are grades due?", "prompt": "When are final grades due this semester?" },
-        { "title": "Curriculum Deadlines", "subtitle": "Course proposal timelines", "prompt": "What are the deadlines for submitting a new course proposal?" },
-        { "title": "Research Administration", "subtitle": "How do I submit a grant?", "prompt": "How do I route a grant proposal through the SJSU Research Foundation?" },
-        { "title": "Classroom Technology", "subtitle": "Getting support for a room", "prompt": "How do I request classroom technology support?" },
+        { "title": "Teaching Calendar", "subtitle": "When are grades due?", "prompt": "When does grade posting open and when are final grades due this semester?" },
+        { "title": "Course Syllabus", "subtitle": "What should I include?", "prompt": "What does SJSU require instructors to include in a course syllabus?" },
+        { "title": "Academic Integrity", "subtitle": "How do I report a concern?", "prompt": "What is the SJSU process for faculty to report a suspected academic integrity violation?" },
+        { "title": "Testing Accommodations", "subtitle": "How do I arrange an exam?", "prompt": "What should I do after receiving a Faculty Notification Letter for testing accommodations at SJSU?" },
         { "title": "HR & Benefits", "subtitle": "Where do I find my options?", "prompt": "Where do SJSU employees find benefits and HR information?" },
         { "title": "Canvas & Teaching Tools", "subtitle": "Setting up a course site", "prompt": "How do I set up my Canvas course site at SJSU?" }
       ],
@@ -123,6 +126,7 @@
 
     "guest": {
       "id": "guest",
+      "features": ["notes", "registrationInfo", "facultyHours", "campusMap"],
       "label": "Visitor",
       "blurb": "Exploring SJSU, visiting, or applying",
       "welcomeHeadline": "Ask anything about San Jose State",

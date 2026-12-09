@@ -35,10 +35,10 @@ const SOURCE_CHIP =
 const SUGGESTION =
   'rounded-full border border-border-color bg-bg-surface px-2.5 py-1 text-[11px] text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary';
 
-/** Pick the slices that should travel as memory_prompt, and remember which notes they came from. */
+/** Pick the slices that should travel as notes_context, and remember which notes they came from. */
 function buildAskContext(candidates, question) {
   const usable = candidates.filter((candidate) => (candidate.text || '').trim());
-  if (!usable.length) return { memoryPrompt: '', usedNotes: [] };
+  if (!usable.length) return { notesContext: '', usedNotes: [] };
 
   const blocks = [];
   const usedNotes = [];
@@ -93,7 +93,7 @@ function buildAskContext(candidates, question) {
     }
   }
 
-  return { memoryPrompt: blocks.join('\n\n'), usedNotes };
+  return { notesContext: blocks.join('\n\n'), usedNotes };
 }
 
 function ScopeButton({ active, onClick, children }) {
@@ -193,7 +193,7 @@ export default function NotesAskPanel({
     setLoading(true);
     setStatus('Searching your notes…');
 
-    const { memoryPrompt, usedNotes } = buildAskContext(candidates, trimmed);
+    const { notesContext, usedNotes } = buildAskContext(candidates, trimmed);
     const controller = new AbortController();
     abortRef.current = controller;
     const assistantId = `a-${Date.now()}`;
@@ -207,7 +207,7 @@ export default function NotesAskPanel({
     try {
       await sendMessage({
         messages: history.map(({ role, text }) => ({ role, content: text })),
-        memoryPrompt,
+        notesContext,
         audience,
         signal: controller.signal,
         onStatus: (next) => {

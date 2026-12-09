@@ -5,9 +5,11 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from auth import Principal, require_capability, require_user
+from audiences import roles_for_feature
+from auth import require_capability, require_role
 from ratelimit import rate_limited, rate_limited_scope
 from services import job_description, job_fit
+from services.account_auth import require_live_user
 from services.intern_jobs_pipeline import execute_intern_jobs_pipeline
 from services.intern_jobs_refresh import refresh as refresh_intern_feed
 from services.job_fetcher import run_job_fetch_cycle
@@ -22,6 +24,9 @@ router = APIRouter(tags=["jobs"])
 # these fail closed with 503.
 RUN_JOBS = Depends(require_capability("run_jobs"))
 JOB_DESCRIPTION_LIMIT = Depends(rate_limited_scope("job_description"))
+_JOB_ROLES = roles_for_feature("internAlerts")
+JOB_BOARD_ROLE = Depends(require_role(*_JOB_ROLES))
+LIVE_JOB_BOARD_ROLE = Depends(require_role(*_JOB_ROLES, principal_dependency=require_live_user))
 
 
 class JobFetchRequest(BaseModel):
@@ -42,11 +47,8 @@ class JobDescriptionRequest(BaseModel):
     url: str = Field(min_length=8, max_length=2048)
 
 
-@router.post("/jobs/description")
-async def job_description_for_url(
-    req: JobDescriptionRequest,
-    _principal: Principal = JOB_DESCRIPTION_LIMIT,
-):
+@router.post("/jobs/description", dependencies=[JOB_DESCRIPTION_LIMIT, JOB_BOARD_ROLE])
+async def job_description_for_url(req: JobDescriptionRequest):
     """Read one employer posting on demand; the board snapshot has no JDs."""
     url = req.url.strip()
     try:
@@ -62,14 +64,9 @@ async def job_description_for_url(
     return result
 
 
-@router.post("/jobs/fit")
-async def fit_job(
-    req: JobFitRequest,
-    principal: Principal = Depends(rate_limited),
-):
+@router.post("/jobs/fit", dependencies=[Depends(rate_limited), LIVE_JOB_BOARD_ROLE])
+async def fit_job(req: JobFitRequest):
     """Small, on-demand fit read from the saved resume and role metadata."""
-    if principal.kind != "user":
-        raise HTTPException(status_code=403, detail="sign in to use AI fit analysis")
     result = await job_fit.analyze_fit(
         title=req.title,
         company=req.company,
@@ -149,8 +146,8 @@ async def _run_intern_refresh() -> None:
         _REFRESH_FINISHED_AT = _now_iso()
 
 
-@router.post("/intern-jobs/refresh")
-async def refresh_intern_jobs(_principal=Depends(require_user)):
+@router.post("/intern-jobs/refresh", dependencies=[LIVE_JOB_BOARD_ROLE])
+async def refresh_intern_jobs():
     """Start a background check of public employer boards.
 
     Returns immediately; the client polls /intern-jobs/status and reloads the
@@ -187,8 +184,8 @@ async def refresh_intern_jobs(_principal=Depends(require_user)):
         return {"started": True, "running": True, "startedAt": _REFRESH_STARTED_AT}
 
 
-@router.get("/intern-jobs/status")
-async def intern_jobs_status(_principal=Depends(require_user)):
+@router.get("/intern-jobs/status", dependencies=[JOB_BOARD_ROLE])
+async def intern_jobs_status():
     """Progress for the background refresh started by /intern-jobs/refresh."""
     return {
         "running": bool(_REFRESH_TASK and not _REFRESH_TASK.done()),

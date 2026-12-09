@@ -5,6 +5,7 @@ import {
   GraduationCap,
   Calendar,
   CalendarClock,
+  BookOpen,
   Briefcase,
   FileUser,
   MapPin,
@@ -24,9 +25,11 @@ export default function Sidebar({
   startNewChat,
   isDarkMode,
   setIsDarkMode,
-  onProfileClick,
+  onSettingsClick,
   onInternAlertsClick,
   onRegistrationClick,
+  onTeachingCalendarClick,
+  onTeachingResourcesClick,
   onFacultyHoursClick,
   onDegreeProgressClick,
   onCampusMapClick,
@@ -141,7 +144,7 @@ export default function Sidebar({
         </label>
       </div>
 
-      {(capabilities.degreeProgress || capabilities.registrationInfo || capabilities.facultyHours || capabilities.internAlerts || capabilities.campusMap || capabilities.notes) && (
+      {(capabilities.degreeProgress || capabilities.registrationInfo || capabilities.teachingCalendar || capabilities.teachingResources || capabilities.facultyHours || capabilities.internAlerts || capabilities.resume || capabilities.campusMap || capabilities.notes) && (
         <nav aria-label="Services" className="px-2 mb-7">
           <h3 className="kicker px-3 mb-2 text-sidebar-text-muted">Services</h3>
           <div className="space-y-0.5">
@@ -159,6 +162,22 @@ export default function Sidebar({
                 label="Registration Info"
                 active={currentPage === 'registration'}
                 onClick={onRegistrationClick}
+              />
+            )}
+            {capabilities.teachingCalendar && (
+              <SidebarToolItem
+                icon={<Calendar size={15} />}
+                label="Teaching Calendar"
+                active={currentPage === 'teaching-calendar'}
+                onClick={onTeachingCalendarClick}
+              />
+            )}
+            {capabilities.teachingResources && (
+              <SidebarToolItem
+                icon={<BookOpen size={15} />}
+                label="Teaching Resources"
+                active={currentPage === 'teaching-resources'}
+                onClick={onTeachingResourcesClick}
               />
             )}
             {capabilities.facultyHours && (
@@ -287,13 +306,15 @@ export default function Sidebar({
 
       {/* Account */}
       <div className="px-3 py-3 border-t border-sidebar-border">
-        <div
-          onClick={capabilities.profile ? onProfileClick : undefined}
-          title={capabilities.profile ? 'Profile and settings' : undefined}
-          className={`flex items-center gap-3 px-2 py-1.5 rounded-md transition-colors ${
-            capabilities.profile ? 'cursor-pointer hover:bg-sidebar-hover' : ''
-          }`}
-        >
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={onSettingsClick}
+            disabled={!capabilities.settings}
+            title="Settings"
+            aria-label="Settings"
+            className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-sidebar-hover focus-visible:outline-2 focus-visible:outline-primary"
+          >
           <div
             aria-hidden="true"
             className="w-8 h-8 rounded-full border border-rule/70 shrink-0 flex items-center justify-center font-display text-[13px] font-semibold text-sidebar-text-main"
@@ -306,6 +327,7 @@ export default function Sidebar({
                 have labelled every visitor -- as one. */}
             <p className="text-sm font-medium text-sidebar-text-main truncate">{displayName}</p>
           </div>
+          </button>
           <div className="flex items-center gap-0.5">
             <button
               onClick={(e) => { e.stopPropagation(); setIsDarkMode(!isDarkMode); }}
@@ -325,6 +347,7 @@ export default function Sidebar({
             </button>
           </div>
         </div>
+        <p className="px-2 pt-2 text-[11px] text-sidebar-text-muted">Unofficial SJSU service</p>
       </div>
     </aside>
   );

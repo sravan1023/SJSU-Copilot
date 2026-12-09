@@ -117,9 +117,14 @@ export default function JobFitRead({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const autoRan = useRef(false);
+  const request = useRef<AbortController | null>(null);
+
+  useEffect(() => () => request.current?.abort(), []);
 
   const run = useCallback(async () => {
-    if (!hasResume || loading) return;
+    if (!hasResume || loading || request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
     setLoading(true);
     setError('');
     try {
@@ -129,13 +134,15 @@ export default function JobFitRead({
         location: job.location || '',
         tags: job.tags || [],
         resume_brief: resumeBrief,
-      });
+      }, controller.signal);
+      if (controller.signal.aborted) return;
       setFit(result);
       writeCache(job, resumeKey, result);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'AI fit analysis failed');
+      if (!controller.signal.aborted) setError(err instanceof Error ? err.message : 'AI fit analysis failed');
     } finally {
-      setLoading(false);
+      if (request.current === controller) request.current = null;
+      if (!controller.signal.aborted) setLoading(false);
     }
   }, [hasResume, job, loading, resumeBrief, resumeKey]);
 

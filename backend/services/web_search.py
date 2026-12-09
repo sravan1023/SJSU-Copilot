@@ -122,6 +122,16 @@ def _canonicalize_url(url: str) -> str:
     return urlunparse((scheme, netloc, path, parsed.params, parsed.query, ""))
 
 
+def _is_absolute_http(url: str | None) -> bool:
+    if not isinstance(url, str) or not url:
+        return False
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return False
+    return parsed.scheme in ("http", "https") and bool(parsed.hostname)
+
+
 def search_web(query: str) -> list[dict]:
     results = []
     if not query or not query.strip():
@@ -130,7 +140,11 @@ def search_web(query: str) -> list[dict]:
         with DDGS() as ddgs:
             for r in ddgs.text(query, max_results=MAX_RESULTS):
                 url = r.get("href") or r.get("url")
-                if not url:
+                # Some engines return site-relative redirect links
+                # ("/go/v1/..."). They can't be crawled or opened, and a
+                # citation to one would point nowhere.
+                if not _is_absolute_http(url):
+                    observability.incr("search_relative_url_dropped")
                     continue
                 results.append(
                     {
@@ -690,10 +704,11 @@ def assemble_context(items: list[dict]) -> tuple[list[str], list[dict], int]:
 def build_rag_prompt_text(context_blocks: list[str]) -> str:
     """The instruction wrapper around retrieved context, shared by both paths."""
     return (
-        "Answer the question using the context below. If a requested fact is missing, explicitly say what the context could not confirm. "
-        "For a simple campus fact question, answer in a few sentences and cite only evidence applicable to the question. "
+        "Use the context below for factual claims it supports. Leave unrelated excerpts out of the reply. "
+        "If a requested campus fact is missing, say which detail you could not confirm. "
+        "For a simple campus fact question, answer in a few sentences. "
         "If the user needs to verify a missing detail, name the relevant official page or office. "
-        "Keep any next step to one sentence. Place numbered citations like [1] immediately after the claims they support. "
+        "Place numbered citations like [1] immediately after the claims they support. "
         "The app lists sources separately, so omit a References or Sources section.\n\n"
         "Context:\n" + "\n\n".join(context_blocks)
     )
@@ -704,6 +719,7 @@ async def build_rag_prompt(
     audience: str | None = None,
     *,
     principal_kind: str = "guest",
+    user_id: str | None = None,
 ) -> tuple[str | None, list[dict]]:
     with observability.stage("rag.prepare"):
         question = prepare_rag_query(messages)
@@ -732,7 +748,7 @@ async def build_rag_prompt(
                 chunks = await kb_retrieval.search_kb(
                     question,
                     audience,
-                    include_authenticated=(principal_kind == "user"),
+                    user_id=user_id if principal_kind == "user" else None,
                 )
             observability.record("kb_hits", len(chunks))
             if chunks:
