@@ -61,6 +61,44 @@ const api = createHttpServer(async (req, res) => {
   if (path === '/api/guest/session') {
     return res.end('{"token":"fixture-guest-token","guest_id":"fixture-guest","expires_in":3600}');
   }
+  if (path === '/api/registration/terms') {
+    return res.end(JSON.stringify({
+      today: '2026-12-01', terms: [],
+      this: { term: 'fall-2026', label: 'Fall 2026', loaded: true },
+      next: { term: 'spring-2027', label: 'Spring 2027', loaded: false },
+    }));
+  }
+  if (path === '/api/registration/deadlines') {
+    const term = new URL(req.url, 'http://127.0.0.1').searchParams.get('term');
+    const dates = [
+      ['registrar', 'First Day of Instruction', 'Aug. 19', '2026-08-19', '2026-08-19', 'instruction_first_day'],
+      ['registrar', 'Grades Finalized', 'Jan. 12', '2027-01-12', '2027-01-12', 'grades_finalized'],
+      ['registrar', 'Grades Due from Faculty', 'Dec. 18', '2026-12-18', '2026-12-18', 'grades_due'],
+      ['registrar', 'Memorial Day', 'May 25', '2026-05-25', '2026-05-25', 'holiday_memorial_day'],
+      ['registrar', 'Independence Day', 'July 3', '2026-07-03', '2026-07-03', 'holiday_independence_day'],
+      ['academic', 'Labor Day', 'September 7', '2026-09-07', null, 'holiday_labor_day'],
+      ['registrar', 'Martin Luther King, Jr. Day', 'Jan. 18', '2027-01-18', '2027-01-18', 'holiday_mlk_day'],
+      ['registrar', 'Graduation application deadline', 'Dec. 15', '2026-12-15', '2026-12-15', 'graduation_application_priority_deadline'],
+      ['registrar', 'Final examination period', 'Dec. 9–16', '2026-12-09', '2026-12-16', 'finals_period'],
+      ['academic', 'Culminating activities and final exams', 'December 9-11, 14-15', '2026-12-09', '2026-12-15', 'finals_period'],
+      ['academic', 'Make-up day', 'December 16', '2026-12-16', '2026-12-16', 'make_up_day'],
+    ];
+    const snapshot = { source_url: 'https://www.sjsu.edu/registrar/', verified_at: '2026-12-01T00:00:00Z' };
+    return res.end(JSON.stringify(term === 'fall-2026' ? {
+      term, label: 'Fall 2026', status: 'ok', snapshot, academic_snapshot: snapshot,
+      events: dates.map(([category, label_raw, date_raw, start_date, end_date, key]) =>
+        ({ category, label_raw, date_raw, start_date, end_date, event_keys: [key] })),
+    } : { term, label: 'Spring 2027', status: 'not_loaded', events: [] }));
+  }
+  if (path === '/api/registration/final-exam') {
+    const params = new URL(req.url, 'http://127.0.0.1').searchParams;
+    assert.equal(params.get('term'), 'fall-2026');
+    assert.equal(params.get('class_number'), '41234');
+    return res.end(JSON.stringify({
+      status: 'ok', section: { course_key: 'CS 146', section: '01' },
+      exam: { status: 'ok', slot: { date: '2026-12-14', start: '12:15', end: '14:30' }, why: 'CS 146 has a common final.' },
+    }));
+  }
   if (path === '/api/chat') {
     const chunks = [];
     for await (const part of req) chunks.push(part);
@@ -305,6 +343,11 @@ try {
   await evaluate('history.forward()');
   await pathIs('/');
   await until(async () => !(await degreePageOpen()), 'chat on browser Forward');
+  assert.equal(await sidebarItem('Teaching Calendar'), false);
+  assert.equal(await sidebarItem('Teaching Resources'), false);
+  await send('Page.navigate', { url: appOrigin + '/teaching-resources' });
+  await shows("That page isn't available for your account.");
+  await pathIs('/');
   await openSettings();
   await until(async () => (await tabs()).includes('Memory'), 'server-enabled memory tab');
   assert.deepEqual(await tabs(), ['Profile', 'Personalization', 'Memory', 'Data controls', 'Security', 'Help & about']);
@@ -550,6 +593,72 @@ try {
     await pathIs('/');
     assert.equal(await sidebarItem(label), false);
   }
+  assert.equal(await sidebarItem('Registration Info'), false);
+  await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+  async function clickSidebar(label) {
+    const point = await until(() => evaluate(`(() => {
+      const item = ${button(label, 'nav button')};
+      if (!item) return null;
+      const rect = item.getBoundingClientRect();
+      const x = rect.x + rect.width / 2;
+      const y = rect.y + rect.height / 2;
+      return item.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
+    })()`), label);
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'left', clickCount: 1, ...point });
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'left', clickCount: 1, ...point });
+  }
+
+  await clickSidebar('Campus Map');
+  await shows('Find a building');
+  await clickSidebar('Teaching Calendar');
+  await pathIs('/teaching-calendar');
+  await shows('Grades Due from Faculty');
+  await shows('Labor Day');
+  await shows('Culminating activities and final exams');
+  assert.equal(await evaluate("document.body.innerText.includes('Graduation application deadline')"), false);
+  assert.equal(await evaluate("document.body.innerText.includes('Final examination period')"), false);
+  assert.equal(await evaluate("/Memorial Day|Independence Day|Martin Luther King/.test(document.body.innerText)"), false);
+  await click('Add to my calendar');
+  const calendar = await until(() => readFile(join(temp, 'sjsu-teaching-calendar-fall-2026.ics'), 'utf8').catch(() => ''),
+    'teaching calendar download');
+  assert.match(calendar, /DTSTART;VALUE=DATE:20261209\r?\nDTEND;VALUE=DATE:20261212/);
+  assert.match(calendar, /DTSTART;VALUE=DATE:20261214\r?\nDTEND;VALUE=DATE:20261216/);
+  assert.match(calendar, /SUMMARY:Grades Due from Faculty/);
+  assert.match(calendar, /SUMMARY:Labor Day/);
+  assert.doesNotMatch(calendar, /Memorial Day|Independence Day|Martin Luther King/);
+  await fill('input[placeholder="e.g. 41234"]', '41234');
+  await click('Find final exam');
+  await shows('CS 146 has a common final.');
+  await shows('12:15 – 2:30 PM');
+  await evaluate(`(() => {
+    const picker = [...document.querySelectorAll('select')].find(select => select.value === 'fall-2026');
+    picker.value = 'spring-2027';
+    picker.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  await shows('Teaching dates are unavailable for Spring 2027.');
+  await clickSidebar('Campus Map');
+  await shows('Find a building');
+  await clickSidebar('Teaching Resources');
+  await pathIs('/teaching-resources');
+  await shows('Affordable course materials');
+  assert.equal(await evaluate('document.querySelectorAll(\'[aria-labelledby="teaching-resources-heading"] li a[href^="https://"]\').length'), 6);
+  await clickSidebar('Campus Map');
+  await shows('Find a building');
+  await pathIs('/');
+  const errorsBeforeBlockedHistory = browserErrors.length;
+  await evaluate(`(() => {
+    const deny = () => { throw new DOMException('History is unavailable', 'SecurityError'); };
+    history.pushState = deny;
+    history.replaceState = deny;
+  })()`);
+  await clickSidebar('Teaching Calendar');
+  await shows('Grades Due from Faculty');
+  await clickSidebar('Campus Map');
+  await shows('Find a building');
+  await clickSidebar('Teaching Resources');
+  await shows('Affordable course materials');
+  await pathIs('/');
+  assert.deepEqual(browserErrors.slice(errorsBeforeBlockedHistory), []);
   console.log('Settings, sign-in, account controls, and role navigation browser checks passed.');
 } finally {
   socket?.close();

@@ -6,6 +6,8 @@ import MainChat from './components/MainChat';
 import Settings from './components/Settings';
 import InternJobsAlertsPage from './internAlerts/InternJobsAlertsPage.tsx';
 import RegistrationInfoPage from './registration/RegistrationInfoPage.tsx';
+import TeachingCalendarPage from './registration/TeachingCalendarPage.tsx';
+import TeachingResourcesPage from './registration/TeachingResourcesPage.tsx';
 // Lazy: only students who open it pay for the page and the tag vocabulary.
 const DegreeProgressPage = lazy(() => import('./degreeProgress/DegreeProgressPage'));
 // Block editor (BlockNote) is heavy — only load it when Notes opens.
@@ -187,10 +189,10 @@ export default function App() {
   const lastPath = useRef(window.location.pathname);
 
   const setCurrentPage = useCallback((page, replace = false) => {
+    setRequestedPage(page);
     clearFeatureBookmark();
     updateFeaturePath(page, replace);
     lastPath.current = window.location.pathname;
-    setRequestedPage(page);
   }, []);
 
   useEffect(() => {
@@ -1598,6 +1600,8 @@ export default function App() {
         onResumeClick={closingNav(() => setCurrentPage('resume'))}
         onNotesClick={closingNav(() => { setNotesView('home'); setCurrentPage('notes'); })}
         onRegistrationClick={closingNav(() => setCurrentPage('registration'))}
+        onTeachingCalendarClick={closingNav(() => setCurrentPage('teaching-calendar'))}
+        onTeachingResourcesClick={closingNav(() => setCurrentPage('teaching-resources'))}
         onFacultyHoursClick={closingNav(() => setCurrentPage('faculty-hours'))}
         onDegreeProgressClick={closingNav(() => setCurrentPage('degree'))}
         onCampusMapClick={closingNav(() => { setMapFocus({ code: null, nonce: Date.now() }); setCurrentPage('map'); })}
@@ -1687,6 +1691,10 @@ export default function App() {
             onOpenJobBoard={can.internAlerts ? () => setCurrentPage('intern-alerts') : undefined}
           />
         </Suspense>
+      ) : currentPage === 'teaching-calendar' && can.teachingCalendar ? (
+        <TeachingCalendarPage onBack={() => setCurrentPage('chat')} />
+      ) : currentPage === 'teaching-resources' && can.teachingResources ? (
+        <TeachingResourcesPage onBack={() => setCurrentPage('chat')} />
       ) : currentPage === 'registration' && can.registrationInfo ? (
         <RegistrationInfoPage
           key={user?.id ?? 'guest'}

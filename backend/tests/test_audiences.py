@@ -183,13 +183,14 @@ def test_every_affiliation_maps_to_an_audience():
 
 
 def test_feature_matrix():
-    shared = {"notes", "registrationInfo", "facultyHours", "campusMap"}
+    shared = {"notes", "facultyHours", "campusMap"}
+    registration = {"registrationInfo"}
     career = {"internAlerts", "resume"}
     expected = {
-        "student": shared | career | {"degreeProgress"},
-        "alumni": shared | career,
-        "faculty": shared,
-        "guest": shared,
+        "student": shared | registration | career | {"degreeProgress"},
+        "alumni": shared | registration | career,
+        "faculty": shared | {"teachingCalendar", "teachingResources"},
+        "guest": shared | registration,
     }
     for role, features in expected.items():
         configured = audiences.all_audiences()[role].get("features")

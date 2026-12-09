@@ -5,6 +5,7 @@ import {
   GraduationCap,
   Calendar,
   CalendarClock,
+  BookOpen,
   Briefcase,
   FileUser,
   MapPin,
@@ -27,6 +28,8 @@ export default function Sidebar({
   onSettingsClick,
   onInternAlertsClick,
   onRegistrationClick,
+  onTeachingCalendarClick,
+  onTeachingResourcesClick,
   onFacultyHoursClick,
   onDegreeProgressClick,
   onCampusMapClick,
@@ -141,7 +144,7 @@ export default function Sidebar({
         </label>
       </div>
 
-      {(capabilities.degreeProgress || capabilities.registrationInfo || capabilities.facultyHours || capabilities.internAlerts || capabilities.resume || capabilities.campusMap || capabilities.notes) && (
+      {(capabilities.degreeProgress || capabilities.registrationInfo || capabilities.teachingCalendar || capabilities.teachingResources || capabilities.facultyHours || capabilities.internAlerts || capabilities.resume || capabilities.campusMap || capabilities.notes) && (
         <nav aria-label="Services" className="px-2 mb-7">
           <h3 className="kicker px-3 mb-2 text-sidebar-text-muted">Services</h3>
           <div className="space-y-0.5">
@@ -159,6 +162,22 @@ export default function Sidebar({
                 label="Registration Info"
                 active={currentPage === 'registration'}
                 onClick={onRegistrationClick}
+              />
+            )}
+            {capabilities.teachingCalendar && (
+              <SidebarToolItem
+                icon={<Calendar size={15} />}
+                label="Teaching Calendar"
+                active={currentPage === 'teaching-calendar'}
+                onClick={onTeachingCalendarClick}
+              />
+            )}
+            {capabilities.teachingResources && (
+              <SidebarToolItem
+                icon={<BookOpen size={15} />}
+                label="Teaching Resources"
+                active={currentPage === 'teaching-resources'}
+                onClick={onTeachingResourcesClick}
               />
             )}
             {capabilities.facultyHours && (

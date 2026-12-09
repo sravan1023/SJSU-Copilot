@@ -17,6 +17,7 @@ export type AudienceId = 'student' | 'alumni' | 'guest' | 'faculty';
 
 export const AUDIENCE_FEATURES = [
   'notes', 'registrationInfo', 'facultyHours', 'campusMap', 'degreeProgress', 'internAlerts', 'resume',
+  'teachingCalendar', 'teachingResources',
 ] as const;
 export type AudienceFeature = typeof AUDIENCE_FEATURES[number];
 

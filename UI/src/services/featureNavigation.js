@@ -2,6 +2,8 @@ export const FEATURE_PAGES = {
   degree: { path: '/degree-progress', capability: 'degreeProgress' },
   'intern-alerts': { path: '/intern-alerts', capability: 'internAlerts' },
   resume: { path: '/resume', capability: 'resume' },
+  'teaching-calendar': { path: '/teaching-calendar', capability: 'teachingCalendar' },
+  'teaching-resources': { path: '/teaching-resources', capability: 'teachingResources' },
 };
 
 const BOOKMARK_KEY = 'sjsuss-feature-bookmark';
@@ -36,6 +38,11 @@ export function updateFeaturePath(page, replace = false) {
   const destination = FEATURE_PAGES[page]?.path || (featurePageAt(url.pathname) ? '/' : null);
   if (!destination || destination === url.pathname) return;
   url.pathname = destination;
-  if (replace) window.history.replaceState(window.history.state, '', url);
-  else window.history.pushState(null, '', url);
+  try {
+    if (replace) window.history.replaceState(window.history.state, '', url);
+    else window.history.pushState(null, '', url);
+  } catch (error) {
+    // When the browser blocks history writes, the in-app page still opens.
+    if (!(error instanceof DOMException) || error.name !== 'SecurityError') throw error;
+  }
 }

@@ -63,6 +63,8 @@ const ACCOUNT_CAPABILITIES = {
   internAlerts: true,
   resume: true,
   registrationInfo: true,
+  teachingCalendar: true,
+  teachingResources: true,
   facultyHours: true,
   nearbyDining: true,
   campusMap: true,
