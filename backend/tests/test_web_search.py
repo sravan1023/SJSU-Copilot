@@ -36,6 +36,7 @@ from services.web_search import (  # noqa: E402
     _looks_like_followup,
     prepare_rag_query,
     rank_sources,
+    search_web,
 )
 
 
@@ -387,6 +388,31 @@ def test_host_is_public_mixed_resolution():
 # ── 6. Run everything ─────────────────────────────────────────────────────────
 
 
+
+def test_search_web_drops_relative_links():
+    print("\nsearch_web drops links it can't open")
+
+    class FakeDDGS:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def text(self, query, max_results):
+            return [
+                {"title": "Relative", "href": "/go/v1/AWnvOAGLBvO1ax", "body": "x"},
+                {"title": "No scheme", "href": "www.sjsu.edu/registrar", "body": "x"},
+                {"title": "Script", "href": "javascript:alert(1)", "body": "x"},
+                {"title": "Registrar", "href": "https://www.sjsu.edu/registrar/", "body": "ok"},
+            ]
+
+    with patch("services.web_search.DDGS", FakeDDGS):
+        results = search_web("sjsu add drop")
+    _check("only the absolute https result survives",
+           [r["url"] for r in results] == ["https://www.sjsu.edu/registrar/"], str(results))
+
+
 def main():
     print("=" * 60)
     print("Web RAG unit tests")
@@ -418,6 +444,7 @@ def main():
     test_host_is_public_blocks_loopback()
     test_host_is_public_blocks_dns_failure()
     test_host_is_public_mixed_resolution()
+    test_search_web_drops_relative_links()
 
     print("\n" + "=" * 60)
     print(f"  Passed: {PASS}")

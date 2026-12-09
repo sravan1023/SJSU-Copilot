@@ -122,6 +122,16 @@ def _canonicalize_url(url: str) -> str:
     return urlunparse((scheme, netloc, path, parsed.params, parsed.query, ""))
 
 
+def _is_absolute_http(url: str | None) -> bool:
+    if not isinstance(url, str) or not url:
+        return False
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return False
+    return parsed.scheme in ("http", "https") and bool(parsed.hostname)
+
+
 def search_web(query: str) -> list[dict]:
     results = []
     if not query or not query.strip():
@@ -130,7 +140,11 @@ def search_web(query: str) -> list[dict]:
         with DDGS() as ddgs:
             for r in ddgs.text(query, max_results=MAX_RESULTS):
                 url = r.get("href") or r.get("url")
-                if not url:
+                # Some engines return site-relative redirect links
+                # ("/go/v1/..."). They can't be crawled or opened, and a
+                # citation to one would point nowhere.
+                if not _is_absolute_http(url):
+                    observability.incr("search_relative_url_dropped")
                     continue
                 results.append(
                     {
