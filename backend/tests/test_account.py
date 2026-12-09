@@ -1,6 +1,7 @@
 """Account controls through the real HTTP routes, with the Supabase boundary mocked."""
 import json
 import time
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import httpx
@@ -11,6 +12,7 @@ from fastapi.testclient import TestClient
 import auth
 import main
 import ratelimit
+from routers import jobs
 from services import account_export
 from .conftest import GUEST_HEADERS, SUPABASE_URL, USER_ID, _user_token
 
@@ -33,6 +35,7 @@ def headers(method="password", age=0, **claims):
 def upstream(monkeypatch):
     monkeypatch.setenv("SUPABASE_SERVICE_KEY", "service-key-for-tests")
     auth.clear_grant_cache()
+    monkeypatch.setattr(auth, "_role_cache", {})
     with respx.mock(assert_all_called=False) as mock:
         yield mock
 
@@ -212,6 +215,80 @@ def test_revoked_session_cannot_refresh_intern_jobs(upstream):
 
 
 def test_intern_jobs_status_uses_user_token_without_live_request(upstream):
+    profile = role_profile(upstream)
     assert client.get("/api/intern-jobs/status", headers=headers()).status_code == 200
     assert client.get("/api/intern-jobs/status", headers=GUEST_HEADERS).status_code == 403
-    assert not upstream.calls
+    assert len(upstream.calls) == profile.call_count == 1
+
+
+def role_profile(mock, role="student", *, onboarded=True):
+    rows = [] if role is None else [
+        {"active_audience": role, "onboarded_at": "2026-01-01T00:00:00Z" if onboarded else None},
+    ]
+    return mock.get(REST + "/profiles").respond(200, json=rows)
+
+
+@pytest.mark.parametrize("method,path,body,needs_live", [
+    ("POST", "/api/resume/export", {"format": "tex", "name": "Test"}, True),
+    ("POST", "/api/jobs/fit", {"title": "Test", "company": "Example", "resume_brief": "A sufficiently detailed resume."}, True),
+    ("POST", "/api/jobs/description", {"url": "https://example.test/job"}, False),
+    ("POST", "/api/intern-jobs/refresh", None, True),
+    ("GET", "/api/intern-jobs/status", None, False),
+])
+@pytest.mark.parametrize("role,expected", [("student", 200), ("alumni", 200), ("faculty", 403), ("guest", 403)])
+def test_feature_routes_by_role(upstream, monkeypatch, method, path, body, needs_live, role, expected):
+    profile = role_profile(upstream, role)
+    session = live(upstream)
+    fit = AsyncMock(return_value={"summary": "Fixture"})
+    description = AsyncMock(return_value={"description": "Fixture"})
+    refresh = AsyncMock(return_value={})
+    monkeypatch.setattr(jobs.job_fit, "analyze_fit", fit)
+    monkeypatch.setattr(jobs.job_description, "get_description", description)
+    monkeypatch.setattr(jobs, "refresh_intern_feed", refresh)
+    for name in ("TASK", "STARTED_AT", "FINISHED_AT", "ERROR", "RESULT"):
+        monkeypatch.setattr(jobs, f"_REFRESH_{name}", None)
+
+    assert client.request(method, path, json=body).status_code == 401
+    # The app role must come from the locked profile rather than claims.
+    auth_headers = GUEST_HEADERS if role == "guest" else headers(active_audience="student")
+    response = client.request(method, path, json=body, headers=auth_headers)
+    assert response.status_code == expected
+    assert session.call_count == int(needs_live and role != "guest")
+    if role == "guest":
+        assert not profile.called
+    else:
+        request = profile.calls.last.request
+        assert request.headers["authorization"] == "Bearer service-key-for-tests"
+        assert request.url.params["id"] == f"eq.{USER_ID}"
+    if expected == 403:
+        fit.assert_not_called()
+        description.assert_not_called()
+        refresh.assert_not_called()
+
+
+@pytest.mark.parametrize("role,onboarded", [(None, False), ("unknown", True), ("student", False)])
+def test_feature_access_requires_a_completed_known_profile(upstream, role, onboarded):
+    role_profile(upstream, role, onboarded=onboarded)
+    assert client.get("/api/intern-jobs/status", headers=headers()).status_code == 403
+
+
+def test_feature_role_cache_refreshes_after_expiry(upstream):
+    profile = role_profile(upstream)
+    path = "/api/intern-jobs/status"
+    assert client.get(path, headers=headers()).status_code == 200
+    role_profile(upstream, "faculty")
+    assert client.get(path, headers=headers()).status_code == 200
+    assert profile.call_count == 1
+    auth._role_cache[USER_ID] = (time.monotonic() - 1, "student")
+    assert client.get(path, headers=headers()).status_code == 403
+
+
+def test_feature_role_lookup_failure_is_unavailable_and_retried(upstream):
+    profile = upstream.get(REST + "/profiles").mock(side_effect=[
+        httpx.Response(503),
+        httpx.Response(200, json=[{"active_audience": "student", "onboarded_at": "2026-01-01"}]),
+    ])
+    path = "/api/intern-jobs/status"
+    assert client.get(path, headers=headers()).status_code == 503
+    assert client.get(path, headers=headers()).status_code == 200
+    assert profile.call_count == 2

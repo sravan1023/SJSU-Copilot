@@ -8,10 +8,9 @@ Two separate questions, deliberately kept apart:
 * **What may they do?** Read from `public.admin_grants` via PostgREST with the
   service role. `require_capability(cap)` gates an endpoint on one grant.
 
-Authority never comes from the token and never from `profiles.role`. The role
-column has been client-writable since day one, so no value in it is trustworthy
--- that is the whole reason `admin_grants` exists as a separate, server-written
-table (supabase/migrations/20260917000200_profiles_privilege_guard.sql).
+Operator authority comes from `admin_grants`. Feature access comes from
+`profiles.active_audience`, locked after onboarding. Neither uses the token's
+role claim or the legacy `profiles.role` column to grant access.
 
 Grants are fetched lazily, only by `require_capability`, and are NOT carried on
 `Principal`. Putting them there would add a PostgREST round trip to every
@@ -41,6 +40,7 @@ import jwt
 from fastapi import Depends, HTTPException, Request, Security
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+import audiences
 import runtime
 
 logger = logging.getLogger(__name__)
@@ -217,6 +217,7 @@ def _verify(token: str, *, key, algorithms, audience, issuer, options, alg) -> d
             audience=audience,
             issuer=issuer,
             options=options,
+            leeway=30,
         )
     except jwt.ExpiredSignatureError as exc:
         # The only distinguished 401. Expiry is not secret -- the client holds
@@ -574,6 +575,63 @@ def require_capability(capability: str) -> Callable[..., Awaitable[Principal]]:
         # A cached grant cannot authorize a deleted account or revoked session.
         from services.account_auth import account_id, live_auth_user
         await live_auth_user(account_id(principal), credentials.credentials, principal)
+        return principal
+
+    return dependency
+
+
+_ROLE_TTL_S = 60.0
+_ROLE_CACHE_MAX = 512
+_role_cache: dict[str, tuple[float, str]] = {}
+
+
+async def _profile_role(user_id: str) -> str | None:
+    from services.account_auth import json_body, supabase_request
+
+    now = time.monotonic()
+    cached = _role_cache.get(user_id)
+    if cached is not None and cached[0] > now:
+        return cached[1]
+
+    try:
+        response = await supabase_request(
+            "GET",
+            "/rest/v1/profiles",
+            params={"id": f"eq.{user_id}", "select": "active_audience,onboarded_at"},
+        )
+    except (httpx.HTTPError, HTTPException) as exc:
+        logger.warning("profile role lookup unavailable", extra={"error": type(exc).__name__})
+        raise HTTPException(503, "role check unavailable") from exc
+
+    rows = json_body(response)
+    if response.status_code != 200 or not isinstance(rows, list):
+        logger.warning("profile role lookup failed", extra={"status": response.status_code})
+        raise HTTPException(503, "role check unavailable")
+    if not rows:
+        return None
+    if len(rows) != 1 or not isinstance(rows[0], dict):
+        raise HTTPException(503, "role check unavailable")
+
+    row = rows[0]
+    role = row.get("active_audience")
+    if not row.get("onboarded_at") or not isinstance(role, str) or not audiences.is_audience(role):
+        return None
+
+    if len(_role_cache) >= _ROLE_CACHE_MAX and user_id not in _role_cache:
+        _role_cache.pop(min(_role_cache, key=lambda key: _role_cache[key][0]))
+    _role_cache[user_id] = (now + _ROLE_TTL_S, role)
+    return role
+
+
+def require_role(*roles: str, principal_dependency=require_user) -> Callable[..., Awaitable[Principal]]:
+    """Require a completed profile with an allowed app role."""
+    allowed = frozenset(roles)
+
+    async def dependency(principal: Principal = Depends(principal_dependency)) -> Principal:
+        if principal.kind != "user" or not principal.user_id:
+            raise HTTPException(403, "this requires a signed-in account")
+        if await _profile_role(principal.user_id) not in allowed:
+            raise HTTPException(403, "this feature is unavailable for your app role")
         return principal
 
     return dependency

@@ -219,6 +219,12 @@ def test_the_session_credentials_can_be_overridden():
     assert auth.guest_secret() == SESSION_GUEST_SECRET
 
 
+def test_token_issued_ten_seconds_in_the_future_is_accepted():
+    token = _es256(iat=int(time.time()) + 10)
+    response = _request("POST", "/account-only", token=token, app=_account_app, jwks=_StubJWKS())
+    assert response.status_code == 200
+
+
 def test_a_missing_header_is_never_forgiven():
     """There is no mode in which an unauthenticated request is served.
 
