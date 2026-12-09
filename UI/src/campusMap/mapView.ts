@@ -111,55 +111,6 @@ export function writeMapMode(mode: MapMode): void {
 
 export const STYLE_URL = 'https://tiles.openfreemap.org/styles/positron';
 
-export type MapGround = 'aerial' | 'map';
-export const MAP_GROUND_KEY = 'sjsu-copilot-map-ground';
-
-export function readMapGround(): MapGround {
-  try {
-    return localStorage.getItem(MAP_GROUND_KEY) === 'map' ? 'map' : 'aerial';
-  } catch {
-    return 'aerial';
-  }
-}
-
-export function writeMapGround(ground: MapGround): void {
-  try {
-    localStorage.setItem(MAP_GROUND_KEY, ground);
-  } catch {
-    // Storage blocked: the choice lasts for this visit only.
-  }
-}
-
-export const AERIAL_SOURCE_ID = 'aerial';
-export const AERIAL_LAYER_ID = 'campus-aerial';
-export const AERIAL_CREDIT =
-  'Imagery &copy; County of Santa Clara, EagleView/Pictometry International Corp.; served by City of San Jos&eacute; GIS';
-
-/**
- * City of San Jose 2026 orthophotos (7.6 cm, flown Nov 2025 to Jan 2026), a
- * standard Web Mercator XYZ cache. `bounds` keeps tilted views from asking for
- * tiles far outside the campus; outside it the vector basemap shows.
- */
-export function aerialSource(bounds: Bounds) {
-  return {
-    type: 'raster' as const,
-    tiles: ['https://geo.sanjoseca.gov/server/rest/services/Imagery/DPW_ImageryCached2026/MapServer/tile/{z}/{y}/{x}'],
-    tileSize: 256,
-    maxzoom: 21,
-    bounds: [bounds.west, bounds.south, bounds.east, bounds.north] as [number, number, number, number],
-    attribution: AERIAL_CREDIT,
-  };
-}
-
-export function aerialLayer(visible = true) {
-  return {
-    id: AERIAL_LAYER_ID,
-    type: 'raster' as const,
-    source: AERIAL_SOURCE_ID,
-    layout: { visibility: visible ? ('visible' as const) : ('none' as const) },
-    paint: { 'raster-fade-duration': 150 },
-  };
-}
 
 /** Sun from the south-west, low enough that walls facing away are visibly darker. */
 export const BUILDING_LIGHT = {
@@ -181,12 +132,12 @@ export const SKY = {
 };
 
 export const STONE = '#e8e1d6';
-/** Dark mode inverts the plain map's canvas, which turns warm stone brown, so
- * that one case starts from the cool grey that inverts to a pale roof. */
+/** Dark mode inverts the map's canvas, which turns warm stone brown, so dark
+ * mode starts from the cool grey that inverts to a pale roof. */
 export const STONE_FOR_INVERTED_MAP = '#d3dae3';
 
-export function buildingColor(ground: MapGround, dark: boolean): string {
-  return dark && ground === 'map' ? STONE_FOR_INVERTED_MAP : STONE;
+export function buildingColor(dark: boolean): string {
+  return dark ? STONE_FOR_INVERTED_MAP : STONE;
 }
 
 /** Building footprints from the basemap's own tiles, raised to their mapped height. */

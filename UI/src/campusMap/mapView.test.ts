@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { AERIAL_LAYER_ID, BUILDING_LIGHT, SKY, STONE, STONE_FOR_INVERTED_MAP, buildingColor, aerialLayer, aerialSource, boundsContain, coverZoom, extrusionLayer, padBounds, toLngLatBounds, type Bounds } from './mapView.ts'
+import { BUILDING_LIGHT, SKY, STONE, STONE_FOR_INVERTED_MAP, buildingColor, boundsContain, coverZoom, extrusionLayer, padBounds, toLngLatBounds, type Bounds } from './mapView.ts'
 
 const VIEW: Bounds = { south: 37.3314, west: -121.888, north: 37.3387, east: -121.8734 }
 const close = (a: number, b: number, eps = 1e-9) => assert.ok(Math.abs(a - b) < eps, `${a} vs ${b}`)
@@ -56,24 +56,6 @@ test('extrusionLayer uses the OpenMapTiles building fields', () => {
   assert.equal(l.paint['fill-extrusion-vertical-gradient'], true)
 })
 
-test('aerialSource is a bounded 256px raster pinned to the 2026 service', () => {
-  const s = aerialSource(VIEW)
-  assert.equal(s.type, 'raster')
-  assert.equal(s.tileSize, 256)
-  assert.equal(s.maxzoom, 21)
-  assert.deepEqual(s.bounds, [VIEW.west, VIEW.south, VIEW.east, VIEW.north])
-  assert.equal(s.tiles.length, 1)
-  assert.match(s.tiles[0], /^https:\/\/geo\.sanjoseca\.gov\/.*DPW_ImageryCached2026\/MapServer\/tile\/\{z\}\/\{y\}\/\{x\}$/)
-  assert.match(s.attribution, /County of Santa Clara/)
-})
-
-test('aerialLayer is a raster layer whose visibility follows the argument', () => {
-  assert.equal(aerialLayer().id, AERIAL_LAYER_ID)
-  assert.equal(aerialLayer().source, 'aerial')
-  assert.equal(aerialLayer(true).layout.visibility, 'visible')
-  assert.equal(aerialLayer(false).layout.visibility, 'none')
-})
-
 test('light and sky use the style-spec property names', () => {
   assert.equal(BUILDING_LIGHT.anchor, 'map')
   assert.equal(BUILDING_LIGHT.position.length, 3)
@@ -82,9 +64,7 @@ test('light and sky use the style-spec property names', () => {
   }
 })
 
-test('buildingColor only switches for dark mode on the plain map', () => {
-  assert.equal(buildingColor('aerial', true), STONE)
-  assert.equal(buildingColor('aerial', false), STONE)
-  assert.equal(buildingColor('map', false), STONE)
-  assert.equal(buildingColor('map', true), STONE_FOR_INVERTED_MAP)
+test('buildingColor switches to the invert-safe grey in dark mode', () => {
+  assert.equal(buildingColor(false), STONE)
+  assert.equal(buildingColor(true), STONE_FOR_INVERTED_MAP)
 })

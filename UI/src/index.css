@@ -541,9 +541,8 @@ div[data-radix-portal] > * {
 }
 
 /* Dark mode: the light basemap, inverted to sit on navy. Markers and controls
-   are separate elements, so they keep their colours. The aerial photo is never
-   inverted. */
-.dark .campus-map:not(.is-aerial) .maplibregl-canvas {
+   are separate elements, so they keep their colours. */
+.dark .campus-map .maplibregl-canvas {
   filter: invert(1) hue-rotate(180deg) brightness(0.92) contrast(0.88);
 }
 
