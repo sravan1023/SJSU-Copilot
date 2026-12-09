@@ -1,4 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
+// Must run before createClient: it reads a failed sign-in's reason from the URL.
+import './services/authRedirectError.js';
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;

@@ -15,6 +15,7 @@ const NotesHomePage = lazy(() => import('./components/NotesHomePage'));
 const CampusMapPage = lazy(() => import('./campusMap/CampusMapPage'));
 const FacultyHoursPage = lazy(() => import('./facultyHours/FacultyHoursPage.tsx'));
 import Login from './components/Login';
+import { NON_SJSU_MESSAGE, authRedirectError } from './services/authRedirectError';
 import Signup from './components/Signup';
 import VerifyEmail from './components/VerifyEmail';
 import Onboarding from './components/Onboarding';
@@ -60,7 +61,8 @@ export default function App() {
   const [authPage, setAuthPage] = useState('login');
   const [user, setUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
-  const [authError, setAuthError] = useState('');
+  // Seeded with the reason a Google sign-in just failed, if Supabase sent one back.
+  const [authError, setAuthError] = useState(authRedirectError);
   const [unverifiedEmail, setUnverifiedEmail] = useState('');
   // A visitor with no account. Held separately from `user` because the two
   // are produced by completely different machinery: one by supabase-js, one
@@ -96,6 +98,7 @@ export default function App() {
             if (alive) {
               setUser(null);
               setAuthPage('login');
+              setAuthError(NON_SJSU_MESSAGE);
             }
             return;
           }
@@ -159,6 +162,7 @@ export default function App() {
             if (alive) {
               setUser(null);
               setAuthPage('login');
+              setAuthError(NON_SJSU_MESSAGE);
             }
             return;
           }
