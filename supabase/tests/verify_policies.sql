@@ -166,6 +166,21 @@ EXCEPTION WHEN unique_violation THEN RAISE NOTICE '  ok   duplicate global row r
 WHEN others THEN RAISE NOTICE '  FAIL unexpected: %', sqlerrm;
 END $$;
 
+-- The UI's upsert names these three columns; the arbiter must match them.
+DO $$
+DECLARE n int;
+BEGIN
+  INSERT INTO public.behavior_settings(user_id, project_id, conversation_id, response_tone)
+    VALUES ('11111111-1111-1111-1111-111111111111', null, null, 'professional')
+    ON CONFLICT (user_id, project_id, conversation_id) DO UPDATE SET response_tone = excluded.response_tone;
+  SELECT count(*) INTO n FROM public.behavior_settings
+    WHERE user_id = '11111111-1111-1111-1111-111111111111' AND project_id IS NULL AND conversation_id IS NULL
+      AND response_tone = 'professional';
+  IF n = 1 THEN RAISE NOTICE '  ok   global behavior upsert updates the one row';
+  ELSE RAISE NOTICE '  FAIL global behavior upsert left % matching rows', n; END IF;
+EXCEPTION WHEN others THEN RAISE NOTICE '  FAIL behavior upsert: %', sqlerrm;
+END $$;
+
 \echo ''
 \echo '=== 3. ats_registry RLS (was: no RLS at all, anon read/write) ==='
 select pg_temp.expect('anon SELECT ats_registry', 'select count(*) from public.ats_registry', true, 'anon');
