@@ -12,11 +12,24 @@ const REFERENCE_HEADING = /^(?:#{1,6}[ \t]+)?(?:\*\*)?(?:References|Sources):?(?
 const REFERENCE_ITEM = /^(?:[-*+]\s+)?\[(\d+)\]\s+(.+)$/;
 const URL_IN_REFERENCE = /https?:\/\/[^\s<>]+/i;
 
+/**
+ * Show only the sources the answer actually cites. Retrieval returns every page
+ * it read, and listing uncited ones makes unrelated pages look like support for
+ * the answer. Numbers are kept, so [N] in the text still matches. An answer with
+ * no resolvable [N] keeps the full list rather than showing nothing.
+ */
+function citedOnly(text, sources) {
+  const cited = new Set([...text.matchAll(/\[(\d+)\]/g)].map((match) => Number(match[1])));
+  const used = sources.filter((source) => cited.has(source.number));
+  return used.length ? used : sources;
+}
+
 export function answerWithSources(text, citations) {
-  const sources = (Array.isArray(citations) ? citations : []).flatMap((citation, index) => {
+  const retrieved = (Array.isArray(citations) ? citations : []).flatMap((citation, index) => {
     const url = sourceUrl(citation?.url);
     return url ? [{ number: index + 1, title: typeof citation.title === 'string' ? citation.title : '', url }] : [];
   });
+  const sources = citedOnly(text, retrieved);
   const heading = [...text.matchAll(REFERENCE_HEADING)].at(-1);
   if (!heading) return { text, sources };
   const body = text.slice(0, heading.index);
