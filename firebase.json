@@ -30,7 +30,7 @@
             "value": "DENY"
           },
           {
-            "key": "Content-Security-Policy-Report-Only",
+            "key": "Content-Security-Policy",
             "value": "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https://tiles.openfreemap.org; connect-src 'self' https://sjsuss-37481512454.us-west1.run.app https://bsiubrodeyuzbmvmydfe.supabase.co wss://bsiubrodeyuzbmvmydfe.supabase.co https://rishith-s.github.io https://cdn.jsdelivr.net https://tiles.openfreemap.org"
           }
         ]
