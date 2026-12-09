@@ -269,12 +269,15 @@ def test_spawn_sends_stdout_and_stderr_to_an_appended_log_and_closes_the_handle(
 
 
 def test_create_no_window_only_on_windows(popen):
-    with patch.object(admin_campus.sys, "platform", "win32"):
+    # CREATE_NO_WINDOW exists only in Windows builds of Python; supply it so the
+    # Windows branch can be exercised on Linux CI too.
+    with patch.object(admin_campus.sys, "platform", "win32"), \
+         patch.object(admin_campus.subprocess, "CREATE_NO_WINDOW", 0x08000000, create=True):
         admin_campus._spawn(["x"], "cwd")
     with patch.object(admin_campus.sys, "platform", "linux"):
         admin_campus._spawn(["x"], "cwd")
     win, other = popen
-    assert win.kw["creationflags"] == admin_campus.subprocess.CREATE_NO_WINDOW
+    assert win.kw["creationflags"] == 0x08000000  # CREATE_NO_WINDOW
     assert "creationflags" not in other.kw
 
 
