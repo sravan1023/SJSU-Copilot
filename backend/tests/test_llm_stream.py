@@ -410,6 +410,7 @@ def test_stream_falls_back_to_groq():
         frames = []
         with patch.object(llm.httpx, "AsyncClient", lambda *args, **kwargs: client), \
              patch.dict(os.environ, {"OPENCODE_GO_API_KEY": "oc-key", "GROQ_API_KEY": "groq-key"}, clear=False), \
+             patch.object(llm, "OPENCODE_GO_URL", "https://opencode.example/openai/v1/chat/completions"), \
              patch.object(llm, "GROQ_API_URL", "https://opencode.example/openai/v1/chat/completions"), \
              patch.object(llm, "GROQ_FALLBACK_URL", "https://groq.example/openai/v1/chat/completions"):
             async for frame in llm.stream_chat(

@@ -24,6 +24,7 @@ import, which makes them invisible to `patch.dict(os.environ, ...)` -- the
 idiom this test suite uses everywhere. `auth.py` reads per call for exactly
 this reason and so does this module.
 """
+import ipaddress
 import logging
 import math
 import os
@@ -160,14 +161,17 @@ def _too_many(retry_after: float) -> HTTPException:
 
 
 def client_ip(request: Request) -> str:
-    """The caller's address.
-
-    **X-Forwarded-For is deliberately ignored.** There is no deployment config
-    in this repo, so there is no trusted proxy whose hop count could be
-    validated, and honouring the header unconditionally would let any caller
-    pick their own bucket by setting it. Phase 5 revisits this together with
-    `uvicorn --proxy-headers`.
-    """
+    """On direct Cloud Run ingress the edge appends the connecting IP last."""
+    if os.getenv("CLOUD_RUN_CLIENT_IP", "").lower() == "true":
+        forwarded = request.headers.getlist("x-forwarded-for")
+        if forwarded:
+            address = forwarded[-1].rsplit(",", 1)[-1].strip()
+            try:
+                # A forwarded address is an Internet IP literal without a zone.
+                if "%" not in address:
+                    return str(ipaddress.ip_address(address))
+            except ValueError:
+                pass
     return request.client.host if request.client else "unknown"
 
 

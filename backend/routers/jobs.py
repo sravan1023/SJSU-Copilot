@@ -9,6 +9,7 @@ from auth import Principal, require_capability, require_user
 from ratelimit import rate_limited, rate_limited_scope
 from services import job_description, job_fit
 from services.intern_jobs_pipeline import execute_intern_jobs_pipeline
+from services.intern_jobs_refresh import refresh as refresh_intern_feed
 from services.job_fetcher import run_job_fetch_cycle
 
 router = APIRouter(tags=["jobs"])
@@ -140,10 +141,7 @@ async def _run_intern_refresh() -> None:
     global _REFRESH_FINISHED_AT, _REFRESH_ERROR, _REFRESH_RESULT
 
     try:
-        _REFRESH_RESULT = await run_job_fetch_cycle(
-            {"role": "intern", "experienceLevel": "intern", "count": 100},
-            persist=True,
-        )
+        _REFRESH_RESULT = await refresh_intern_feed()
         _REFRESH_ERROR = None
     except Exception as exc:  # noqa: BLE001 - surfaced through /status
         _REFRESH_ERROR = str(exc) or "job refresh failed"
