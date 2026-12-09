@@ -1,0 +1,64 @@
+# Checks every push and pull request. Deploys stay manual (deploy/gcp.py).
+#
+# Needs no secrets: the backend tests are offline by design (tests/conftest.py
+# mints its own tokens and blanks every provider key), and the UI build does not
+# need the Supabase values, which are only read in the browser at runtime.
+name: ci
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - run: python -m pip install -r requirements-dev.txt
+      - name: pytest
+        run: python -m pytest -q
+      - name: migration static checks
+        run: python -m tests.test_migrations
+      - name: audience config checks
+        run: python -m tests.test_audiences
+
+  ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: UI
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: UI/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - name: unit tests
+        run: |
+          npm run test:parsers
+          npm run test:planner
+          node --test src/services/projectNotesRag.test.js
+      - run: npm run build
