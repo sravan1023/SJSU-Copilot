@@ -273,6 +273,39 @@ async def replace_chunks(
     return int(written or 0)
 
 
+async def missing_chunks(client, document_id: str, after: str | None, limit: int) -> list[dict]:
+    params = {"select": "id,content", "document_id": f"eq.{document_id}",
+              "embedding": "is.null", "order": "id.asc", "limit": str(limit)}
+    if after is not None:
+        params["id"] = f"gt.{after}"
+    return await _request(client, "GET", "document_chunks", params=params) or []
+
+
+async def fill_embedding(client, chunk_id: str, vector: str) -> bool:
+    # Replacing a document creates new chunk IDs. A concurrent recrawl or
+    # repair therefore cannot attach this vector to a different chunk.
+    rows = await _request(
+        client, "PATCH", "document_chunks",
+        params={"id": f"eq.{chunk_id}", "embedding": "is.null", "select": "id"},
+        json_body={"embedding": vector}, prefer="return=representation",
+    )
+    return bool(rows)
+
+
+async def chunk_count(client: httpx.AsyncClient, *, missing: bool = False) -> int:
+    params = {"select": "id", "limit": "1"}
+    if missing:
+        params["embedding"] = "is.null"
+    response = await client.head(
+        f"{_base_url()}/rest/v1/document_chunks", params=params,
+        headers=_headers("count=exact"), timeout=HTTP_TIMEOUT,
+    )
+    total = response.headers.get("content-range", "").rsplit("/", 1)[-1]
+    if response.is_error or not total.isdecimal():
+        raise StoreError(f"Cannot count document chunks (HTTP {response.status_code})")
+    return int(total)
+
+
 # ── Run records ───────────────────────────────────────────────────────────────
 
 

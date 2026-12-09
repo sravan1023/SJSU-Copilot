@@ -77,6 +77,9 @@ class Stats:
     chunks_written: int = 0
     embed_tokens: int = 0
     embeddings_missing: int = 0
+    embeddings_repaired: int = 0
+    # Shared by the ingestion workers under embed_gate. A new run starts clear.
+    stop_embeddings: asyncio.Event = field(default_factory=asyncio.Event)
     # Fetches that hit the byte cap. Reported in the record and the summary, but
     # `store.finish_run` builds its payload from named keys, so it is not written
     # to `kb_ingest_runs` (no column for it).
@@ -90,7 +93,7 @@ class Stats:
         # quietly rots. `kb_ingest_runs` is the coverage report.
         if self.errors and not self.pages_fetched and not self.pages_unchanged:
             status = "failed"
-        elif self.errors or self.pages_skipped:
+        elif self.errors or self.pages_skipped or self.embeddings_missing:
             status = "partial"
         else:
             status = "success"
@@ -104,6 +107,8 @@ class Stats:
             "documents_written": self.documents_written,
             "chunks_written": self.chunks_written,
             "embed_tokens": self.embed_tokens,
+            "embeddings_missing": self.embeddings_missing,
+            "embeddings_repaired": self.embeddings_repaired,
             "error_message": "; ".join(self.errors[:5])[:2000] or None,
         }
 
@@ -123,6 +128,27 @@ class HostPacer:
         if elapsed < delay:
             await asyncio.sleep(delay - elapsed)
         self._last[host] = time.monotonic()
+
+
+async def _repair_embeddings(client, document_id: str, gate: asyncio.Semaphore, stats: Stats):
+    cursor = None
+    while True:
+        rows = await store.missing_chunks(client, document_id, cursor, embed.BATCH_SIZE)
+        if not rows:
+            return
+        async with gate:
+            vectors = await embed.embed_documents(client, [row["content"] for row in rows],
+                                                  stop_for_run=stats.stop_embeddings)
+        for row, vector in zip(rows, vectors, strict=True):
+            if vector is None:
+                stats.embeddings_missing += 1
+            elif await store.fill_embedding(client, row["id"], embed.to_pgvector(vector)):
+                stats.embeddings_repaired += 1
+                stats.embed_tokens += count_tokens(row["content"])
+        # The result set shrinks on each write. Page by immutable ID, even on failure.
+        cursor = rows[-1]["id"]
+        if len(rows) < embed.BATCH_SIZE:
+            return
 
 
 async def _ingest_url(
@@ -167,6 +193,7 @@ async def _ingest_url(
     if result.outcome is Outcome.NOT_MODIFIED:
         stats.pages_unchanged += 1
         if not dry_run and existing:
+            await _repair_embeddings(client, existing["id"], embed_gate, stats)
             await store.touch_document(client, existing["id"])
         return result.outcome.value
 
@@ -204,9 +231,10 @@ async def _ingest_url(
 
     if existing and existing.get("content_hash") == digest and not force:
         # 200 but byte-identical text. Refresh the validators so the next run can
-        # get a cheap 304, and skip the embedding spend entirely.
+        # get a cheap 304. Previously unembedded chunks may still need repair.
         stats.pages_unchanged += 1
         stats.pages_fetched -= 1
+        await _repair_embeddings(client, existing["id"], embed_gate, stats)
         await store.touch_document(
             client,
             existing["id"],
@@ -216,7 +244,8 @@ async def _ingest_url(
         return "unchanged"
 
     async with embed_gate:
-        vectors = await embed.embed_documents(client, [c.content for c in chunks])
+        vectors = await embed.embed_documents(client, [c.content for c in chunks],
+                                              stop_for_run=stats.stop_embeddings)
     stats.embeddings_missing += sum(1 for v in vectors if v is None)
 
     title = _title_for(result, url)
@@ -295,9 +324,9 @@ async def run_ingestion(
 
     if not embed.available():
         # Not fatal: the keyword arm of the fusion works without vectors, so an
-        # ingestion with no GOOGLE_API_KEY still produces a searchable corpus.
+        # ingestion with no embedding key still produces a searchable corpus.
         # Said loudly because the degradation is otherwise invisible.
-        logger.warning("GOOGLE_API_KEY is not set -- storing chunks with no embeddings")
+        logger.warning("GOOGLE_EMBEDDING_KEY is not set -- storing chunks with no embeddings")
 
     async with httpx.AsyncClient(
         follow_redirects=False, headers={"User-Agent": USER_AGENT}
@@ -375,6 +404,8 @@ def _summarise(record: dict, stats_note: str = "") -> None:
         "documents_written",
         "chunks_written",
         "embed_tokens",
+        "embeddings_missing",
+        "embeddings_repaired",
     ):
         print(f"  {key:<18} {record.get(key)}")
     if record.get("pages_truncated"):
@@ -401,7 +432,7 @@ async def _main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
     # main.py does this for the server; a CLI entry point has to do it itself, or
-    # GOOGLE_API_KEY and the Supabase credentials in backend/.env are invisible
+    # GOOGLE_EMBEDDING_KEY and the Supabase credentials in backend/.env are invisible
     # and the run silently stores chunks with no embeddings.
     load_dotenv()
 

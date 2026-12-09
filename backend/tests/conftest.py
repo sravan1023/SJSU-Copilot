@@ -50,6 +50,9 @@ SESSION_ENV = {
     # unless a test explicitly opts in with its own patch.dict.
     "OPENCODE_GO_API_KEY": "",
     "OPENCODE_API_KEY": "",
+    "GOOGLE_EMBEDDING_KEY": "",
+    "GOOGLE_API_KEY": "",
+    "KB_RETRIEVAL_ENABLED": "false",
     # These suites drive dozens of in-process requests back to back. Budgets
     # are a separate concern with their own tests; leaving them on here would
     # surface as unrelated 429s. tests/test_ratelimit.py turns them back on.

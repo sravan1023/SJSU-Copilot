@@ -235,7 +235,7 @@ async def _search(
     else:
         async with httpx.AsyncClient() as client:
             embedding = await embed_query(client, question)
-    observability.record("kb_embedded", 0 if embedding else 1)
+    observability.record("kb_embedded", int(bool(embedding)))
 
     rows = await _rpc(
         {
