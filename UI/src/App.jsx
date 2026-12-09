@@ -28,13 +28,18 @@ import { primeAuthToken, clearAuthToken, getAuthToken } from './services/authTok
 // Conversations, messages, behaviour overrides, feedback and memory all go
 // through one store, so where they are kept is decided once (see
 // services/persistence.js) rather than at every call site.
-import { createPersistence, createTemporaryPersistence, clearEphemeralStore } from './services/persistence';
+import {
+  createPersistence, createTemporaryPersistence, clearEphemeralStore, featureCapabilities,
+} from './services/persistence';
 import { selectNotebookContext, buildNotebookMemoryBlock, NOTEBOOK_RAG_BUDGET } from './services/projectNotesRag';
 import { GENERAL_KEY, touchNotebookMeta } from './services/notebookStore';
 import { ACCOUNT_EVENT_KEY, clearDeletedAccountData, publishAccountEvent, readAccountEvent } from './services/accountStorage';
 import { useNotes } from './services/useNotes';
 import { startGuestSession, endGuestSession } from './services/guestSession';
-import { resolveAudience } from './config/audiences';
+import { AUDIENCES, resolveAudience } from './config/audiences';
+import {
+  FEATURE_PAGES, clearFeatureBookmark, featurePageAt, initialFeaturePage, updateFeaturePath,
+} from './services/featureNavigation';
 import { upsertScopedBehavior, clearScopedBehaviorFields, deleteScopedBehavior } from './services/behaviorService';
 import ScopedBehaviorPanel from './components/ScopedBehaviorPanel';
 const ProjectPage = lazy(() => import('./components/ProjectPage'));
@@ -73,7 +78,13 @@ export default function App() {
   // The caller's `profiles` row. `null` means 'not loaded yet', which is
   // deliberately different from 'loaded and not onboarded' -- see the gate
   // near the bottom of this file.
-  const [profile, setProfile] = useState(null);
+  const [profileRow, setProfile] = useState(null);
+  const profile = profileRow?.id === user?.id ? profileRow : null;
+  const [profileAttempt, setProfileAttempt] = useState(0);
+  const [profileFailure, setProfileFailure] = useState(null);
+  const applyProfile = useCallback(row => {
+    if (row?.id === activeAccount.current) setProfile(row);
+  }, []);
 
   // ── Who is acting, and where their data goes ────────────────────────────────
 
@@ -100,7 +111,9 @@ export default function App() {
   const [memoryTabRequest, setMemoryTabRequest] = useState(false);
   const [forgetChat, setForgetChat] = useState(null);
   const memoryFeatures = memoryAvailability?.owner === user?.id ? memoryAvailability?.features : null;
-  const can = { ...store?.capabilities, memory: !!store?.capabilities.memory && !!memoryFeatures?.enabled };
+  const accountAudienceId = profile?.onboarded_at ? profile.active_audience : null;
+  const capabilities = featureCapabilities(store, principal?.kind === 'guest' ? 'guest' : accountAudienceId);
+  const can = { ...capabilities, memory: capabilities.memory && !!memoryFeatures?.enabled };
 
   useEffect(() => {
     if (!user?.id) return;
@@ -128,12 +141,7 @@ export default function App() {
     () => resolveAudience(principal?.kind === 'guest' ? 'guest' : profile?.active_audience),
     [principal?.kind, profile?.active_audience]
   );
-  const appRole = profile?.active_audience ? audience.label : 'Unavailable';
-
-  // Degree Progress is a student page: an account is needed to save it, and an
-  // alum or faculty member has no remaining requirements to record.
-  const canDegree = !!can.degreeProgress && audience?.id === 'student';
-  const sidebarCapabilities = { ...can, degreeProgress: canDegree };
+  const appRole = Object.hasOwn(AUDIENCES, profile?.active_audience) ? audience.label : 'Unavailable';
 
   const [isDarkMode, setIsDarkMode] = useState(() => {
     const saved = readThemeChoice();
@@ -168,7 +176,50 @@ export default function App() {
   // Below md the sidebar is a drawer behind a menu button.
   const [navOpen, setNavOpen] = useState(false);
   const closingNav = (fn) => (...args) => { setNavOpen(false); return fn?.(...args); };
-  const [currentPage, setCurrentPage] = useState('chat');
+  const [requestedPage, setRequestedPage] = useState(() => initialFeaturePage() || 'chat');
+  const featurePage = FEATURE_PAGES[requestedPage];
+  const canOpenRequestedPage = !featurePage || can[featurePage.capability];
+  const currentPage = canOpenRequestedPage ? requestedPage : 'chat';
+  const featureProfileReady = principal?.kind === 'guest' || Boolean(profile?.onboarded_at);
+  const waitingForFeatureProfile = Boolean(featurePage && user && !profile);
+  const featureProfileFailed = waitingForFeatureProfile
+    && profileFailure?.user === user && profileFailure.attempt === profileAttempt;
+  const lastPath = useRef(window.location.pathname);
+
+  const setCurrentPage = useCallback((page, replace = false) => {
+    clearFeatureBookmark();
+    updateFeaturePath(page, replace);
+    lastPath.current = window.location.pathname;
+    setRequestedPage(page);
+  }, []);
+
+  useEffect(() => {
+    function onPopState() {
+      const { pathname } = window.location;
+      // Supabase clears the OAuth fragment without navigating to another page.
+      if (lastPath.current === pathname) return;
+      lastPath.current = pathname;
+      clearFeatureBookmark();
+      setRequestedPage(featurePageAt(pathname) || 'chat');
+    }
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  useEffect(() => {
+    if (!featurePage || !featureProfileReady || authLoading) return;
+    if (canOpenRequestedPage) {
+      clearFeatureBookmark();
+      updateFeaturePath(requestedPage, true);
+      lastPath.current = window.location.pathname;
+      return;
+    }
+    const redirect = setTimeout(() => {
+      setCurrentPage('chat', true);
+      setNotice({ id: Date.now(), message: "That page isn't available for your account." });
+    }, 0);
+    return () => clearTimeout(redirect);
+  }, [authLoading, canOpenRequestedPage, featurePage, featureProfileReady, requestedPage, setCurrentPage]);
   const [preferenceState, setPreferenceState] = useState(null);
   const savedPreferences = useMemo(() => loadChatPreferences(user?.id), [user?.id]);
   const chatPreferences = preferenceState?.store === store ? preferenceState.value : savedPreferences;
@@ -503,7 +554,7 @@ export default function App() {
       if (activeProjectId === projectId) setActiveProjectId(null);
       if (openProjectId === projectId) {
         setOpenProjectId(null);
-        setCurrentPage(page => (page === 'project' ? 'chat' : page));
+        setRequestedPage(page => (page === 'project' ? 'chat' : page));
       }
       loadConversations();
     } catch (err) {
@@ -515,7 +566,7 @@ export default function App() {
     setOpenProjectId(projectId);
     setCurrentPage('project');
     loadProjectConvos(projectId);
-  }, [loadProjectConvos]);
+  }, [loadProjectConvos, setCurrentPage]);
 
   const handleSaveProjectNotes = async (projectId, text) => {
     await updateProjectNotes(projectId, text);
@@ -647,7 +698,7 @@ export default function App() {
     } finally {
       if (revision === chatRevision.current) setLoadingMessages(false);
     }
-  }, [store, reportError]);
+  }, [store, reportError, setCurrentPage]);
 
   const loadOlderMessages = useCallback(async () => {
     if (!store || !currentConversationId || !hasMoreMessages || loadingMessages) return;
@@ -1269,7 +1320,7 @@ export default function App() {
     setScopedBehavior(null);
   }, []);
 
-  const resetSignedOut = useCallback(() => {
+  const resetSignedOut = useCallback((preserveBookmark = false) => {
     activeAccount.current = null;
     clearAuthToken();
     clearEphemeralStore();
@@ -1279,7 +1330,10 @@ export default function App() {
     setGuest(null);
     setUser(null);
     setProfile(null);
-    setCurrentPage('chat');
+    if (!preserveBookmark) {
+      setCurrentPage('chat', true);
+      setNotice(null);
+    }
     setProjects([]);
     behaviorOwner.current = null;
     setBehaviorState(null);
@@ -1288,7 +1342,7 @@ export default function App() {
     setActiveProjectId(null);
     setNotesView('home');
     setNotesKey(GENERAL_KEY);
-  }, [resetChatState]);
+  }, [resetChatState, setCurrentPage]);
 
   useEffect(() => {
     let alive = true;
@@ -1312,7 +1366,7 @@ export default function App() {
       if (deletedAccounts.current.has(userId) || deletingAccount.current === userId) return;
       const accessError = sessionAccessError(nextUser);
       if (accessError) {
-        resetSignedOut();
+        resetSignedOut(!activeAccount.current);
         setAuthNotice('');
         setAuthError(accessError);
         clearTimeout(deferredWork);
@@ -1325,7 +1379,7 @@ export default function App() {
 
       const changedAccount = activeAccount.current !== userId;
       if (changedAccount) {
-        resetSignedOut();
+        resetSignedOut(!activeAccount.current);
         activeAccount.current = userId;
       }
       primeAuthToken(session);
@@ -1333,15 +1387,6 @@ export default function App() {
       setUser(nextUser);
       setAuthError('');
       setAuthNotice('');
-      clearTimeout(deferredWork);
-      deferredWork = setTimeout(() => {
-        if (!alive || activeAccount.current !== userId || deletingAccount.current === userId) return;
-        ensureProfile(nextUser)
-          .then((row) => {
-            if (alive && row && activeAccount.current === userId && deletingAccount.current !== userId) setProfile(row);
-          })
-          .catch((error) => { if (alive) console.warn('Profile sync warning:', error?.message || error); });
-      }, 0);
     });
 
     return () => {
@@ -1351,6 +1396,24 @@ export default function App() {
       subscription.unsubscribe();
     };
   }, [resetSignedOut]);
+
+  useEffect(() => {
+    if (!user) return;
+    let active = true;
+    const isCurrent = () => active && activeAccount.current === user.id && deletingAccount.current !== user.id;
+    ensureProfile(user)
+      .then((row) => {
+        if (!isCurrent()) return;
+        if (row?.id === user.id) setProfile(row);
+        else setProfileFailure({ user, attempt: profileAttempt });
+      })
+      .catch((error) => {
+        if (!isCurrent()) return;
+        console.warn('Profile sync warning:', error?.message || error);
+        setProfileFailure({ user, attempt: profileAttempt });
+      });
+    return () => { active = false; };
+  }, [user, profileAttempt]);
 
   const signOut = async (scope) => {
     if (signOutPending.current) throw new Error('Sign-out is already in progress.');
@@ -1473,7 +1536,7 @@ export default function App() {
     return () => window.removeEventListener('focus', reconcileChats);
   }, [user?.id, currentConversationId, openProjectId, loadConversations, loadProjectConvos, resetChatState, temporaryStore]);
 
-  if (authLoading) {
+  if (authLoading || (waitingForFeatureProfile && !featureProfileFailed)) {
     return (
       <div role="status" className="min-h-screen flex flex-col items-center justify-center bg-bg-main text-text-primary">
         <p className="px-5 text-center font-display text-3xl font-semibold tracking-tight sm:text-4xl">SJSU Student Support</p>
@@ -1492,9 +1555,23 @@ export default function App() {
     );
   }
 
+  if (featureProfileFailed) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-bg-main text-text-primary">
+        <p role="alert">Couldn’t load your profile.</p>
+        <button type="button" className="rounded-md px-3 py-2 underline" onClick={() => setProfileAttempt(attempt => attempt + 1)}>
+          Try again
+        </button>
+        <button type="button" className="rounded-md px-3 py-2 underline" onClick={() => setCurrentPage('chat', true)}>
+          Back to chat
+        </button>
+      </div>
+    );
+  }
+
   // The account's profile decides whether to show onboarding.
   if (user && profile && !profile.onboarded_at) {
-    return <Onboarding user={user} profile={profile} onDone={setProfile} />;
+    return <Onboarding user={user} profile={profile} onDone={applyProfile} />;
   }
 
   const manageMemory = () => {
@@ -1526,7 +1603,7 @@ export default function App() {
         onCampusMapClick={closingNav(() => { setMapFocus({ code: null, nonce: Date.now() }); setCurrentPage('map'); })}
         onLogout={handleLogout}
         user={user}
-        capabilities={sidebarCapabilities}
+        capabilities={can}
         isGuest={principal?.kind === 'guest'}
         currentPage={currentPage}
         conversations={conversations}
@@ -1575,7 +1652,7 @@ export default function App() {
           user={user}
           audience={audience}
           appRole={appRole}
-          onProfileChange={setProfile}
+          onProfileChange={applyProfile}
           behaviorSettings={behaviorSettings}
           onUpdateBehavior={handleUpdateBehavior}
           onClearBehavior={handleClearBehavior}
@@ -1607,7 +1684,7 @@ export default function App() {
             user={user}
             onBack={() => setCurrentPage('chat')}
             onTailor={handlePrepJob}
-            onOpenJobBoard={() => setCurrentPage('intern-alerts')}
+            onOpenJobBoard={can.internAlerts ? () => setCurrentPage('intern-alerts') : undefined}
           />
         </Suspense>
       ) : currentPage === 'registration' && can.registrationInfo ? (
@@ -1704,7 +1781,7 @@ export default function App() {
             styleVersion={scopedPanel.open}
           />
         </Suspense>
-      ) : currentPage === 'degree' && canDegree ? (
+      ) : currentPage === 'degree' && can.degreeProgress ? (
         <Suspense fallback={<div className="flex-1 bg-bg-main" />}>
           <DegreeProgressPage
             onBack={() => setCurrentPage('chat')}

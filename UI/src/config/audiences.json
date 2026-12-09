@@ -28,6 +28,7 @@
   "audiences": {
     "student": {
       "id": "student",
+      "features": ["notes", "registrationInfo", "facultyHours", "campusMap", "degreeProgress", "internAlerts", "resume"],
       "label": "Student",
       "blurb": "Currently enrolled at SJSU",
       "welcomeHeadline": "What do you need help with today?",
@@ -61,6 +62,7 @@
 
     "alumni": {
       "id": "alumni",
+      "features": ["notes", "registrationInfo", "facultyHours", "campusMap", "internAlerts", "resume"],
       "label": "Alum",
       "blurb": "Graduated from SJSU",
       "welcomeHeadline": "Welcome back. What can I help you find?",
@@ -93,6 +95,7 @@
 
     "faculty": {
       "id": "faculty",
+      "features": ["notes", "registrationInfo", "facultyHours", "campusMap"],
       "label": "Faculty & Staff",
       "blurb": "Teaching or working at SJSU",
       "welcomeHeadline": "What can I help you with?",
@@ -123,6 +126,7 @@
 
     "guest": {
       "id": "guest",
+      "features": ["notes", "registrationInfo", "facultyHours", "campusMap"],
       "label": "Visitor",
       "blurb": "Exploring SJSU, visiting, or applying",
       "welcomeHeadline": "Ask anything about San Jose State",

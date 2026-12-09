@@ -15,6 +15,11 @@ import raw from './audiences.json';
 
 export type AudienceId = 'student' | 'alumni' | 'guest' | 'faculty';
 
+export const AUDIENCE_FEATURES = [
+  'notes', 'registrationInfo', 'facultyHours', 'campusMap', 'degreeProgress', 'internAlerts', 'resume',
+] as const;
+export type AudienceFeature = typeof AUDIENCE_FEATURES[number];
+
 /** The six values of the `affiliation_kind` enum. A claim, not an experience. */
 export type AffiliationKind =
   | 'student'
@@ -57,6 +62,7 @@ export interface ProfileField {
 
 export interface Audience {
   id: AudienceId;
+  features: AudienceFeature[];
   label: string;
   blurb: string;
   welcomeHeadline: string;
@@ -81,6 +87,11 @@ const config = raw as unknown as AudienceConfig;
 
 export const AUDIENCES: Record<AudienceId, Audience> = config.audiences;
 export const DEFAULT_AUDIENCE: AudienceId = config.default;
+
+export function audienceFeatures(id: string | null | undefined): readonly AudienceFeature[] {
+  if (id && Object.hasOwn(AUDIENCES, id)) return AUDIENCES[id as AudienceId].features;
+  return [];
+}
 
 /**
  * Resolve an audience id from whatever the caller has, falling back rather

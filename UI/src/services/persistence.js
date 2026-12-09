@@ -47,6 +47,7 @@ import {
 import { insertFeedbackLog, updateFeedbackVote } from './feedbackLogService';
 import { supabaseNotes, guestNotes, clearGuestNotes } from './notesService';
 import { supabase } from '../supabaseClient';
+import { AUDIENCE_FEATURES, audienceFeatures } from '../config/audiences';
 
 /** What the UI may offer this principal. Read by JSX, not by logic. */
 const ACCOUNT_CAPABILITIES = {
@@ -92,6 +93,16 @@ const GUEST_CAPABILITIES = {
   notes: true,
   savedNotes: false,
 };
+
+/** Apply the current profile to the UI without rebuilding the storage adapter. */
+export function featureCapabilities(store, audienceId) {
+  const capabilities = { ...store?.capabilities };
+  const features = audienceFeatures(audienceId);
+  for (const feature of AUDIENCE_FEATURES) {
+    capabilities[feature] = Boolean(capabilities[feature] && features.includes(feature));
+  }
+  return capabilities;
+}
 
 // ── Supabase-backed ───────────────────────────────────────────────────────────
 

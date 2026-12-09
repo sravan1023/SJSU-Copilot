@@ -27,6 +27,7 @@ const session = {
 const calls = [];
 const chatRequests = [];
 const signOutScopes = [];
+let profileUnavailable = false;
 let purgeCount = 0;
 let deleted = false;
 let savedMemory = true;
@@ -37,7 +38,7 @@ const googleUser = { ...user, app_metadata: { provider: 'google', providers: ['g
 const api = createHttpServer(async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Headers', req.headers['access-control-request-headers'] || 'Authorization, Content-Type');
-  res.setHeader('Access-Control-Allow-Methods', 'GET,POST,DELETE,OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PATCH,DELETE,OPTIONS');
   res.setHeader('Content-Type', 'application/json');
   if (req.method === 'OPTIONS') return res.end();
   const path = req.url.split('?')[0];
@@ -132,7 +133,18 @@ const api = createHttpServer(async (req, res) => {
     return res.end(JSON.stringify(session));
   }
   if (path === '/auth/v1/user') return res.end(JSON.stringify(activeUser));
-  if (path === '/rest/v1/profiles' && !deleted) return res.end(JSON.stringify(profile));
+  if (path === '/rest/v1/profiles' && !deleted) {
+    if (profileUnavailable) {
+      res.statusCode = 503;
+      return res.end('{}');
+    }
+    if (req.method === 'PATCH') {
+      const chunks = [];
+      for await (const part of req) chunks.push(part);
+      Object.assign(profile, JSON.parse(Buffer.concat(chunks).toString()));
+    }
+    return res.end(JSON.stringify(profile));
+  }
   return res.end('[]');
 });
 
@@ -150,6 +162,7 @@ try {
   await new Promise(resolve => api.listen(0, '127.0.0.1', resolve));
   const apiUrl = 'http://127.0.0.1:' + api.address().port;
   vite = await createServer({
+    configLoader: 'native',
     envDir: false,
     server: { host: '127.0.0.1', port: 0 },
     logLevel: 'error',
@@ -269,10 +282,29 @@ try {
       && !document.body.innerText.includes('Create an account');
   })()`), true);
 
+  const limitedPages = [
+    ['Degree Progress', '/degree-progress'],
+    ['Job Board', '/intern-alerts'],
+    ['Resume', '/resume'],
+  ];
+  const sidebarItem = label => evaluate('Boolean(' + button(label, 'nav button') + ')');
+  const pathIs = path => until(() => evaluate('location.pathname === ' + JSON.stringify(path)), path);
+  await send('Page.navigate', { url: appOrigin + '/degree-progress' });
   await click('Continue with Google');
   await shows('Only @sjsu.edu accounts can sign in');
   assert.equal(await evaluate("!location.href.includes('error_description')"), true);
   await click('Continue with Google');
+  const degreePageOpen = () => evaluate("Array.from(document.querySelectorAll('h1')).some(h => h.textContent === 'Degree Progress')");
+  await until(degreePageOpen, 'student bookmark after Google sign-in');
+  await pathIs('/degree-progress');
+  for (const [label] of limitedPages) assert.equal(await sidebarItem(label), true);
+  await click('Back to chat');
+  await pathIs('/');
+  await evaluate('history.back()');
+  await until(degreePageOpen, 'student bookmark on browser Back');
+  await evaluate('history.forward()');
+  await pathIs('/');
+  await until(async () => !(await degreePageOpen()), 'chat on browser Forward');
   await openSettings();
   await until(async () => (await tabs()).includes('Memory'), 'server-enabled memory tab');
   assert.deepEqual(await tabs(), ['Profile', 'Personalization', 'Memory', 'Data controls', 'Security', 'Help & about']);
@@ -332,6 +364,8 @@ try {
   assert.deepEqual(signOutScopes, ['global', 'global']);
   await shows('Continue with Google');
   await click('Continue as a guest');
+  await until(() => sidebarItem('Notes'), 'guest Notes');
+  for (const [label] of limitedPages) assert.equal(await sidebarItem(label), false);
   await openSettings();
   assert.deepEqual(await tabs(), ['Personalization', 'Help & about']);
   await chooseMode('fast');
@@ -488,7 +522,35 @@ try {
   await send('Page.reload');
   await shows('Sign in');
   assert.equal(await evaluate("!!document.querySelector('[aria-label=\"Settings\"]')"), false);
-  console.log('Settings, sign-in, and account controls browser check passed.');
+
+  deleted = false;
+  profile.onboarded_at = null;
+  profileUnavailable = true;
+  await send('Page.navigate', { url: appOrigin + '/resume' });
+  await shows('Continue with Google');
+  await fill('#login-email', email);
+  await fill('#login-password', 'synthetic-password');
+  await click('Sign in');
+  await shows('Couldn’t load your profile.');
+  await pathIs('/resume');
+  profileUnavailable = false;
+  await click('Try again');
+  await shows('Which best describes you?');
+  assert.equal(await sidebarItem('Resume'), false);
+  await evaluate('document.querySelectorAll(\'[role="radio"]\')[1].click()');
+  await click('Continue');
+  await click('Confirm', 'dialog[open] button');
+  await shows("That page isn't available for your account.");
+  await pathIs('/');
+  assert.equal(profile.active_audience, 'faculty');
+  assert.equal(await sidebarItem('Notes'), true);
+  for (const [label, path] of limitedPages) {
+    await send('Page.navigate', { url: appOrigin + path });
+    await shows("That page isn't available for your account.");
+    await pathIs('/');
+    assert.equal(await sidebarItem(label), false);
+  }
+  console.log('Settings, sign-in, account controls, and role navigation browser checks passed.');
 } finally {
   socket?.close();
   chrome?.kill();

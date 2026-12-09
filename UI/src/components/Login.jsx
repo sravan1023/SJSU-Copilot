@@ -5,6 +5,7 @@ import AuthLayout, { Field, Notice, OrRule, GoogleIcon, inputCls, primaryBtn, se
 import {
   NON_SJSU_MESSAGE, googleSignInOptions, normalizeSjsuEmail, passwordSignInError,
 } from '../services/signInPolicy';
+import { rememberFeatureBookmark } from '../services/featureNavigation';
 
 export default function Login({ onContinueAsGuest, authError = '', authNotice = '' }) {
   const [email, setEmail] = useState('');
@@ -46,6 +47,7 @@ export default function Login({ onContinueAsGuest, authError = '', authNotice = 
 
   const handleGoogleLogin = () => runSignIn('google', async () => {
     try {
+      rememberFeatureBookmark();
       const { error: oauthError } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: googleSignInOptions(window.location.origin),

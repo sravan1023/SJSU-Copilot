@@ -141,7 +141,7 @@ export default function Sidebar({
         </label>
       </div>
 
-      {(capabilities.degreeProgress || capabilities.registrationInfo || capabilities.facultyHours || capabilities.internAlerts || capabilities.campusMap || capabilities.notes) && (
+      {(capabilities.degreeProgress || capabilities.registrationInfo || capabilities.facultyHours || capabilities.internAlerts || capabilities.resume || capabilities.campusMap || capabilities.notes) && (
         <nav aria-label="Services" className="px-2 mb-7">
           <h3 className="kicker px-3 mb-2 text-sidebar-text-muted">Services</h3>
           <div className="space-y-0.5">
