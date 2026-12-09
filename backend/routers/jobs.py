@@ -1,11 +1,15 @@
 import asyncio
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from auth import require_capability, require_user
+from auth import Principal, require_capability, require_user
+from ratelimit import rate_limited, rate_limited_scope
+from services import job_description, job_fit
 from services.intern_jobs_pipeline import execute_intern_jobs_pipeline
+from services.intern_jobs_refresh import refresh as refresh_intern_feed
 from services.job_fetcher import run_job_fetch_cycle
 
 router = APIRouter(tags=["jobs"])
@@ -17,12 +21,65 @@ router = APIRouter(tags=["jobs"])
 # 20260917000200 is pushed to a project, admin_grants does not exist there and
 # these fail closed with 503.
 RUN_JOBS = Depends(require_capability("run_jobs"))
+JOB_DESCRIPTION_LIMIT = Depends(rate_limited_scope("job_description"))
 
 
 class JobFetchRequest(BaseModel):
     role: str | None = None
     count: int | None = None
     experience_level: str | None = None
+
+
+class JobFitRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    company: str = Field(min_length=1, max_length=120)
+    location: str = Field(default="", max_length=160)
+    tags: list[str] = Field(default_factory=list, max_length=8)
+    resume_brief: str = Field(min_length=20, max_length=5000)
+
+
+class JobDescriptionRequest(BaseModel):
+    url: str = Field(min_length=8, max_length=2048)
+
+
+@router.post("/jobs/description")
+async def job_description_for_url(
+    req: JobDescriptionRequest,
+    _principal: Principal = JOB_DESCRIPTION_LIMIT,
+):
+    """Read one employer posting on demand; the board snapshot has no JDs."""
+    url = req.url.strip()
+    try:
+        parsed = urlsplit(url)
+        hostname = parsed.hostname
+    except ValueError:
+        hostname = None
+    if not hostname or parsed.scheme not in ("http", "https") or parsed.netloc.lower() != hostname:
+        raise HTTPException(status_code=422, detail="url must be an http(s) URL")
+    result = await job_description.get_description(url)
+    if result is None:
+        raise HTTPException(status_code=404, detail="job description is unavailable")
+    return result
+
+
+@router.post("/jobs/fit")
+async def fit_job(
+    req: JobFitRequest,
+    principal: Principal = Depends(rate_limited),
+):
+    """Small, on-demand fit read from the saved resume and role metadata."""
+    if principal.kind != "user":
+        raise HTTPException(status_code=403, detail="sign in to use AI fit analysis")
+    result = await job_fit.analyze_fit(
+        title=req.title,
+        company=req.company,
+        location=req.location,
+        tags=req.tags,
+        resume_brief=req.resume_brief,
+    )
+    if result is None:
+        raise HTTPException(status_code=503, detail="AI fit analysis is unavailable right now")
+    return {"fit": result}
 
 
 @router.post("/jobs/fetch", dependencies=[RUN_JOBS])
@@ -84,10 +141,7 @@ async def _run_intern_refresh() -> None:
     global _REFRESH_FINISHED_AT, _REFRESH_ERROR, _REFRESH_RESULT
 
     try:
-        _REFRESH_RESULT = await run_job_fetch_cycle(
-            {"role": "intern", "experienceLevel": "intern", "count": 100},
-            persist=True,
-        )
+        _REFRESH_RESULT = await refresh_intern_feed()
         _REFRESH_ERROR = None
     except Exception as exc:  # noqa: BLE001 - surfaced through /status
         _REFRESH_ERROR = str(exc) or "job refresh failed"

@@ -127,10 +127,9 @@ def test_no_seed_points_at_a_robots_disallowed_path():
     blocked = ("/ecampus/", "/resources/", "/drc/", "/atn/", "/mae/", "/hrtm/",
                "/computereng/", "/cgi-bin/", "/contact/", "/gallery-pics/")
     for seed in store.load_seeds():
-        if urlsplit(seed["url"]).netloc.lower() != "www.sjsu.edu":
-            continue
-        for prefix in blocked:
-            assert prefix not in seed["url"], f"{seed['url']} is robots-disallowed"
+        url = urlsplit(seed["url"])
+        if url.hostname == "www.sjsu.edu":
+            assert not url.path.startswith(blocked), f"{seed['url']} is robots-disallowed"
 
 
 # ── Hashing ───────────────────────────────────────────────────────────────────

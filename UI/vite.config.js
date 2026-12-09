@@ -21,6 +21,8 @@ export default defineConfig({
       // Without pre-bundling, the first resume upload can hit a stale
       // optimizer hash and fail with 504 "Outdated Optimize Dep".
       'pdfjs-dist',
+      // Loaded with the lazy campus map page.
+      'maplibre-gl',
     ],
   },
 })

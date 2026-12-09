@@ -84,7 +84,7 @@ def test_answer_streams_with_normalised_citations_and_timings():
 
     sent = json.loads(route.calls.last.request.content)
     assert route.calls.last.request.headers["authorization"] == "Bearer test-key"
-    assert sent["model"] == llm.MODEL_QUALITY and sent["stream"] is True
+    assert sent["model"] == llm._fallback_model(llm.MODEL_QUALITY) and sent["stream"] is True
     assert sent["messages"][0]["role"] == "system" and RAG in sent["messages"][0]["content"]
     assert "max_tokens" not in sent
 

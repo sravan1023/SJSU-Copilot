@@ -1,7 +1,7 @@
 """Structured logging setup.
 
 The app had no logging configuration at all, so every logger.* call in the
-services -- including the Groq error log in services/llm.py and the fetch
+services -- including the provider error log in services/llm.py and the fetch
 failures in services/web_search.py -- was discarded at the root logger's default
 WARNING level or swallowed entirely under uvicorn's own config. Errors were
 invisible.

@@ -5,6 +5,7 @@ import {
   FileCode,
   FileText,
   Loader2,
+  Printer,
   RefreshCw,
   Save,
   Upload,
@@ -1124,6 +1125,10 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
   };
 
   const wrap = 'mx-auto w-full max-w-[96rem] px-5 md:px-10';
+  // Columns: sections | form | preview. The rail is narrow at xl so the form
+  // keeps a usable width beside the app sidebar; 2xl gives every column room.
+  const grid =
+    'gap-6 xl:grid-cols-[11rem_minmax(0,1fr)_minmax(20rem,0.85fr)] xl:gap-8 2xl:grid-cols-[13.5rem_minmax(0,36rem)_minmax(30rem,1fr)] 2xl:gap-10';
 
   const sections = content.sections || [];
   const summarySection = findSection(sections, /^(summary|profile|objective)$/i);
@@ -1257,7 +1262,7 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
 
   const tailorLabel = trackedRoles.length
     ? `Tailor for ${trackedRoles[0].company}`
-    : 'Tailor with Copilot';
+    : 'Tailor with Student Support';
   const onTailorClick = trackedRoles.length ? tailor : onOpenJobBoard;
 
   const renderEditor = () => {
@@ -1356,6 +1361,28 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
     return null;
   };
 
+  const busy = saving || pdfLoading;
+  const statusTone = busy ? 'busy' : saveFailed ? 'bad' : dirty ? 'dirty' : resumeRow ? 'ok' : 'idle';
+  const statusDot = {
+    busy: 'animate-pulse bg-text-secondary',
+    bad: 'bg-danger',
+    dirty: 'bg-sjsu-gold',
+    ok: 'bg-success',
+    idle: 'bg-text-secondary/60',
+  }[statusTone];
+  const statusText = saving
+    ? 'Saving…'
+    : pdfLoading
+      ? 'Compiling…'
+      : status || (dirty ? 'Unsaved changes' : resumeRow ? 'Saved' : 'Not saved yet');
+  const empty = isResumeEmpty(content);
+  const views = [
+    { id: 'write', label: 'Write', on: effectiveMode === 'write' },
+    { id: 'preview', label: 'Preview', on: mode === 'preview', narrowOnly: true },
+    { id: 'check', label: 'Check', on: effectiveMode === 'check', score: check.score },
+  ];
+  const previewState = pdfLoading ? 'Compiling' : dirty ? 'Updating' : empty ? 'Empty' : 'Up to date';
+
   return (
     <section
       aria-labelledby="resume-heading"
@@ -1367,130 +1394,77 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
             type="button"
             onClick={onBack}
             aria-label="Back to chat"
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            title="Back to chat"
+            className="rounded-md p-1.5 text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
-            <ArrowLeft size={16} aria-hidden="true" />
+            <ArrowLeft size={18} aria-hidden="true" />
           </button>
-          <span aria-hidden="true" className="hidden h-8 w-px shrink-0 bg-border-color sm:block" />
-          <div className="mr-auto min-w-0">
-            <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
-              <h2
-                id="resume-heading"
-                className="truncate font-display text-[17px] font-semibold leading-tight tracking-tight"
-              >
-                {content.contact?.name?.trim() || 'Untitled resume'}
+          <div className="mr-auto min-w-0 flex-1">
+            <p className="kicker leading-none">Career · Resume</p>
+            <div className="mt-1 flex min-w-0 items-baseline gap-3">
+              <h2 id="resume-heading" className="truncate font-display text-[22px] font-semibold leading-tight tracking-tight">
+                {contact.name?.trim() || 'Untitled resume'}
               </h2>
-              <span
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium ${
-                  saving || pdfLoading
-                    ? 'border-border-color text-text-secondary'
-                    : dirty
-                      ? 'border-sjsu-gold/50 text-sjsu-gold'
-                      : resumeRow
-                        ? 'border-success/40 text-success'
-                        : 'border-border-color text-text-secondary'
-                }`}
-                aria-live="polite"
-              >
-                <span
-                  aria-hidden="true"
-                  className={`h-1.5 w-1.5 rounded-full ${
-                    saving || pdfLoading
-                      ? 'animate-pulse bg-text-secondary'
-                      : dirty
-                        ? 'bg-sjsu-gold'
-                        : resumeRow
-                          ? 'bg-success'
-                          : 'bg-text-secondary'
-                  }`}
-                />
-                {saving ? 'Saving…' : pdfLoading ? 'Compiling…' : status || (dirty ? 'Unsaved changes' : resumeRow ? 'Saved' : 'New')}
+              <span className="inline-flex min-w-0 items-center gap-1.5 text-[12.5px] text-text-secondary" aria-live="polite">
+                <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${statusDot}`} />
+                <span className="truncate">{statusText}</span>
               </span>
             </div>
-            <p className="mt-0.5 truncate text-[12px] text-text-secondary">
-              Jake&apos;s Resume · Typst · ATS-safe
-            </p>
           </div>
 
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <div className="flex w-full items-center gap-2 sm:w-auto">
             <div
               role="group"
               aria-label="Resume view"
-              className="inline-flex h-9 items-center rounded-md border border-border-color bg-bg-surface p-1"
+              className="grid flex-1 grid-flow-col gap-1 rounded-lg bg-bg-hover/70 p-1 sm:flex-none"
             >
-              <button
-                type="button"
-                onClick={() => chooseMode('write')}
-                aria-pressed={effectiveMode === 'write'}
-                className={`inline-flex h-7 items-center rounded px-3 text-[12px] font-medium transition-colors ${
-                  effectiveMode === 'write'
-                    ? 'bg-brand text-on-brand'
-                    : 'text-text-secondary hover:text-text-primary'
-                }`}
-              >
-                Write
-              </button>
-              <button
-                type="button"
-                onClick={() => chooseMode('preview')}
-                aria-pressed={mode === 'preview'}
-                className={`inline-flex h-7 items-center rounded px-3 text-[12px] font-medium transition-colors xl:hidden ${
-                  mode === 'preview'
-                    ? 'bg-brand text-on-brand'
-                    : 'text-text-secondary hover:text-text-primary'
-                }`}
-              >
-                Preview
-              </button>
-              <button
-                type="button"
-                onClick={() => chooseMode('check')}
-                aria-pressed={effectiveMode === 'check'}
-                className={`inline-flex h-7 items-center gap-1 rounded px-3 text-[12px] font-medium transition-colors ${
-                  effectiveMode === 'check'
-                    ? 'bg-brand text-on-brand'
-                    : 'text-text-secondary hover:text-text-primary'
-                }`}
-              >
-                Check
-                {check.score !== null && (
-                  <span
-                    className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[10px] font-bold ${
-                      effectiveMode === 'check'
-                        ? 'bg-white/25 text-on-brand'
-                        : 'bg-bg-hover text-text-secondary'
-                    }`}
-                  >
-                    {check.score}
-                  </span>
-                )}
-              </button>
+              {views.map((v) => (
+                <button
+                  key={v.id}
+                  type="button"
+                  onClick={() => chooseMode(v.id)}
+                  aria-pressed={v.on}
+                  className={`inline-flex h-8 items-center justify-center gap-1.5 rounded-md px-3.5 text-[13px] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                    v.narrowOnly ? 'xl:hidden' : ''
+                  } ${
+                    v.on
+                      ? 'bg-bg-surface font-semibold text-text-primary shadow-[0_1px_2px_rgba(14,27,44,0.12)]'
+                      : 'text-text-secondary hover:text-text-primary'
+                  }`}
+                >
+                  {v.label}
+                  {v.score != null && (
+                    <span className={`font-mono text-[11.5px] ${v.on ? 'text-primary' : 'text-text-secondary'}`}>{v.score}</span>
+                  )}
+                </button>
+              ))}
             </div>
             <button
               type="button"
               onClick={() => exportResume('pdf')}
-              disabled={Boolean(exporting) || isResumeEmpty(content)}
-              className="inline-flex h-9 items-center gap-1.5 rounded-md bg-brand px-3.5 text-[12px] font-medium text-on-brand transition-colors hover:bg-brand-hover disabled:opacity-50"
+              disabled={Boolean(exporting) || empty}
+              className="inline-flex h-10 items-center gap-2 rounded-md bg-brand px-4 text-[13px] font-semibold text-on-brand transition-colors hover:bg-brand-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:opacity-45"
             >
               {exporting === 'pdf' ? (
-                <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+                <Loader2 size={15} className="animate-spin" aria-hidden="true" />
               ) : (
-                <Download size={14} aria-hidden="true" />
+                <Download size={15} aria-hidden="true" />
               )}
-              Download PDF
+              <span className="hidden sm:inline">Download PDF</span>
+              <span className="sm:hidden">PDF</span>
             </button>
             <button
               type="button"
               onClick={() => exportResume('tex')}
-              disabled={Boolean(exporting) || isResumeEmpty(content)}
+              disabled={Boolean(exporting) || empty}
               aria-label="Download LaTeX source"
-              title="Download .tex"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-border-color bg-bg-surface text-text-primary transition-colors hover:border-text-secondary disabled:opacity-50"
+              title="Download LaTeX source (.tex)"
+              className="hidden h-10 w-10 items-center justify-center rounded-md border border-border-color bg-bg-surface text-text-secondary transition-colors hover:border-text-secondary hover:text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-45 sm:inline-flex"
             >
               {exporting === 'tex' ? (
-                <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+                <Loader2 size={15} className="animate-spin" aria-hidden="true" />
               ) : (
-                <FileCode size={14} aria-hidden="true" />
+                <FileCode size={15} aria-hidden="true" />
               )}
             </button>
           </div>
@@ -1498,24 +1472,24 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
       </header>
 
       <div className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
-        <div className={`${wrap} py-5`}>
+        <div className={`${wrap} py-6`}>
           {error && (
             <div
               role="alert"
-              className="mb-4 border-l-2 border-danger bg-danger-soft px-4 py-3 text-sm text-danger"
+              className="mb-5 rounded-md border border-danger/30 bg-danger-soft px-4 py-3 text-[13px] text-danger"
             >
               {error}
             </div>
           )}
 
           {loading ? (
-            <div className="grid animate-pulse gap-4 xl:grid-cols-[12rem_minmax(0,34rem)_minmax(30rem,1fr)]">
-              <div className="hidden h-96 rounded-2xl bg-bg-hover xl:block" />
-              <div className="h-[70vh] rounded-2xl bg-bg-hover" />
-              <div className="hidden h-[70vh] rounded-2xl bg-bg-hover xl:block" />
+            <div className={`grid animate-pulse ${grid}`}>
+              <div className="hidden h-96 rounded-lg bg-bg-hover xl:block" />
+              <div className="h-[70vh] rounded-lg bg-bg-hover" />
+              <div className="hidden h-[70vh] rounded-lg bg-bg-hover xl:block" />
             </div>
           ) : (
-            <div className="grid gap-4 xl:grid-cols-[12rem_minmax(0,34rem)_minmax(30rem,1fr)]">
+            <div className={`grid ${grid}`}>
               <SectionRail
                 items={railItems}
                 active={activeKey}
@@ -1532,33 +1506,41 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
               />
 
               <main className={`@container min-w-0 ${effectiveMode === 'preview' ? 'hidden xl:block' : ''}`}>
-                <MobileSectionBar
-                  items={railItems}
-                  active={activeKey}
-                  onSelect={setActiveSection}
-                  onAdd={addExtraSection}
-                />
+                {effectiveMode !== 'check' && (
+                  <MobileSectionBar
+                    items={railItems}
+                    active={activeKey}
+                    onSelect={setActiveSection}
+                    onAdd={addExtraSection}
+                    onUpload={() => fileRef.current?.click()}
+                    onPaste={() => setPasteOpen(true)}
+                    onTailor={onTailorClick}
+                    tailorLabel={tailorLabel}
+                    uploading={uploading}
+                    tailorBusy={tailorBusy}
+                  />
+                )}
                 {needsRepair && effectiveMode !== 'check' && (
-                  <div className="mb-3 rounded-xl border border-sjsu-gold/50 bg-sjsu-gold/10 px-3 py-2.5">
-                    <p className="text-[12px] font-medium text-text-primary">
+                  <div className="mb-5 rounded-md border border-sjsu-gold/50 bg-sjsu-gold/10 px-4 py-3">
+                    <p className="text-[13px] font-medium text-text-primary">
                       This resume was imported before the parser fix.
                     </p>
-                    <p className="mt-0.5 text-[11px] leading-relaxed text-text-secondary">
+                    <p className="mt-0.5 text-[12.5px] leading-relaxed text-text-secondary">
                       Contact details sit inside Summary, and some degrees or roles are missing.
                       Re-import your LaTeX source to rebuild every field.
                     </p>
-                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <div className="mt-2.5 flex flex-wrap items-center gap-2">
                       <button
                         type="button"
                         onClick={() => latexFileRef.current?.click()}
-                        className="inline-flex h-7 items-center rounded-md bg-brand px-2.5 text-[11px] font-medium text-on-brand hover:bg-brand-hover"
+                        className="inline-flex h-8 items-center rounded-md bg-brand px-3 text-[12.5px] font-medium text-on-brand hover:bg-brand-hover"
                       >
                         Upload .tex
                       </button>
                       <button
                         type="button"
                         onClick={() => setPasteOpen(true)}
-                        className="inline-flex h-7 items-center rounded-md border border-border-color bg-bg-surface px-2.5 text-[11px] font-medium text-text-primary hover:border-text-secondary"
+                        className="inline-flex h-8 items-center rounded-md border border-border-color bg-bg-surface px-3 text-[12.5px] font-medium text-text-primary hover:border-text-secondary"
                       >
                         Paste .tex
                       </button>
@@ -1567,19 +1549,21 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
                 )}
                 {effectiveMode === 'check' ? (
                   <>
-                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                      <p className="text-[12px] font-medium text-text-secondary">
-                        ATS check
-                        <span className="font-normal">
-                          {check.score === null
-                            ? ' · add content to get scored'
-                            : ` · ${check.mustFix} must-fix, ${check.tips} tips`}
-                        </span>
+                    <header className="mb-6 border-b border-border-color pb-4">
+                      <div className="flex items-baseline justify-between gap-3">
+                        <h3 className="font-display text-[24px] font-semibold leading-tight tracking-tight">ATS check</h3>
+                        {check.score !== null && (
+                          <span className="shrink-0 font-mono text-[12px] text-text-secondary">
+                            {check.mustFix} must-fix · {check.tips} tips
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-1.5 max-w-[60ch] text-[13px] leading-relaxed text-text-secondary">
+                        {check.score === null
+                          ? 'Add your name and at least one entry to get a score.'
+                          : 'Scored the way applicant software reads a resume. It updates as you edit, and nothing leaves your browser.'}
                       </p>
-                      <p className="text-[11px] text-text-secondary">
-                        Updates as you edit · nothing leaves your browser
-                      </p>
-                    </div>
+                    </header>
                     <ResumeCheckPanel report={check} onFix={() => chooseMode('write')} />
                   </>
                 ) : (
@@ -1588,122 +1572,137 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
               </main>
 
               <aside
-                className={`${effectiveMode === 'preview' ? 'block' : 'hidden'} xl:block xl:sticky xl:top-4 xl:self-start`}
+                className={`${effectiveMode === 'preview' ? 'block' : 'hidden'} xl:sticky xl:top-5 xl:block xl:self-start`}
                 aria-label="Compiled resume preview"
               >
-                <div className="rounded-2xl border border-border-color bg-bg-surface p-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2 px-1 pb-2">
-                    <p className="text-[11px] font-medium text-text-secondary">
-                      Compiled PDF
-                      <span className="font-normal">
-                        {pdfLoading
-                          ? ' · compiling…'
-                          : dirty
-                            ? ' · updating'
-                            : ' · up to date'}
+                <div className="overflow-hidden rounded-lg border border-border-color bg-bg-surface">
+                  <div className="flex items-center justify-between gap-2 border-b border-border-color py-2 pl-4 pr-2">
+                    <p className="flex min-w-0 items-center gap-2 text-[12.5px]">
+                      <span className="font-semibold text-text-primary">Preview</span>
+                      <span className="inline-flex items-center gap-1.5 text-text-secondary">
+                        <span
+                          aria-hidden="true"
+                          className={`h-1.5 w-1.5 rounded-full ${
+                            pdfLoading ? 'animate-pulse bg-text-secondary' : dirty ? 'bg-sjsu-gold' : empty ? 'bg-text-secondary/60' : 'bg-success'
+                          }`}
+                        />
+                        {previewState}
                       </span>
                     </p>
-                    <div className="flex items-center gap-1">
-                      {!isResumeEmpty(content) && (
+                    <div className="flex items-center gap-0.5">
+                      {!empty && (
                         <button
                           type="button"
                           onClick={() => compilePreview(content, { force: true })}
                           disabled={pdfLoading}
                           aria-label="Recompile preview"
                           title="Recompile"
-                          className="inline-flex h-7 w-7 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary disabled:opacity-50"
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary disabled:opacity-50"
                         >
-                          <RefreshCw size={12} aria-hidden="true" className={pdfLoading ? 'animate-spin' : undefined} />
+                          <RefreshCw size={14} aria-hidden="true" className={pdfLoading ? 'animate-spin' : undefined} />
                         </button>
                       )}
                       <button
                         type="button"
+                        onClick={downloadPdf}
+                        disabled={empty}
+                        aria-label="Print"
+                        title="Print"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary disabled:opacity-50"
+                      >
+                        <Printer size={14} aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => exportResume('pdf')}
-                        disabled={Boolean(exporting) || isResumeEmpty(content)}
+                        disabled={Boolean(exporting) || empty}
                         aria-label="Download PDF"
                         title="Download PDF"
-                        className="inline-flex h-7 w-7 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary disabled:opacity-50"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary disabled:opacity-50"
                       >
-                        <Download size={12} aria-hidden="true" />
+                        <Download size={14} aria-hidden="true" />
                       </button>
                     </div>
                   </div>
 
-                  {isResumeEmpty(content) ? (
-                    <div className="rounded-xl border border-dashed border-border-color bg-bg-main px-5 py-12 text-center">
-                      <p className="font-display text-[17px] font-semibold text-text-primary">No resume yet</p>
-                      <p className="mx-auto mt-1 max-w-xs text-[12px] leading-relaxed text-text-secondary">
-                        Upload a PDF, paste your resume text, or start from the Profile section.
-                      </p>
-                      <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => fileRef.current?.click()}
-                          className="inline-flex h-8 items-center gap-1.5 rounded-md bg-brand px-3 text-[11px] font-medium text-on-brand hover:bg-brand-hover"
-                        >
-                          <Upload size={12} aria-hidden="true" /> Upload
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setPasteOpen(true)}
-                          className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border-color px-3 text-[11px] font-medium text-text-primary hover:border-text-secondary"
-                        >
-                          <FileText size={12} aria-hidden="true" /> Paste
-                        </button>
+                  {/* The page sits on a desk, so the white sheet reads as paper in both themes. */}
+                  <div className="bg-bg-hover/70 p-4 @container sm:p-5">
+                    {empty ? (
+                      <div className="mx-auto flex aspect-[8.5/11] w-full max-w-[8.5in] flex-col bg-white px-[9%] py-[10%] shadow-[0_1px_3px_rgba(16,24,40,0.10),0_18px_40px_-24px_rgba(16,24,40,0.35)]">
+                        <div aria-hidden="true" className="space-y-[4%]">
+                          <div className="mx-auto h-[1.4em] w-1/2 rounded-sm bg-[#EEF1F5]" />
+                          <div className="mx-auto h-[0.6em] w-3/4 rounded-sm bg-[#F3F5F8]" />
+                        </div>
+                        <div className="my-auto text-center">
+                          <p className="font-display text-[17px] font-semibold text-[#0E1B2C]">Your resume shows up here</p>
+                          <p className="mx-auto mt-1.5 max-w-[26ch] text-[12.5px] leading-relaxed text-[#5B6B80]">
+                            Start in Profile, or bring in the resume you already have.
+                          </p>
+                          <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => fileRef.current?.click()}
+                              className="inline-flex h-9 items-center gap-1.5 rounded-md bg-brand px-3.5 text-[13px] font-medium text-on-brand hover:bg-brand-hover"
+                            >
+                              <Upload size={14} aria-hidden="true" /> Upload PDF
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setPasteOpen(true)}
+                              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-[#D5DCE5] bg-white px-3.5 text-[13px] font-medium text-[#0E1B2C] hover:border-[#9AA6B5]"
+                            >
+                              <FileText size={14} aria-hidden="true" /> Paste text
+                            </button>
+                          </div>
+                        </div>
                       </div>
-                    </div>
-                  ) : pdfLoading && !pdfBytes ? (
-                    <div
-                      className="w-full animate-pulse rounded-sm bg-bg-hover"
-                      style={{ height: '11in', maxHeight: '70vh' }}
-                      aria-label="Compiling resume preview"
-                    />
-                  ) : pdfBytes ? (
-                    <>
-                      {pdfError && (
-                        <p className="mb-2 rounded-md border border-danger/30 bg-danger-soft px-2.5 py-1.5 text-[11px] text-danger">
-                          {pdfError}
+                    ) : pdfLoading && !pdfBytes ? (
+                      <div
+                        className="mx-auto aspect-[8.5/11] w-full max-w-[8.5in] animate-pulse bg-white/70"
+                        aria-label="Compiling resume preview"
+                      />
+                    ) : pdfBytes ? (
+                      <>
+                        {pdfError && (
+                          <p className="mb-3 rounded-md border border-danger/30 bg-danger-soft px-3 py-2 text-[12.5px] text-danger">
+                            {pdfError}
+                          </p>
+                        )}
+                        <div className={`transition-opacity duration-300 ${pdfLoading ? 'opacity-60' : ''}`}>
+                          <PdfPreview bytes={pdfBytes} />
+                        </div>
+                      </>
+                    ) : (
+                      <div className="rounded-md border border-border-color bg-bg-surface px-5 py-10 text-center">
+                        <p className="font-display text-[16px] font-semibold text-text-primary">Preview unavailable</p>
+                        <p className="mx-auto mt-1 max-w-xs text-[12.5px] leading-relaxed text-text-secondary">
+                          {pdfError || 'The PDF could not be compiled. You can still download the .tex source.'}
                         </p>
-                      )}
-                      <PdfPreview bytes={pdfBytes} />
-                    </>
-                  ) : (
-                    <div className="rounded-xl border border-border-color bg-bg-main px-5 py-10 text-center">
-                      <p className="font-display text-[16px] font-semibold text-text-primary">Preview unavailable</p>
-                      <p className="mx-auto mt-1 max-w-xs text-[12px] leading-relaxed text-text-secondary">
-                        {pdfError || 'The PDF could not be compiled. You can still download the .tex source.'}
-                      </p>
-                      <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => compilePreview(content, { force: true })}
-                          disabled={pdfLoading}
-                          className="inline-flex h-8 items-center gap-1.5 rounded-md bg-brand px-3 text-[11px] font-medium text-on-brand hover:bg-brand-hover disabled:opacity-50"
-                        >
-                          {pdfLoading && <Loader2 size={12} className="animate-spin" aria-hidden="true" />}
-                          {pdfLoading ? 'Compiling…' : 'Retry'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => exportResume('tex')}
-                          className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border-color px-3 text-[11px] font-medium text-text-primary hover:border-text-secondary"
-                        >
-                          <FileCode size={12} aria-hidden="true" /> Download .tex
-                        </button>
+                        <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => compilePreview(content, { force: true })}
+                            disabled={pdfLoading}
+                            className="inline-flex h-9 items-center gap-1.5 rounded-md bg-brand px-3.5 text-[13px] font-medium text-on-brand hover:bg-brand-hover disabled:opacity-50"
+                          >
+                            {pdfLoading && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
+                            {pdfLoading ? 'Compiling…' : 'Retry'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => exportResume('tex')}
+                            className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border-color px-3.5 text-[13px] font-medium text-text-primary hover:border-text-secondary"
+                          >
+                            <FileCode size={14} aria-hidden="true" /> Download .tex
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                  )}
-
-                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-border-color px-1 pt-2">
-                    <button
-                      type="button"
-                      onClick={downloadPdf}
-                      className="text-[10px] font-medium text-text-secondary hover:text-text-primary"
-                    >
-                      Print copy
-                    </button>
-                    <p className="text-[10px] text-text-secondary">Jake&apos;s Resume (MIT)</p>
+                    )}
                   </div>
+
+                  <p className="border-t border-border-color px-4 py-2 text-[11.5px] text-text-secondary">
+                    Jake&apos;s Resume template (MIT) · one column, ATS-safe
+                  </p>
                 </div>
               </aside>
             </div>
@@ -1737,7 +1736,7 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
             role="dialog"
             aria-modal="true"
             aria-labelledby="paste-resume-title"
-            className="fixed left-1/2 top-1/2 z-50 w-[min(640px,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-border-color bg-bg-surface p-6 shadow-2xl"
+            className="fixed left-1/2 top-1/2 z-50 w-[min(640px,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-xl border border-border-color bg-bg-surface p-6 shadow-2xl"
           >
             <div className="flex items-start justify-between gap-4">
               <div>
@@ -1763,7 +1762,7 @@ export default function ResumePage({ user, onBack, onTailor, onOpenJobBoard }) {
               value={pasteText}
               onChange={(event) => setPasteText(event.target.value)}
               rows={12}
-              className={`${TEXTAREA} mt-4`}
+              className={`${TEXTAREA} mt-4 font-mono text-[12.5px]`}
               placeholder="Paste the text from your resume here…"
             />
             <div className="mt-4 flex justify-end gap-2">

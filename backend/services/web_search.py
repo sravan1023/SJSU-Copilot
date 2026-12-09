@@ -17,6 +17,7 @@ import audiences
 import observability
 import runtime
 from services import kb_retrieval
+from services.citations import source_heading
 from services.freshness import is_time_sensitive
 from services.llm import rewrite_query_for_sjsu
 
@@ -75,9 +76,9 @@ OTHER_UNIVERSITY_DOMAINS = [
 MAX_RESULTS = 20
 MAX_SOURCES = 5
 MAX_CHARS_PER_PAGE = 6000
-# ~2,800 tokens of context. Was 24,000 chars (~6,800 tokens), which on Groq's
-# free plan could consume most of the 8,000 tokens/minute the whole
-# organisation shares. services/token_budget.py enforces the overall ceiling;
+# ~2,800 tokens of context. Was 24,000 chars (~6,800 tokens), which on a
+# free plan could consume most of the account's per-minute allowance.
+# services/token_budget.py enforces the overall ceiling;
 # this keeps retrieval from producing work that would only be trimmed away.
 MAX_TOTAL_CHARS = 10000
 MAX_BYTES_PER_PAGE = 2_000_000
@@ -326,6 +327,17 @@ async def _safe_stream_get(client: httpx.AsyncClient, url: str) -> tuple[str, st
             return None
     observability.incr("crawl_too_many_redirects")
     return None
+
+
+async def fetch_public_html(url: str) -> tuple[str, str] | None:
+    """Fetch a public HTML page through the SSRF-guarded crawler.
+
+    Returns ``(final_url, html)`` or None. Reused by the on-demand job
+    description reader so it has exactly the same redirect and host checks as
+    search-result crawling.
+    """
+    async with _crawl_client() as client:
+        return await _safe_stream_get(client, url)
 
 
 async def _fetch_page(client: httpx.AsyncClient, url: str, sem: asyncio.Semaphore) -> dict:
@@ -662,8 +674,9 @@ def assemble_context(items: list[dict]) -> tuple[list[str], list[dict], int]:
         total_chars += len(content)
 
         title = item.get("title") or item["url"]
-        used_sources.append({"title": title, "url": item["url"]})
-        header = f"[{len(used_sources)}] {title} - {item['url']}"
+        source = {"title": title, "url": item["url"]}
+        used_sources.append(source)
+        header = source_heading(len(used_sources), source)
         # Provenance, when the caller has it. The knowledge base does; live
         # search does not, because a page crawled this second needs no date.
         verified = item.get("verified_on")
@@ -677,10 +690,11 @@ def assemble_context(items: list[dict]) -> tuple[list[str], list[dict], int]:
 def build_rag_prompt_text(context_blocks: list[str]) -> str:
     """The instruction wrapper around retrieved context, shared by both paths."""
     return (
-        "Answer the question using the context below. "
-        "If the context is incomplete, give the best possible answer and explicitly note what is missing. "
-        "Only say you don't know if there is no relevant context at all. "
-        "Cite sources using [1], [2], etc.\n\n"
+        "Answer the question using the context below. If a requested fact is missing, explicitly say what the context could not confirm. "
+        "For a simple campus fact question, answer in a few sentences and cite only evidence applicable to the question. "
+        "If the user needs to verify a missing detail, name the relevant official page or office. "
+        "Keep any next step to one sentence. Place numbered citations like [1] immediately after the claims they support. "
+        "The app lists sources separately, so omit a References or Sources section.\n\n"
         "Context:\n" + "\n\n".join(context_blocks)
     )
 

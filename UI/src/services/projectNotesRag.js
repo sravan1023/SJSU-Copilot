@@ -18,7 +18,7 @@
  *
  * Task 2 will promote this to cited context (notes:// source in RightPanel).
  * Task 3 will add heading-aware markdown chunking parity.
- * Task 4 will add per-user pgvector hybrid (only if GOOGLE_API_KEY + migration).
+ * Task 4 will add per-user pgvector hybrid (only if GOOGLE_EMBEDDING_KEY + migration).
  */
 
 const TARGET_CHARS = 900;

@@ -81,7 +81,7 @@ function Masthead() {
           </span>
           <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-white/80">San José State University</span>
         </div>
-        <h2 className="mt-10 font-display text-[64px] font-semibold leading-[0.95]">Copilot</h2>
+        <h2 className="mt-10 font-display text-[clamp(2.75rem,4vw,4rem)] leading-none font-semibold tracking-tight text-balance">SJSU Student Support</h2>
         <div className="mt-4 border-t-[3px] border-double border-sjsu-gold pt-1.5" />
         <p className="mt-5 max-w-sm font-display text-xl italic leading-snug text-white/80">
           Answers about classes, deadlines and campus life, drawn from <span className="not-italic text-white underline decoration-sjsu-gold decoration-2 underline-offset-4">SJSU&rsquo;s own pages</span>.
@@ -119,9 +119,8 @@ export default function AuthLayout({ kicker, title, subtitle, children, narrow =
         <div className="w-full max-w-[400px]">
           {/* On small screens, and on the narrow pages, the masthead shrinks to a nameplate. */}
           <div className={`mb-10 flex items-center gap-2.5 ${narrow ? '' : 'lg:hidden'}`}>
-            <img src="/spartan.svg" alt="" className="h-7 w-7" />
-            <span className="font-display text-xl font-semibold">Copilot</span>
-            <span className="kicker ml-1 pt-0.5">San José State</span>
+            <img src="/spartan.svg" alt="" className="size-7 shrink-0" />
+            <span className="font-display text-xl font-semibold tracking-tight">SJSU Student Support</span>
           </div>
 
           {kicker && <p className="kicker mb-2">{kicker}</p>}

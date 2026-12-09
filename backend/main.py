@@ -14,7 +14,7 @@ setup_logging()
 from runtime import lifespan
 from routers import chat, jobs, telemetry, guest, admin_kb, registration, admin_campus, resume, faculty_hours, nearby_dining
 
-app = FastAPI(title="SJSU Copilot API", lifespan=lifespan)
+app = FastAPI(title="SJSU Student Support API", lifespan=lifespan)
 
 # allow_origins=["*"] together with allow_credentials=True is rejected by
 # browsers for credentialed requests and is far wider than this app needs. Set
@@ -32,6 +32,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
+    expose_headers=["Retry-After", "X-Request-Id"],
 )
 
 app.include_router(chat.router, prefix="/api")
@@ -48,7 +49,7 @@ app.include_router(nearby_dining.router, prefix="/api")
 
 @app.get("/")
 def health():
-    return {"status": "ok", "service": "sjsu-copilot-backend"}
+    return {"status": "ok", "service": "sjsu-student-support-backend"}
 
 
 if __name__ == "__main__":

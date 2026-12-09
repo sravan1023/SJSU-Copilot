@@ -1,34 +1,35 @@
 import { useEffect, useRef } from 'react';
-import { Calendar, ChevronDown, ChevronUp, FileText, GripVertical, Plus, Sparkles, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronUp, ClipboardPaste, Eraser, FileCode, Plus, Sparkles, Trash2, Upload } from 'lucide-react';
+
+// The resume editor's forms. Boxed fields with plain labels, entries as quiet
+// numbered cards, and layouts that follow the width of the editor column
+// (container queries on <main className="@container">), not the window.
 
 const INPUT =
-  'w-full min-w-0 border-0 border-b border-border-color bg-transparent px-0 py-1.5 text-[16px] text-text-primary outline-none transition-colors placeholder:text-text-secondary/70 hover:border-text-secondary/70 focus:outline-none xl:text-[15px]';
+  'h-10 w-full min-w-0 rounded-md border border-border-color bg-bg-input px-3 text-[14px] text-text-primary transition-colors placeholder:text-text-secondary/60 hover:border-text-secondary/50 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15';
 const TEXTAREA =
-  'min-h-24 w-full resize-y border-0 border-b border-border-color bg-transparent px-0 py-1.5 text-[16px] leading-relaxed text-text-primary outline-none transition-colors placeholder:text-text-secondary/70 hover:border-text-secondary/70 focus:outline-none xl:text-[15px]';
+  'min-h-24 w-full resize-y rounded-md border border-border-color bg-bg-input px-3 py-2 text-[14px] leading-relaxed text-text-primary transition-colors placeholder:text-text-secondary/60 hover:border-text-secondary/50 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15';
+// The entry's own title, typed in place: reads as a heading, edits like a field.
+const TITLE_INPUT =
+  '-mx-1.5 min-w-0 flex-1 rounded-md bg-transparent px-1.5 py-0.5 text-[15px] font-semibold text-text-primary outline-none transition-colors placeholder:text-text-secondary/70 hover:bg-bg-hover/60 focus:bg-bg-input focus:ring-2 focus:ring-primary/15';
+const LABEL = 'text-[12.5px] font-medium text-text-secondary';
 
-const ENTRY = 'rounded-2xl border border-border-color bg-bg-surface p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04),0_12px_28px_-24px_rgba(16,24,40,0.25)]';
-const SMALL_ACTION =
-  'inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11px] font-medium text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary';
-const ADD_BUTTON =
-  'inline-flex h-8 items-center gap-1.5 rounded-md border border-dashed border-border-color px-2.5 text-[11px] font-medium text-text-secondary transition-colors hover:border-text-secondary hover:text-text-primary';
-const ADD_PILL =
-  'w-full rounded-full border border-dashed border-border-color py-3 text-[13px] font-medium text-primary transition-colors hover:border-primary/50 hover:bg-primary-soft/30';
+const ENTRY = 'rounded-lg border border-border-color bg-bg-surface p-4 @md:p-5';
+const ICON_ACTION =
+  'inline-flex h-7 w-7 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:pointer-events-none disabled:opacity-30';
+const ADD_INLINE =
+  'inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-[13px] font-medium text-primary transition-colors hover:bg-primary-soft/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary';
+const ADD_ENTRY =
+  'flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-border-color py-3 text-[13px] font-medium text-text-secondary transition-colors hover:border-primary/60 hover:bg-primary-soft/30 hover:text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary';
 
-function Field({ label, children, className = '' }) {
+const entries = (n) => `${n} ${n === 1 ? 'entry' : 'entries'}`;
+
+function Field({ label, children, className = '', heading = false }) {
+  const labelClass = heading ? 'text-[14px] font-semibold text-text-primary' : LABEL;
   return (
-    <label className={`group/field relative flex min-w-0 flex-col gap-1.5 ${className}`}>
-      <span className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-text-secondary transition-colors group-focus-within/field:text-primary">
-        {label}
-      </span>
-      <span
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-10 rounded-t-[6px] bg-gradient-to-t from-primary/[0.09] to-transparent opacity-0 transition-opacity duration-200 group-focus-within/field:opacity-100"
-      />
+    <label className={`group/field flex min-w-0 flex-col gap-1.5 ${className}`}>
+      <span className={`${labelClass} transition-colors group-focus-within/field:text-primary`}>{label}</span>
       {children}
-      <span
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 origin-left scale-x-0 bg-primary shadow-[0_0_10px_rgba(47,128,237,0.45)] transition-transform duration-300 group-focus-within/field:scale-x-100"
-      />
     </label>
   );
 }
@@ -60,7 +61,7 @@ function LineInput({ value, onChange, onEnter, placeholder, ariaLabel }) {
       }}
       placeholder={placeholder}
       aria-label={ariaLabel}
-      className="m-0 min-w-0 flex-1 resize-none overflow-hidden border-0 bg-transparent p-0 text-[12.5px] leading-relaxed text-text-primary outline-none placeholder:text-text-secondary"
+      className="m-0 min-w-0 flex-1 resize-none overflow-hidden border-0 bg-transparent p-0 text-[14px] leading-relaxed text-text-primary outline-none placeholder:text-text-secondary/60"
     />
   );
 }
@@ -68,32 +69,43 @@ function LineInput({ value, onChange, onEnter, placeholder, ariaLabel }) {
 function EntryControls({ onUp, onDown, upDisabled, downDisabled, onRemove, label }) {
   return (
     <span className="inline-flex shrink-0 items-center gap-0.5">
-      <button type="button" onClick={onUp} disabled={upDisabled} aria-label={`Move ${label} up`} className={SMALL_ACTION}>
-        <ChevronUp size={13} aria-hidden="true" />
+      <button type="button" onClick={onUp} disabled={upDisabled} aria-label={`Move ${label} up`} title="Move up" className={ICON_ACTION}>
+        <ChevronUp size={15} aria-hidden="true" />
       </button>
-      <button type="button" onClick={onDown} disabled={downDisabled} aria-label={`Move ${label} down`} className={SMALL_ACTION}>
-        <ChevronDown size={13} aria-hidden="true" />
+      <button type="button" onClick={onDown} disabled={downDisabled} aria-label={`Move ${label} down`} title="Move down" className={ICON_ACTION}>
+        <ChevronDown size={15} aria-hidden="true" />
       </button>
+      <span aria-hidden="true" className="mx-1 h-4 w-px bg-border-color" />
       <button
         type="button"
         onClick={onRemove}
         aria-label={`Remove ${label}`}
-        className="inline-flex h-7 w-7 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-danger-soft hover:text-danger"
+        title="Remove"
+        className={`${ICON_ACTION} hover:bg-danger-soft hover:text-danger`}
       >
-        <Trash2 size={13} aria-hidden="true" />
+        <Trash2 size={14} aria-hidden="true" />
       </button>
     </span>
   );
 }
 
-function EntryHeader({ title, subtitle, children }) {
+/** Position in the section, as on the page: 01, 02… */
+function EntryNumber({ index }) {
   return (
-    <div className="flex items-start justify-between gap-2">
+    <span aria-hidden="true" className="mt-[3px] w-5 shrink-0 font-mono text-[11.5px] text-text-secondary/80">
+      {String(index + 1).padStart(2, '0')}
+    </span>
+  );
+}
+
+function EntryHeader({ index, title, subtitle, children }) {
+  return (
+    <div className="flex items-start justify-between gap-3">
       <div className="flex min-w-0 items-start gap-2">
-        <GripVertical size={15} aria-hidden="true" className="mt-0.5 shrink-0 text-text-secondary/60" />
+        <EntryNumber index={index} />
         <div className="min-w-0">
-          <p className="truncate text-[15px] font-semibold text-text-primary">{title || 'Untitled entry'}</p>
-          {subtitle && <p className="truncate text-[11px] text-text-secondary">{subtitle}</p>}
+          <p className="truncate text-[15px] font-semibold text-text-primary">{title}</p>
+          {subtitle && <p className="mt-0.5 truncate text-[12.5px] text-text-secondary">{subtitle}</p>}
         </div>
       </div>
       {children}
@@ -101,25 +113,89 @@ function EntryHeader({ title, subtitle, children }) {
   );
 }
 
-function SectionShell({ title, subtitle, children }) {
+function SectionShell({ title, subtitle, description, children }) {
   return (
-    <section className="pb-10">
-      <h3 className="font-display text-[34px] font-normal leading-none tracking-tight text-text-primary">
-        {title}
-      </h3>
-      {subtitle && <p className="mt-1.5 text-[12px] text-text-secondary">{subtitle}</p>}
-      <div className="mt-6">{children}</div>
+    <section className="pb-12">
+      <header className="mb-6 border-b border-border-color pb-4">
+        <div className="flex items-baseline justify-between gap-3">
+          <h3 className="font-display text-[24px] font-semibold leading-tight tracking-tight text-text-primary">{title}</h3>
+          {subtitle && <span className="shrink-0 font-mono text-[12px] text-text-secondary">{subtitle}</span>}
+        </div>
+        {description && <p className="mt-1.5 max-w-[60ch] text-[13px] leading-relaxed text-text-secondary">{description}</p>}
+      </header>
+      {children}
     </section>
+  );
+}
+
+/** Bullets under an entry: one bordered list, a row per line. */
+function BulletList({ lines, label = 'Bullets', placeholder, ariaLabel, onChange, onEnter, onRemove, onAdd, addLabel = 'Add bullet' }) {
+  return (
+    <div className="mt-5">
+      <div className="flex items-baseline justify-between gap-3">
+        <span className={LABEL}>{label}</span>
+        {onEnter && <span className="hidden text-[11.5px] text-text-secondary/80 @md:inline">Enter starts the next one</span>}
+      </div>
+      {lines.length > 0 && (
+        <ul className="mt-1.5 overflow-hidden rounded-md border border-border-color bg-bg-input">
+          {lines.map((line) => (
+            <li
+              key={line.id}
+              className="flex items-start gap-2.5 border-b border-border-color px-3 py-2 transition-colors last:border-b-0 focus-within:bg-primary-soft/25"
+            >
+              <span aria-hidden="true" className="mt-[9px] h-1 w-1 shrink-0 rounded-full bg-text-primary/50" />
+              <LineInput
+                value={line.text}
+                onChange={(event) => onChange(line, event.target.value)}
+                onEnter={onEnter}
+                placeholder={placeholder}
+                ariaLabel={ariaLabel}
+              />
+              <button
+                type="button"
+                onClick={() => onRemove(line)}
+                aria-label={`Remove ${ariaLabel.toLowerCase()}`}
+                title="Remove"
+                className="-mr-1 shrink-0 rounded p-1 text-text-secondary/60 transition-colors hover:bg-danger-soft hover:text-danger focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              >
+                <Trash2 size={13} aria-hidden="true" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <button type="button" onClick={onAdd} className={`${ADD_INLINE} -ml-2 mt-1.5`}>
+        <Plus size={14} aria-hidden="true" /> {addLabel}
+      </button>
+    </div>
   );
 }
 
 // ── Rail ─────────────────────────────────────────────────────────────────────
 
+const IMPORT_ROW =
+  'flex w-full items-center gap-2.5 rounded-md px-3 py-1.5 text-left text-[13px] text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50';
+
+function TailorButton({ onTailor, tailorLabel, tailorBusy, className = '' }) {
+  return (
+    <button
+      type="button"
+      onClick={onTailor}
+      disabled={tailorBusy}
+      className={`inline-flex items-center justify-center gap-2 rounded-md border border-border-color bg-bg-surface px-3 py-2 text-[13px] font-medium text-text-primary transition-colors hover:border-primary hover:text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 ${className}`}
+    >
+      <Sparkles size={14} aria-hidden="true" className="text-sjsu-gold" />
+      {tailorBusy ? 'Loading role…' : tailorLabel || 'Tailor with Student Support'}
+    </button>
+  );
+}
+
 export function SectionRail({ items, active, onSelect, onAdd, onUpload, onImportLatex, onPaste, onBlank, onTailor, tailorLabel, uploading, tailorBusy }) {
   return (
-    <aside className="hidden xl:sticky xl:top-4 xl:flex xl:max-h-[calc(100vh-2rem)] xl:flex-col xl:gap-4 xl:self-start xl:overflow-y-auto xl:pr-1">
+    <aside className="hidden xl:sticky xl:top-5 xl:flex xl:max-h-[calc(100vh-7rem)] xl:flex-col xl:gap-5 xl:self-start xl:overflow-y-auto">
       <nav aria-label="Resume sections">
-        <ul className="space-y-0.5">
+        <p className="kicker px-3">Sections</p>
+        <ul className="mt-2 space-y-px">
           {items.map((item) => {
             const Icon = item.icon;
             const selected = active === item.key;
@@ -129,108 +205,93 @@ export function SectionRail({ items, active, onSelect, onAdd, onUpload, onImport
                   type="button"
                   onClick={() => onSelect(item.key)}
                   aria-current={selected ? 'true' : undefined}
-                  className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[14px] transition-colors ${
+                  className={`relative flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-left text-[13.5px] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                     selected
-                      ? 'bg-primary-soft/60 font-medium text-primary'
+                      ? 'bg-primary-soft font-medium text-text-primary'
                       : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary'
                   }`}
                 >
-                  <Icon size={18} aria-hidden="true" className="shrink-0" />
+                  {selected && <span aria-hidden="true" className="absolute inset-y-1.5 left-0 w-[3px] rounded-full bg-sjsu-gold" />}
+                  <Icon size={16} aria-hidden="true" className={`shrink-0 ${selected ? 'text-primary' : ''}`} />
                   <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                  {item.count > 0 && (
-                    <span className="shrink-0 text-[12px] font-medium text-text-secondary">
-                      {item.count}
-                    </span>
-                  )}
+                  {item.count > 0 && <span className="shrink-0 font-mono text-[11.5px] text-text-secondary">{item.count}</span>}
                 </button>
               </li>
             );
           })}
         </ul>
-        <button type="button" onClick={onAdd} className="mt-3 inline-flex items-center gap-2 rounded-lg px-3 py-2 text-[14px] font-medium text-primary hover:bg-primary-soft/40">
-          <Plus size={16} aria-hidden="true" /> Add section
+        <button type="button" onClick={onAdd} className={`${ADD_INLINE} ml-1 mt-1`}>
+          <Plus size={14} aria-hidden="true" /> Add section
         </button>
-        <p className="mt-4 px-3 text-[12px] leading-relaxed text-text-secondary">
-          Pick a section to edit it. Changes save automatically.
-        </p>
       </nav>
 
-      <div className="border-t border-border-color pt-3">
-        <p className="px-3 text-[10px] font-semibold uppercase tracking-[0.12em] text-text-secondary">Source</p>
-        <div className="mt-2 grid gap-1">
-          <button
-            type="button"
-            onClick={onUpload}
-            disabled={uploading}
-            className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-border-color text-[11px] font-medium text-text-primary transition-colors hover:border-text-secondary disabled:opacity-50"
-          >
-            <Plus size={12} aria-hidden="true" /> {uploading ? 'Reading PDF…' : 'Upload PDF'}
+      <div className="border-t border-border-color pt-4">
+        <p className="kicker px-3">Import</p>
+        <div className="mt-1.5">
+          <button type="button" onClick={onUpload} disabled={uploading} className={IMPORT_ROW}>
+            <Upload size={14} aria-hidden="true" className="shrink-0" /> {uploading ? 'Reading PDF…' : 'Upload a PDF'}
           </button>
-          <button
-            type="button"
-            onClick={onImportLatex}
-            className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-border-color text-[11px] font-medium text-text-primary transition-colors hover:border-text-secondary"
-          >
-            <FileText size={12} aria-hidden="true" /> Upload .tex
+          <button type="button" onClick={onImportLatex} className={IMPORT_ROW}>
+            <FileCode size={14} aria-hidden="true" className="shrink-0" /> Upload a .tex file
           </button>
-          <button
-            type="button"
-            onClick={onPaste}
-            className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-border-color text-[11px] font-medium text-text-primary transition-colors hover:border-text-secondary"
-          >
-            <FileText size={12} aria-hidden="true" /> Paste text
+          <button type="button" onClick={onPaste} className={IMPORT_ROW}>
+            <ClipboardPaste size={14} aria-hidden="true" className="shrink-0" /> Paste text
           </button>
-          <button type="button" onClick={onBlank} className="text-[11px] font-medium text-text-secondary hover:text-text-primary">
-            Start blank
+          <button type="button" onClick={onBlank} className={IMPORT_ROW}>
+            <Eraser size={14} aria-hidden="true" className="shrink-0" /> Start blank
           </button>
         </div>
       </div>
 
-      <button
-        type="button"
-        onClick={onTailor}
-        disabled={tailorBusy}
-        className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-primary/25 bg-primary-soft/40 px-3 py-2.5 text-[12px] font-medium text-primary transition-colors hover:bg-primary-soft/60 disabled:opacity-50"
-      >
-        <Sparkles size={13} aria-hidden="true" />
-        {tailorBusy ? 'Loading role…' : tailorLabel || 'Tailor with Copilot'}
-      </button>
+      <TailorButton onTailor={onTailor} tailorLabel={tailorLabel} tailorBusy={tailorBusy} className="w-full" />
     </aside>
   );
 }
 
-export function MobileSectionBar({ items, active, onSelect, onAdd }) {
+/** Below xl: the rail's sections as a scrolling row, and its actions as one line. */
+export function MobileSectionBar({ items, active, onSelect, onAdd, onUpload, onPaste, onTailor, tailorLabel, uploading, tailorBusy }) {
   return (
-    <div className="mb-3 flex gap-1.5 overflow-x-auto pb-1 xl:hidden" role="tablist" aria-label="Resume sections">
-      {items.map((item) => {
-        const Icon = item.icon;
-        const selected = active === item.key;
-        return (
-          <button
-            key={item.key}
-            type="button"
-            role="tab"
-            aria-selected={selected}
-            onClick={() => onSelect(item.key)}
-            className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-medium transition-colors ${
-              selected
-                ? 'border-primary bg-primary-soft/60 text-primary'
-                : 'border-border-color bg-bg-surface text-text-secondary hover:text-text-primary'
-            }`}
-          >
-            <Icon size={12} aria-hidden="true" />
-            {item.label}
-          </button>
-        );
-      })}
-      <button
-        type="button"
-        onClick={onAdd}
-        aria-label="Add section"
-        className="inline-flex shrink-0 items-center gap-1 rounded-full border border-dashed border-border-color px-3 py-1.5 text-[11px] font-medium text-text-secondary hover:text-text-primary"
-      >
-        <Plus size={12} aria-hidden="true" /> Add
-      </button>
+    <div className="mb-6 space-y-3 xl:hidden">
+      <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none]" role="tablist" aria-label="Resume sections">
+        {items.map((item) => {
+          const Icon = item.icon;
+          const selected = active === item.key;
+          return (
+            <button
+              key={item.key}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              onClick={() => onSelect(item.key)}
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12.5px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                selected
+                  ? 'border-brand bg-brand text-on-brand'
+                  : 'border-border-color bg-bg-surface text-text-secondary hover:border-text-secondary hover:text-text-primary'
+              }`}
+            >
+              <Icon size={13} aria-hidden="true" />
+              {item.label}
+              {item.count > 0 && <span className={`font-mono text-[11px] ${selected ? 'text-on-brand/75' : 'text-text-secondary'}`}>{item.count}</span>}
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          onClick={onAdd}
+          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-dashed border-border-color px-3 py-1.5 text-[12.5px] font-medium text-text-secondary hover:border-primary hover:text-primary"
+        >
+          <Plus size={13} aria-hidden="true" /> Section
+        </button>
+      </div>
+      <div className="flex flex-wrap items-center gap-x-1 gap-y-2">
+        <button type="button" onClick={onUpload} disabled={uploading} className={`${ADD_INLINE} -ml-2 text-text-secondary hover:text-primary`}>
+          <Upload size={14} aria-hidden="true" /> {uploading ? 'Reading PDF…' : 'Upload PDF'}
+        </button>
+        <button type="button" onClick={onPaste} className={`${ADD_INLINE} text-text-secondary hover:text-primary`}>
+          <ClipboardPaste size={14} aria-hidden="true" /> Paste
+        </button>
+        <TailorButton onTailor={onTailor} tailorLabel={tailorLabel} tailorBusy={tailorBusy} className="ml-auto h-8 py-0" />
+      </div>
     </div>
   );
 }
@@ -240,16 +301,16 @@ export function MobileSectionBar({ items, active, onSelect, onAdd }) {
 export function ProfileEditor({ contact, linkedin, github, portfolio, summary, onSummaryChange, actions }) {
   return (
     <SectionShell
-      kicker="Profile"
       title="Profile"
-      description="The header line of the compiled PDF. Recruiters and applicant systems read this first."
+      description="The header of your resume. Recruiters and applicant tracking systems read this first."
     >
-      <div className="grid gap-5 2xl:grid-cols-2">
-        <Field label="Full name" className="xl:col-span-2">
+      <div className="grid gap-4 @md:grid-cols-2">
+        <Field label="Full name" className="@md:col-span-2">
           <input
             value={contact.name || ''}
             onChange={(event) => actions.setContactField('name', event.target.value)}
-            placeholder="Rishith Saginala"
+            placeholder="Sammy Spartan"
+            autoComplete="name"
             className={INPUT}
           />
         </Field>
@@ -259,14 +320,17 @@ export function ProfileEditor({ contact, linkedin, github, portfolio, summary, o
             value={contact.email || ''}
             onChange={(event) => actions.setContactField('email', event.target.value)}
             placeholder="you@sjsu.edu"
+            autoComplete="email"
             className={INPUT}
           />
         </Field>
         <Field label="Phone">
           <input
+            type="tel"
             value={contact.phone || ''}
             onChange={(event) => actions.setContactField('phone', event.target.value)}
             placeholder="(408) 555-0100"
+            autoComplete="tel"
             className={INPUT}
           />
         </Field>
@@ -286,6 +350,10 @@ export function ProfileEditor({ contact, linkedin, github, portfolio, summary, o
             className={INPUT}
           />
         </Field>
+      </div>
+
+      <p className="mt-8 border-t border-border-color pt-5 text-[14px] font-semibold text-text-primary">Links</p>
+      <div className="mt-3 grid gap-4 @md:grid-cols-2">
         <Field label="LinkedIn">
           <input
             value={linkedin}
@@ -319,8 +387,9 @@ export function ProfileEditor({ contact, linkedin, github, portfolio, summary, o
           />
         </Field>
       </div>
-      <div className="mt-8">
-        <Field label="Summary">
+
+      <div className="mt-8 border-t border-border-color pt-5">
+        <Field label="Summary (optional)" heading>
           <textarea
             value={summary}
             onChange={(event) => onSummaryChange(event.target.value)}
@@ -339,7 +408,6 @@ export function ProfileEditor({ contact, linkedin, github, portfolio, summary, o
 export function SummaryEditor({ value, onChange }) {
   return (
     <SectionShell
-      kicker="Summary"
       title="One-line pitch"
       description="Two sentences at most: who you are, what you build, and what you want next. Leave it empty if your resume is tight on space."
     >
@@ -358,9 +426,12 @@ export function SummaryEditor({ value, onChange }) {
 
 export function EducationEditor({ blocks, actions }) {
   const pattern = /^education$/i;
-  const countLabel = `${blocks.length} ${blocks.length === 1 ? 'entry' : 'entries'}`;
   return (
-    <SectionShell title="Education" subtitle={countLabel}>
+    <SectionShell
+      title="Education"
+      subtitle={entries(blocks.length)}
+      description="School, degree and dates. Add coursework when it matches the roles you want."
+    >
       <div className="space-y-4">
         {blocks.map((block, index) => {
           const parsed = actions.parseEducationLine(block.entryLine.text || '');
@@ -376,12 +447,9 @@ export function EducationEditor({ blocks, actions }) {
           const coursework = detail('Relevant Coursework').replace(/^Relevant Coursework:?\s*/i, '');
           const involvement = detail('Involvement').replace(/^Involvement:?\s*/i, '');
           return (
-            <article
-              key={block.entryLine.id}
-              className="rounded-2xl border border-border-color bg-bg-surface p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04),0_12px_28px_-24px_rgba(16,24,40,0.25)]"
-            >
-              <div className="flex items-center gap-2">
-                <GripVertical size={15} aria-hidden="true" className="shrink-0 text-text-secondary/60" />
+            <article key={block.entryLine.id} className={ENTRY}>
+              <div className="flex items-start gap-2">
+                <EntryNumber index={index} />
                 <input
                   value={parsed.institution}
                   onChange={(event) =>
@@ -389,7 +457,7 @@ export function EducationEditor({ blocks, actions }) {
                   }
                   placeholder="School"
                   aria-label="School"
-                  className="min-w-0 flex-1 bg-transparent text-[15px] font-semibold text-text-primary outline-none placeholder:text-text-secondary"
+                  className={TITLE_INPUT}
                 />
                 <EntryControls
                   label="education"
@@ -401,8 +469,8 @@ export function EducationEditor({ blocks, actions }) {
                 />
               </div>
 
-              <div className="mt-4 grid gap-5 xl:grid-cols-2">
-                <Field label="Degree" className="xl:col-span-2">
+              <div className="mt-4 grid grid-cols-2 gap-4 @md:grid-cols-6">
+                <Field label="Degree" className="col-span-2 @md:col-span-4">
                   <input
                     value={parsed.degree}
                     onChange={(event) =>
@@ -412,7 +480,15 @@ export function EducationEditor({ blocks, actions }) {
                     className={INPUT}
                   />
                 </Field>
-                <Field label="Location">
+                <Field label="GPA" className="@md:col-span-2">
+                  <input
+                    value={gpa}
+                    onChange={(event) => actions.setEducationGpa(pattern, index, event.target.value, baseDegree)}
+                    placeholder="3.9 / 4.0"
+                    className={INPUT}
+                  />
+                </Field>
+                <Field label="Location" className="@md:col-span-2">
                   <input
                     value={parsed.location}
                     onChange={(event) =>
@@ -422,41 +498,23 @@ export function EducationEditor({ blocks, actions }) {
                     className={INPUT}
                   />
                 </Field>
-                <Field label="GPA">
+                <Field label="Start" className="@md:col-span-2">
                   <input
-                    value={gpa}
-                    onChange={(event) => actions.setEducationGpa(pattern, index, event.target.value, baseDegree)}
-                    placeholder="3.9 / 4.0"
+                    value={start}
+                    onChange={(event) => actions.setEducationRange(pattern, index, event.target.value, end)}
+                    placeholder="Sep 2024"
                     className={INPUT}
                   />
                 </Field>
-                <Field label="Start date">
-                  <div className="relative">
-                    <input
-                      value={start}
-                      onChange={(event) =>
-                        actions.setEducationRange(pattern, index, event.target.value, end)
-                      }
-                      placeholder="Sep 2024"
-                      className={`${INPUT} pr-7`}
-                    />
-                    <Calendar size={14} aria-hidden="true" className="pointer-events-none absolute right-0 top-1/2 -translate-y-1/2 text-text-secondary" />
-                  </div>
+                <Field label="End" className="@md:col-span-2">
+                  <input
+                    value={end}
+                    onChange={(event) => actions.setEducationRange(pattern, index, start, event.target.value)}
+                    placeholder="Jun 2028"
+                    className={INPUT}
+                  />
                 </Field>
-                <Field label="End date">
-                  <div className="relative">
-                    <input
-                      value={end}
-                      onChange={(event) =>
-                        actions.setEducationRange(pattern, index, start, event.target.value)
-                      }
-                      placeholder="Jun 2028"
-                      className={`${INPUT} pr-7`}
-                    />
-                    <Calendar size={14} aria-hidden="true" className="pointer-events-none absolute right-0 top-1/2 -translate-y-1/2 text-text-secondary" />
-                  </div>
-                </Field>
-                <Field label="Relevant coursework" className="xl:col-span-2">
+                <Field label="Relevant coursework" className="col-span-2 @md:col-span-6">
                   <input
                     value={coursework}
                     onChange={(event) =>
@@ -466,7 +524,7 @@ export function EducationEditor({ blocks, actions }) {
                     className={INPUT}
                   />
                 </Field>
-                <Field label="Involvement" className="xl:col-span-2">
+                <Field label="Involvement" className="col-span-2 @md:col-span-6">
                   <input
                     value={involvement}
                     onChange={(event) =>
@@ -480,12 +538,8 @@ export function EducationEditor({ blocks, actions }) {
             </article>
           );
         })}
-        <button
-          type="button"
-          onClick={() => actions.addEntryBlock(pattern, 'Education')}
-          className="w-full rounded-full border border-dashed border-border-color py-3 text-[13px] font-medium text-primary transition-colors hover:border-primary/50 hover:bg-primary-soft/30"
-        >
-          + Add education
+        <button type="button" onClick={() => actions.addEntryBlock(pattern, 'Education')} className={ADD_ENTRY}>
+          <Plus size={15} aria-hidden="true" /> Add education
         </button>
       </div>
     </SectionShell>
@@ -508,13 +562,8 @@ export function ExperienceEditor({
   rolePlaceholder = 'Software Engineering Intern',
 }) {
   return (
-    <SectionShell
-      kicker={kicker}
-      title={title}
-      subtitle={`${blocks.length} ${blocks.length === 1 ? 'entry' : 'entries'}`}
-      description={description}
-    >
-      <div className="space-y-3">
+    <SectionShell title={title} subtitle={entries(blocks.length)} description={description}>
+      <div className="space-y-4">
         {blocks.map((block, index) => {
           const parsed = actions.parseExperienceLine(block.entryLine.text || '');
           const range = parsed.dates.split(/\s*(?:--|–|—)\s*/);
@@ -523,8 +572,9 @@ export function ExperienceEditor({
           return (
             <article key={block.entryLine.id} className={ENTRY}>
               <EntryHeader
-                title={parsed.company || 'Company'}
-                subtitle={[parsed.role, parsed.dates].filter(Boolean).join(' · ')}
+                index={index}
+                title={parsed.company || parsed.role || `New ${companyLabel.toLowerCase()}`}
+                subtitle={[parsed.company && parsed.role, parsed.dates.replace(/\s*--\s*/, ' – ')].filter(Boolean).join(' · ')}
               >
                 <EntryControls
                   label="role"
@@ -535,8 +585,8 @@ export function ExperienceEditor({
                   onRemove={() => actions.removeEntryBlock(pattern, index)}
                 />
               </EntryHeader>
-              <div className="mt-4 grid gap-5 xl:grid-cols-2">
-                <Field label="Role">
+              <div className="mt-4 grid grid-cols-2 gap-4 @md:grid-cols-6">
+                <Field label="Role" className="col-span-2 @md:col-span-3">
                   <input
                     value={parsed.role}
                     onChange={(event) => actions.updateEntryField(pattern, index, 'role', event.target.value, 'experience')}
@@ -544,7 +594,7 @@ export function ExperienceEditor({
                     className={INPUT}
                   />
                 </Field>
-                <Field label={companyLabel}>
+                <Field label={companyLabel} className="col-span-2 @md:col-span-3">
                   <input
                     value={parsed.company}
                     onChange={(event) => actions.updateEntryField(pattern, index, 'company', event.target.value, 'experience')}
@@ -552,67 +602,45 @@ export function ExperienceEditor({
                     className={INPUT}
                   />
                 </Field>
-                <Field label="Location">
+                <Field label="Location" className="col-span-2 @md:col-span-2">
                   <input
                     value={parsed.location}
                     onChange={(event) => actions.updateEntryField(pattern, index, 'location', event.target.value, 'experience')}
-                    placeholder="Durham, NC"
+                    placeholder="San Jose, CA"
                     className={INPUT}
                   />
                 </Field>
-                <Field label="Start date">
-                  <div className="relative">
-                    <input
-                      value={startDate}
-                      onChange={(event) => actions.setEntryRange(pattern, index, event.target.value, endDate, 'experience')}
-                      placeholder="May 2026"
-                      className={`${INPUT} pr-7`}
-                    />
-                    <Calendar size={14} aria-hidden="true" className="pointer-events-none absolute right-0 top-1/2 -translate-y-1/2 text-text-secondary" />
-                  </div>
+                <Field label="Start" className="@md:col-span-2">
+                  <input
+                    value={startDate}
+                    onChange={(event) => actions.setEntryRange(pattern, index, event.target.value, endDate, 'experience')}
+                    placeholder="May 2026"
+                    className={INPUT}
+                  />
                 </Field>
-                <Field label="End date">
-                  <div className="relative">
-                    <input
-                      value={endDate}
-                      onChange={(event) => actions.setEntryRange(pattern, index, startDate, event.target.value, 'experience')}
-                      placeholder="Aug. 2026"
-                      className={`${INPUT} pr-7`}
-                    />
-                    <Calendar size={14} aria-hidden="true" className="pointer-events-none absolute right-0 top-1/2 -translate-y-1/2 text-text-secondary" />
-                  </div>
+                <Field label="End" className="@md:col-span-2">
+                  <input
+                    value={endDate}
+                    onChange={(event) => actions.setEntryRange(pattern, index, startDate, event.target.value, 'experience')}
+                    placeholder="Aug 2026"
+                    className={INPUT}
+                  />
                 </Field>
               </div>
-              <ul className="mt-3 space-y-1.5">
-                {block.details.map((line) => (
-                  <li key={line.id} className="flex items-start gap-1.5 rounded-md bg-bg-surface px-2 py-1.5">
-                    <span aria-hidden="true" className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-text-secondary" />
-                    <LineInput
-                      value={line.text}
-                      onChange={(event) => actions.updateLine(sectionId, line.id, { text: event.target.value, kind: 'bullet' })}
-                      onEnter={() => actions.addDetailLine(pattern, kicker, index)}
-                      placeholder="What did you build, measure, or improve?"
-                      ariaLabel="Role bullet"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => actions.removeDetailLine(pattern, line.id)}
-                      aria-label="Remove bullet"
-                      className="shrink-0 rounded p-0.5 text-text-secondary hover:text-danger"
-                    >
-                      <Trash2 size={11} aria-hidden="true" />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-              <button type="button" onClick={() => actions.addDetailLine(pattern, kicker, index)} className={`${ADD_BUTTON} mt-2`}>
-                <Plus size={11} aria-hidden="true" /> Add bullet
-              </button>
+              <BulletList
+                lines={block.details}
+                placeholder="What did you build, measure, or improve?"
+                ariaLabel="Role bullet"
+                onChange={(line, text) => actions.updateLine(sectionId, line.id, { text, kind: 'bullet' })}
+                onEnter={() => actions.addDetailLine(pattern, kicker, index)}
+                onRemove={(line) => actions.removeDetailLine(pattern, line.id)}
+                onAdd={() => actions.addDetailLine(pattern, kicker, index)}
+              />
             </article>
           );
         })}
-        <button type="button" onClick={() => actions.addEntryBlock(pattern, kicker)} className={ADD_PILL}>
-          + {addLabel}
+        <button type="button" onClick={() => actions.addEntryBlock(pattern, kicker)} className={ADD_ENTRY}>
+          <Plus size={15} aria-hidden="true" /> {addLabel}
         </button>
       </div>
     </SectionShell>
@@ -625,19 +653,24 @@ export function ProjectsEditor({ blocks, sectionId, actions }) {
   const pattern = /^(projects?|project experience)$/i;
   return (
     <SectionShell
-      kicker="Projects"
       title="Projects"
-      subtitle={`${blocks.length} ${blocks.length === 1 ? 'entry' : 'entries'}`}
+      subtitle={entries(blocks.length)}
+      description="Name, stack and dates, then what it does and what you used to build it. Link a demo or the code if you can."
     >
-      <div className="space-y-3">
+      <div className="space-y-4">
         {blocks.map((block, index) => {
           const parsed = actions.parseProjectLine(block.entryLine.text || '');
           const range = parsed.dates.split(/\s*(?:--|–|—)\s*/);
           const startDate = range[0] || '';
           const endDate = range.slice(1).join(' - ') || '';
+          const links = block.entryLine.links || [];
           return (
             <article key={block.entryLine.id} className={ENTRY}>
-              <EntryHeader title={parsed.name || 'Project'} subtitle={parsed.dates}>
+              <EntryHeader
+                index={index}
+                title={parsed.name || 'New project'}
+                subtitle={[parsed.context, parsed.dates.replace(/\s*--\s*/, ' – ')].filter(Boolean).join(' · ')}
+              >
                 <EntryControls
                   label="project"
                   upDisabled={index === 0}
@@ -647,16 +680,16 @@ export function ProjectsEditor({ blocks, sectionId, actions }) {
                   onRemove={() => actions.removeEntryBlock(pattern, index)}
                 />
               </EntryHeader>
-              <div className="mt-4 grid gap-5 xl:grid-cols-2">
-                <Field label="Name">
+              <div className="mt-4 grid grid-cols-2 gap-4 @md:grid-cols-6">
+                <Field label="Name" className="col-span-2 @md:col-span-3">
                   <input
                     value={parsed.name}
                     onChange={(event) => actions.updateEntryField(pattern, index, 'name', event.target.value, 'project')}
-                    placeholder="SJSU Copilot"
+                    placeholder="SJSU Student Support"
                     className={INPUT}
                   />
                 </Field>
-                <Field label="Tech stack">
+                <Field label="Tech stack" className="col-span-2 @md:col-span-3">
                   <input
                     value={parsed.context}
                     onChange={(event) => actions.updateEntryField(pattern, index, 'context', event.target.value, 'project')}
@@ -664,88 +697,76 @@ export function ProjectsEditor({ blocks, sectionId, actions }) {
                     className={INPUT}
                   />
                 </Field>
-                <Field label="Start date">
-                  <div className="relative">
-                    <input
-                      value={startDate}
-                      onChange={(event) => actions.setEntryRange(pattern, index, event.target.value, endDate, 'project')}
-                      placeholder="June 2026"
-                      className={`${INPUT} pr-7`}
-                    />
-                    <Calendar size={14} aria-hidden="true" className="pointer-events-none absolute right-0 top-1/2 -translate-y-1/2 text-text-secondary" />
-                  </div>
+                <Field label="Start" className="@md:col-span-3">
+                  <input
+                    value={startDate}
+                    onChange={(event) => actions.setEntryRange(pattern, index, event.target.value, endDate, 'project')}
+                    placeholder="June 2026"
+                    className={INPUT}
+                  />
                 </Field>
-                <Field label="End date">
-                  <div className="relative">
-                    <input
-                      value={endDate}
-                      onChange={(event) => actions.setEntryRange(pattern, index, startDate, event.target.value, 'project')}
-                      placeholder="Present"
-                      className={`${INPUT} pr-7`}
-                    />
-                    <Calendar size={14} aria-hidden="true" className="pointer-events-none absolute right-0 top-1/2 -translate-y-1/2 text-text-secondary" />
-                  </div>
+                <Field label="End" className="@md:col-span-3">
+                  <input
+                    value={endDate}
+                    onChange={(event) => actions.setEntryRange(pattern, index, startDate, event.target.value, 'project')}
+                    placeholder="Present"
+                    className={INPUT}
+                  />
                 </Field>
               </div>
-              <div className="mt-3 space-y-2">
-                {(block.entryLine.links || []).map((link, linkIndex) => (
-                  <div key={linkIndex} className="flex flex-wrap items-center gap-2">
-                    <input
-                      value={link.label || ''}
-                      onChange={(event) => actions.updateProjectLink(index, linkIndex, 'label', event.target.value)}
-                      placeholder="Live Demo"
-                      className={`${INPUT} w-28`}
-                    />
-                    <input
-                      value={link.url || ''}
-                      onChange={(event) => actions.updateProjectLink(index, linkIndex, 'url', event.target.value)}
-                      placeholder="https://…"
-                      className={`${INPUT} min-w-[12rem] flex-1`}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => actions.removeProjectLink(index, linkIndex)}
-                      aria-label="Remove project link"
-                      className="inline-flex h-9 w-9 items-center justify-center rounded-md text-text-secondary hover:bg-danger-soft hover:text-danger"
-                    >
-                      <Trash2 size={13} aria-hidden="true" />
-                    </button>
+
+              <div className="mt-5">
+                <p className={LABEL}>Links</p>
+                {links.length > 0 && (
+                  <div className="mt-1.5 space-y-2">
+                    {links.map((link, linkIndex) => (
+                      <div key={linkIndex} className="flex items-center gap-2">
+                        <input
+                          value={link.label || ''}
+                          onChange={(event) => actions.updateProjectLink(index, linkIndex, 'label', event.target.value)}
+                          placeholder="Live demo"
+                          aria-label="Link label"
+                          className={`${INPUT} w-28 shrink-0 @md:w-36`}
+                        />
+                        <input
+                          value={link.url || ''}
+                          onChange={(event) => actions.updateProjectLink(index, linkIndex, 'url', event.target.value)}
+                          placeholder="https://…"
+                          aria-label="Link URL"
+                          className={`${INPUT} flex-1`}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => actions.removeProjectLink(index, linkIndex)}
+                          aria-label="Remove project link"
+                          title="Remove"
+                          className={`${ICON_ACTION} h-10 w-9 shrink-0 hover:bg-danger-soft hover:text-danger`}
+                        >
+                          <Trash2 size={14} aria-hidden="true" />
+                        </button>
+                      </div>
+                    ))}
                   </div>
-                ))}
-                <button type="button" onClick={() => actions.addProjectLink(index)} className={ADD_BUTTON}>
-                  <Plus size={11} aria-hidden="true" /> Add link
+                )}
+                <button type="button" onClick={() => actions.addProjectLink(index)} className={`${ADD_INLINE} -ml-2 mt-1.5`}>
+                  <Plus size={14} aria-hidden="true" /> Add link
                 </button>
               </div>
-              <ul className="mt-3 space-y-1.5">
-                {block.details.map((line) => (
-                  <li key={line.id} className="flex items-start gap-1.5 rounded-md bg-bg-surface px-2 py-1.5">
-                    <span aria-hidden="true" className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-text-secondary" />
-                    <LineInput
-                      value={line.text}
-                      onChange={(event) => actions.updateLine(sectionId, line.id, { text: event.target.value, kind: 'bullet' })}
-                      onEnter={() => actions.addDetailLine(pattern, 'Projects', index)}
-                      placeholder="What does it do, and what did you use to build it?"
-                      ariaLabel="Project bullet"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => actions.removeDetailLine(pattern, line.id)}
-                      aria-label="Remove bullet"
-                      className="shrink-0 rounded p-0.5 text-text-secondary hover:text-danger"
-                    >
-                      <Trash2 size={11} aria-hidden="true" />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-              <button type="button" onClick={() => actions.addDetailLine(pattern, 'Projects', index)} className={`${ADD_BUTTON} mt-2`}>
-                <Plus size={11} aria-hidden="true" /> Add bullet
-              </button>
+
+              <BulletList
+                lines={block.details}
+                placeholder="What does it do, and what did you use to build it?"
+                ariaLabel="Project bullet"
+                onChange={(line, text) => actions.updateLine(sectionId, line.id, { text, kind: 'bullet' })}
+                onEnter={() => actions.addDetailLine(pattern, 'Projects', index)}
+                onRemove={(line) => actions.removeDetailLine(pattern, line.id)}
+                onAdd={() => actions.addDetailLine(pattern, 'Projects', index)}
+              />
             </article>
           );
         })}
-        <button type="button" onClick={() => actions.addEntryBlock(pattern, 'Projects')} className={ADD_PILL}>
-          + Add project
+        <button type="button" onClick={() => actions.addEntryBlock(pattern, 'Projects')} className={ADD_ENTRY}>
+          <Plus size={15} aria-hidden="true" /> Add project
         </button>
       </div>
     </SectionShell>
@@ -757,55 +778,56 @@ export function ProjectsEditor({ blocks, sectionId, actions }) {
 export function SkillsEditor({ lines, actions }) {
   return (
     <SectionShell
-      kicker="Skills"
       title="Skills"
-      subtitle={`${lines.length} ${lines.length === 1 ? 'entry' : 'entries'}`}
+      subtitle={`${lines.length} ${lines.length === 1 ? 'group' : 'groups'}`}
+      description="One line per kind of skill. Lead with what the roles you want ask for."
     >
       <div className="space-y-3">
-        {lines.map((line) => {
-          const colon = line.text.indexOf(':');
-          const category = colon > 0 ? line.text.slice(0, colon).trim() : '';
-          const items = colon > 0 ? line.text.slice(colon + 1).trim() : line.text;
-          return (
-            <article key={line.id} className={ENTRY}>
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-[15px] font-semibold text-text-primary">
-                  {category || 'Skill group'}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => actions.removeSkillRow(line.id)}
-                  aria-label="Remove skill group"
-                  className="inline-flex h-7 w-7 items-center justify-center rounded-md text-text-secondary hover:bg-danger-soft hover:text-danger"
+        {lines.length > 0 && (
+          <div className="overflow-hidden rounded-lg border border-border-color bg-bg-surface">
+            <div className="hidden grid-cols-[minmax(0,2fr)_minmax(0,5fr)_2.25rem] gap-3 border-b border-border-color px-4 py-2 @md:grid">
+              <span className={LABEL}>Category</span>
+              <span className={LABEL}>Skills</span>
+            </div>
+            {lines.map((line) => {
+              const colon = line.text.indexOf(':');
+              const category = colon > 0 ? line.text.slice(0, colon).trim() : '';
+              const items = colon > 0 ? line.text.slice(colon + 1).trim() : line.text;
+              return (
+                <div
+                  key={line.id}
+                  className="grid grid-cols-[minmax(0,1fr)_2.25rem] gap-2 border-b border-border-color px-4 py-3 last:border-b-0 @md:grid-cols-[minmax(0,2fr)_minmax(0,5fr)_2.25rem] @md:gap-3"
                 >
-                  <Trash2 size={13} aria-hidden="true" />
-                </button>
-              </div>
-              <div className="mt-4 grid gap-5 xl:grid-cols-2">
-                <Field label="Category">
                   <input
                     value={category}
                     onChange={(event) => actions.updateSkillRow(line.id, 'category', event.target.value)}
                     placeholder="Languages"
                     aria-label="Skill category"
-                    className={INPUT}
+                    className={`${INPUT} col-start-1 row-start-1 font-medium`}
                   />
-                </Field>
-                <Field label="Skills" className="xl:col-span-2">
                   <input
                     value={items}
                     onChange={(event) => actions.updateSkillRow(line.id, 'items', event.target.value)}
                     placeholder="TypeScript, Python, Go"
                     aria-label="Skills"
-                    className={INPUT}
+                    className={`${INPUT} col-span-2 col-start-1 row-start-2 @md:col-span-1 @md:col-start-2 @md:row-start-1`}
                   />
-                </Field>
-              </div>
-            </article>
-          );
-        })}
-        <button type="button" onClick={actions.addSkillRow} className={ADD_PILL}>
-          + Add skill group
+                  <button
+                    type="button"
+                    onClick={() => actions.removeSkillRow(line.id)}
+                    aria-label="Remove skill group"
+                    title="Remove"
+                    className={`${ICON_ACTION} col-start-2 row-start-1 h-10 w-9 hover:bg-danger-soft hover:text-danger @md:col-start-3`}
+                  >
+                    <Trash2 size={14} aria-hidden="true" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+        <button type="button" onClick={actions.addSkillRow} className={ADD_ENTRY}>
+          <Plus size={15} aria-hidden="true" /> Add skill group
         </button>
       </div>
     </SectionShell>
@@ -815,44 +837,38 @@ export function SkillsEditor({ lines, actions }) {
 // ── Awards ───────────────────────────────────────────────────────────────────
 
 export function AwardsEditor({ blocks, actions }) {
+  const pattern = /^(awards?|honors?)$/i;
   return (
     <SectionShell
-      kicker="Awards"
       title="Awards & Certifications"
-      subtitle={`${blocks.length} ${blocks.length === 1 ? 'entry' : 'entries'}`}
+      subtitle={entries(blocks.length)}
+      description="What it is, who gave it and when."
     >
-      <div className="space-y-3">
+      <div className="space-y-4">
         {blocks.map((block, index) => {
           const parsed = actions.parseAwardLine(block.entryLine.text || '');
           return (
             <article key={block.entryLine.id} className={ENTRY}>
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex items-start gap-2">
+                <EntryNumber index={index} />
                 <input
                   value={parsed.title}
                   onChange={(event) => actions.updateAwardField(index, 'title', event.target.value)}
                   placeholder="Award or certification"
                   aria-label="Award name"
-                  className="min-w-0 flex-1 bg-transparent text-[15px] font-semibold text-text-primary outline-none placeholder:text-text-secondary"
+                  className={TITLE_INPUT}
                 />
                 <EntryControls
                   label="award"
                   upDisabled={index === 0}
                   downDisabled={index === blocks.length - 1}
-                  onUp={() => actions.moveEntryBlock(/^(awards?|honors?)$/i, index, -1)}
-                  onDown={() => actions.moveEntryBlock(/^(awards?|honors?)$/i, index, 1)}
+                  onUp={() => actions.moveEntryBlock(pattern, index, -1)}
+                  onDown={() => actions.moveEntryBlock(pattern, index, 1)}
                   onRemove={() => actions.removeAward(index)}
                 />
               </div>
-              <div className="mt-4 grid gap-5 xl:grid-cols-2">
-                <Field label="Date">
-                  <input
-                    value={parsed.year}
-                    onChange={(event) => actions.updateAwardField(index, 'year', event.target.value)}
-                    placeholder="May 2023"
-                    className={INPUT}
-                  />
-                </Field>
-                <Field label="Issued by">
+              <div className="mt-4 grid grid-cols-2 gap-4 @md:grid-cols-6">
+                <Field label="Issued by" className="col-span-2 @md:col-span-4">
                   <input
                     value={parsed.org}
                     onChange={(event) => actions.updateAwardField(index, 'org', event.target.value)}
@@ -860,12 +876,20 @@ export function AwardsEditor({ blocks, actions }) {
                     className={INPUT}
                   />
                 </Field>
+                <Field label="Date" className="col-span-2 @md:col-span-2">
+                  <input
+                    value={parsed.year}
+                    onChange={(event) => actions.updateAwardField(index, 'year', event.target.value)}
+                    placeholder="May 2023"
+                    className={INPUT}
+                  />
+                </Field>
               </div>
             </article>
           );
         })}
-        <button type="button" onClick={actions.addAward} className={ADD_PILL}>
-          + Add award
+        <button type="button" onClick={actions.addAward} className={ADD_ENTRY}>
+          <Plus size={15} aria-hidden="true" /> Add award
         </button>
       </div>
     </SectionShell>
@@ -877,42 +901,48 @@ export function AwardsEditor({ blocks, actions }) {
 export function PublicationsEditor({ lines, actions }) {
   return (
     <SectionShell
-      kicker="Publications"
       title="Publications"
-      subtitle={`${lines.length} ${lines.length === 1 ? 'entry' : 'entries'}`}
+      subtitle={entries(lines.length)}
+      description="One citation per entry, in the style your field uses."
     >
-      <div className="space-y-2">
-        {lines.map((line) => (
-          <div key={line.id} className="rounded-lg border border-border-color bg-bg-main p-2">
+      <div className="space-y-4">
+        {lines.map((line, index) => (
+          <article key={line.id} className={ENTRY}>
             <div className="flex items-start gap-2">
-              <textarea
-                value={line.text || ''}
-                onChange={(event) => actions.updatePublicationText(line.id, event.target.value)}
-                rows={2}
-                placeholder="R. Conde, J. Smith, “Purging caches at the edge,” Proc. NSDI, 2025."
-                aria-label="Publication citation"
-                className={TEXTAREA}
-              />
+              <EntryNumber index={index} />
+              <div className="min-w-0 flex-1 space-y-3">
+                <Field label="Citation">
+                  <textarea
+                    value={line.text || ''}
+                    onChange={(event) => actions.updatePublicationText(line.id, event.target.value)}
+                    rows={2}
+                    placeholder="A. Author, B. Author, “Title of the paper,” Conference or journal, 2026."
+                    className={TEXTAREA}
+                  />
+                </Field>
+                <Field label="DOI or URL (optional)">
+                  <input
+                    value={line.links?.[0]?.url || ''}
+                    onChange={(event) => actions.updatePublicationUrl(line.id, event.target.value)}
+                    placeholder="https://doi.org/…"
+                    className={INPUT}
+                  />
+                </Field>
+              </div>
               <button
                 type="button"
                 onClick={() => actions.removePublication(line.id)}
                 aria-label="Remove publication"
-                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-text-secondary hover:bg-danger-soft hover:text-danger"
+                title="Remove"
+                className={`${ICON_ACTION} hover:bg-danger-soft hover:text-danger`}
               >
-                <Trash2 size={13} aria-hidden="true" />
+                <Trash2 size={14} aria-hidden="true" />
               </button>
             </div>
-            <input
-              value={line.links?.[0]?.url || ''}
-              onChange={(event) => actions.updatePublicationUrl(line.id, event.target.value)}
-              placeholder="DOI or URL (optional)"
-              aria-label="Publication link"
-              className={`${INPUT} mt-2`}
-            />
-          </div>
+          </article>
         ))}
-        <button type="button" onClick={actions.addPublication} className={ADD_PILL}>
-          + Add publication
+        <button type="button" onClick={actions.addPublication} className={ADD_ENTRY}>
+          <Plus size={15} aria-hidden="true" /> Add publication
         </button>
       </div>
     </SectionShell>
@@ -923,10 +953,7 @@ export function PublicationsEditor({ lines, actions }) {
 
 export function InterestsEditor({ value, onChange }) {
   return (
-    <SectionShell
-      kicker="Interests"
-      title="Interests"
-    >
+    <SectionShell title="Interests" description="One short line. It gives an interviewer something easy to ask about.">
       <textarea
         value={value}
         onChange={(event) => onChange(event.target.value)}
@@ -943,11 +970,10 @@ export function InterestsEditor({ value, onChange }) {
 export function ExtraEditor({ section, actions }) {
   return (
     <SectionShell
-      kicker="Custom section"
       title={section.heading || 'New section'}
-      description="Anything that doesn’t fit above: publications, leadership, volunteering."
+      description="Anything that doesn’t fit the sections above. Name it the way it should appear on the page."
     >
-      <div className="flex flex-wrap items-end gap-2">
+      <div className="flex flex-wrap items-end gap-3">
         <Field label="Heading" className="min-w-[12rem] flex-1">
           <input
             value={section.heading}
@@ -958,40 +984,21 @@ export function ExtraEditor({ section, actions }) {
         <button
           type="button"
           onClick={() => actions.removeExtraSection(section.id)}
-          className="inline-flex h-9 items-center gap-1 rounded-md px-2 text-[11px] font-medium text-text-secondary hover:text-danger"
+          className="inline-flex h-10 items-center gap-1.5 rounded-md px-3 text-[13px] font-medium text-text-secondary transition-colors hover:bg-danger-soft hover:text-danger"
         >
-          <Trash2 size={12} aria-hidden="true" /> Remove section
+          <Trash2 size={14} aria-hidden="true" /> Remove section
         </button>
       </div>
-      <ul className="mt-3 space-y-1.5">
-        {(section.lines || []).map((line) => (
-          <li key={line.id} className="flex items-start gap-1.5 rounded-md bg-bg-main px-2 py-1.5">
-            <span aria-hidden="true" className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-text-secondary" />
-            <LineInput
-              value={line.text}
-              onChange={(event) => actions.updateLine(section.id, line.id, { text: event.target.value, kind: 'bullet' })}
-              placeholder="Write here…"
-              ariaLabel={`${section.heading} line`}
-            />
-            <button
-              type="button"
-              onClick={() => actions.removeExtraLine(section.id, line.id)}
-              aria-label="Remove line"
-              className="shrink-0 rounded p-0.5 text-text-secondary hover:text-danger"
-            >
-              <Trash2 size={11} aria-hidden="true" />
-            </button>
-          </li>
-        ))}
-      </ul>
-      <button
-        type="button"
-        onClick={() => actions.addExtraLine(section.id)}
-        className={`${ADD_BUTTON} mt-2`}
-      >
-        <Plus size={11} aria-hidden="true" /> Add line
-      </button>
+      <BulletList
+        lines={section.lines || []}
+        label="Lines"
+        placeholder="Write here…"
+        ariaLabel={`${section.heading || 'Section'} line`}
+        onChange={(line, text) => actions.updateLine(section.id, line.id, { text, kind: 'bullet' })}
+        onRemove={(line) => actions.removeExtraLine(section.id, line.id)}
+        onAdd={() => actions.addExtraLine(section.id)}
+        addLabel="Add line"
+      />
     </SectionShell>
   );
 }
-

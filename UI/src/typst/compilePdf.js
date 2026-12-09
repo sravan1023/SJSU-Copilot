@@ -27,10 +27,11 @@ function getWorker() {
   return worker;
 }
 
-export function compileTypstPdf(data) {
+/** `template` is 'resume' (the default) or 'note'. */
+export function compileTypstPdf(data, template = 'resume') {
   const id = nextId++;
   return new Promise((resolve, reject) => {
     pending.set(id, { resolve, reject });
-    getWorker().postMessage({ id, data });
+    getWorker().postMessage({ id, data, template });
   });
 }

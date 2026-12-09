@@ -3,6 +3,8 @@ import TextareaAutosize from 'react-textarea-autosize';
 import {
   AArrowDown,
   ArrowLeft,
+  FileDown,
+  FileText,
   Folder,
   Maximize2,
   MoreHorizontal,
@@ -14,6 +16,8 @@ import NotebookEditor from './BlockNotebookEditor';
 import NoteSearchPalette from './NoteSearchPalette';
 import NotesAskPanel from './NotesAskPanel';
 import TableOfContents from './TableOfContents';
+import NoteExportStatus from './NoteExportStatus';
+import { useNoteExport } from '../services/useNoteExport';
 import {
   GENERAL_KEY,
   SETTINGS_STORE_KEY,
@@ -26,8 +30,8 @@ const DEFAULT_SETTINGS = { fullWidth: true, smallText: false, showToc: true };
 
 // Notebook UX translated from Zotion (adityaphasu/notion-clone, MIT):
 // absolute navbar, 48px title gutter, full-width editor, TOC rail.
-// Data model: localStorage General plus standalone notes and folders from
-// services/notebookStore. Project notes live on their project page.
+// Data model: General plus standalone notes and folders, owned by the caller
+// (services/useNotes). Project notes live on their project page.
 
 function snippet(text) {
   const s = (text || '').trim().replace(/\s+/g, ' ');
@@ -69,7 +73,7 @@ const GHOST_BUTTON =
 const TITLE_CLASS =
   'w-full resize-none break-words bg-transparent font-bold text-text-primary outline-none placeholder:text-text-secondary/50';
 
-function NotebookTitle({ id, name, canRename, onRename, smallText }) {
+function NotebookTitle({ id, name, canRename, onRename, smallText, onStartWriting }) {
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(name);
 
@@ -117,9 +121,10 @@ function NotebookTitle({ id, name, canRename, onRename, smallText }) {
         setEditing(false);
       }}
       onKeyDown={(event) => {
-        if (event.key === 'Enter') {
+        if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
           event.preventDefault();
           event.currentTarget.blur();
+          onStartWriting();
         }
         if (event.key === 'Escape') {
           setValue(name);
@@ -209,7 +214,10 @@ function MenuToggle({ label, icon, checked, onChange, rotate }) {
   );
 }
 
-function PageMenu({ settings, onChange, editor }) {
+const MENU_ACTION =
+  'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-text-primary hover:bg-bg-hover';
+
+function PageMenu({ settings, onChange, editor, onExport }) {
   const [open, setOpen] = useState(false);
   const stats = open ? countStats(editor) : { words: 0, chars: 0 };
 
@@ -254,6 +262,22 @@ function PageMenu({ settings, onChange, editor }) {
               onChange={(value) => onChange('showToc', value)}
             />
             <div className="my-1 h-px bg-border-color" />
+            <button type="button" onClick={() => { setOpen(false); onExport('pdf'); }} className={MENU_ACTION}>
+              <FileDown size={16} aria-hidden="true" /> Export as PDF
+            </button>
+            <button type="button" onClick={() => { setOpen(false); onExport('markdown'); }} className={MENU_ACTION}>
+              <FileText size={16} aria-hidden="true" /> Export as Markdown
+            </button>
+            <details className="px-2 py-1.5 text-sm">
+              <summary className="cursor-pointer">Writing shortcuts</summary>
+              <ul className="mt-2 space-y-1 text-xs leading-relaxed text-text-secondary">
+                <li><kbd>#</kbd> then Space starts a heading.</li>
+                <li><kbd>-</kbd> then Space starts a bullet list.</li>
+                <li>Press Enter on an empty bullet to return to a paragraph.</li>
+                <li>Select text and press Alt + Shift + M to move its blocks.</li>
+              </ul>
+            </details>
+            <div className="my-1 h-px bg-border-color" />
             <div className="space-y-0.5 px-2 py-2 text-[11px] text-text-secondary">
               <p>
                 Word count: {stats.words} {stats.words === 1 ? 'word' : 'words'}
@@ -290,6 +314,7 @@ export default function NotesPage({
   const [askOpen, setAskOpen] = useState(false);
   const [editor, setEditor] = useState(null);
   const [saveState, setSaveState] = useState('idle');
+  const exporter = useNoteExport();
 
   const activeNotebook =
     selected !== GENERAL_KEY ? notebooks.find((n) => n.id === selected) : null;
@@ -405,6 +430,24 @@ export default function NotesPage({
     });
   };
 
+  // What is on screen, including edits the autosave hasn't sent yet.
+  const exportActive = (format) => {
+    let markdown = activeInitial;
+    try {
+      if (editor) markdown = editor.blocksToMarkdownLossy().trim();
+    } catch {
+      // fall back to the last saved text
+    }
+    const note = {
+      title: activeName,
+      folder: activeFolder?.name || '',
+      updatedAt: activeNotebook?.updatedAt,
+      markdown,
+    };
+    if (format === 'pdf') exporter.pdf([{ ...note, blocks: editor?.document }], activeName);
+    else exporter.markdown(note);
+  };
+
   const renameActive = (name) => {
     if (activeNotebook && name && name !== activeNotebook.title) {
       onRenameNotebook?.(activeNotebook.id, name);
@@ -474,7 +517,7 @@ export default function NotesPage({
               <span className="hidden sm:inline">Ask about this note</span>
               <span className="sm:hidden">Ask</span>
             </button>
-            <PageMenu settings={activeSettings} onChange={updateSetting} editor={editor} />
+            <PageMenu settings={activeSettings} onChange={updateSetting} editor={editor} onExport={exportActive} />
           </div>
         </div>
       </nav>
@@ -499,6 +542,11 @@ export default function NotesPage({
               canRename={!isGeneral}
               onRename={renameActive}
               smallText={activeSettings.smallText}
+              onStartWriting={() => {
+                if (!editor) return;
+                editor.setTextCursorPosition(editor.document[0], 'start');
+                editor.focus();
+              }}
             />
           </div>
 
@@ -509,14 +557,14 @@ export default function NotesPage({
             <NotebookEditor
               key={`editor-${currentKey}`}
               initial={activeInitial}
+              sectionMoves
               placeholder=""
               showStatus={false}
               onStatus={setSaveState}
               onEditorReady={setEditor}
-              onSave={(next) => {
-                if (isGeneral) onSaveGeneral?.(next);
-                else onSaveNotebook?.(currentKey, next);
-              }}
+              onSave={(next) => (
+                isGeneral ? onSaveGeneral?.(next) : onSaveNotebook?.(currentKey, next)
+              )}
             />
           </div>
 
@@ -525,6 +573,8 @@ export default function NotesPage({
           )}
         </div>
       </div>
+
+      <NoteExportStatus status={exporter.status} />
 
       <NoteSearchPalette
         key={String(paletteOpen)}

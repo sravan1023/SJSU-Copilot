@@ -63,7 +63,9 @@ class EmbeddingUnavailable(RuntimeError):
 
 
 def api_key() -> str:
-    return os.getenv("GOOGLE_API_KEY", "").strip()
+    """GOOGLE_EMBEDDING_KEY, else GOOGLE_API_KEY (the older name, still accepted)."""
+    return (os.getenv("GOOGLE_EMBEDDING_KEY", "").strip()
+            or os.getenv("GOOGLE_API_KEY", "").strip())
 
 
 def available() -> bool:
@@ -84,24 +86,30 @@ def _normalise(vector: list[float]) -> list[float]:
     return [x / norm for x in vector]
 
 
-async def _post(client: httpx.AsyncClient, path: str, body: dict) -> dict:
+class EmbeddingQuotaExceeded(RuntimeError):
+    """The provider rate-limited a document embedding request."""
+
+
+async def _post(client: httpx.AsyncClient, path: str, body: dict, *, retry_429: bool = True) -> dict:
     """POST with retry on the failures that are worth retrying."""
     key = api_key()
     if not key:
-        raise EmbeddingUnavailable("GOOGLE_API_KEY is not set")
+        raise EmbeddingUnavailable("GOOGLE_EMBEDDING_KEY is not set")
 
     delay = INITIAL_RETRY_DELAY
     last: str = "unknown"
     for attempt in range(1, MAX_ATTEMPTS + 1):
         try:
             res = await client.post(
-                f"{BASE_URL}/{path}", params={"key": key}, json=body, timeout=TIMEOUT
+                f"{BASE_URL}/{path}", headers={"x-goog-api-key": key}, json=body, timeout=TIMEOUT
             )
         except httpx.HTTPError as exc:
             last = type(exc).__name__
         else:
             if res.status_code == 200:
                 return res.json()
+            if res.status_code == 429 and not retry_429:
+                raise EmbeddingQuotaExceeded("HTTP 429")
             # 429 and 5xx are transient; a 400 means the request is wrong and
             # will be wrong again.
             if res.status_code not in (429, 500, 502, 503, 504):
@@ -125,7 +133,7 @@ async def _post(client: httpx.AsyncClient, path: str, body: dict) -> dict:
 
 
 async def embed_documents(
-    client: httpx.AsyncClient, texts: list[str]
+    client: httpx.AsyncClient, texts: list[str], *, stop_for_run: asyncio.Event | None = None
 ) -> list[list[float] | None]:
     """Embed chunk texts for storage. Returns one vector per input, or None.
 
@@ -136,6 +144,8 @@ async def embed_documents(
     """
     out: list[list[float] | None] = []
     for start in range(0, len(texts), BATCH_SIZE):
+        if stop_for_run is not None and stop_for_run.is_set():
+            return out + [None] * (len(texts) - start)
         batch = texts[start : start + BATCH_SIZE]
         body = {
             "requests": [
@@ -149,9 +159,14 @@ async def embed_documents(
             ]
         }
         try:
-            data = await _post(client, f"models/{MODEL}:batchEmbedContents", body)
-        except EmbeddingUnavailable:
-            raise
+            data = await _post(client, f"models/{MODEL}:batchEmbedContents", body,
+                               retry_429=stop_for_run is None)
+        except (EmbeddingQuotaExceeded, EmbeddingUnavailable) as exc:
+            if stop_for_run is None:
+                raise
+            stop_for_run.set()
+            logger.warning("Skipping remaining embeddings in this ingest: %s", exc)
+            return out + [None] * (len(texts) - start)
         except Exception as exc:
             logger.warning(
                 # str(exc), not just the type: the reason lives in the message

@@ -235,7 +235,7 @@ export default function NotesAskPanel({
       if (err?.name === 'AbortError') {
         // Keep the partial answer that already streamed.
       } else {
-        setError(err?.message || 'Could not reach Copilot. Try again.');
+        setError(err?.message || 'Could not reach Student Support. Try again.');
         setMessages((current) =>
           current.filter((message) => message.id !== assistantId || message.text)
         );
@@ -298,7 +298,7 @@ export default function NotesAskPanel({
               {scope === 'note' ? 'Ask about this note' : 'Ask across your notes'}
             </p>
             <p className="mx-auto mt-1 max-w-[280px] text-xs leading-relaxed text-text-secondary">
-              Copilot reads only the notes in this scope and answers here. It never
+              Student Support reads only the notes in this scope and answers here. It never
               edits them.
             </p>
             {canAsk ? (
@@ -439,7 +439,7 @@ export default function NotesAskPanel({
           </button>
         </div>
         <p className="mt-1.5 text-[10px] text-text-secondary">
-          Copilot reads these notes only. Nothing is written back.
+          Student Support reads these notes only. Nothing is written back.
         </p>
       </div>
     </div>

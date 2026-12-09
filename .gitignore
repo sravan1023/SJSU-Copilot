@@ -79,3 +79,20 @@ backend/.test-tmp-*/
 
 # local runtime faculty office-hours bookings
 backend/campus/faculty_bookings.json
+
+# Google Cloud / Firebase deploy byproducts
+# Firebase CLI deploy cache (machine-specific)
+.firebase/
+# Service-account keys and other credential files. The deploy uses
+# Secret Manager and gcloud sign-in; no key file should ever exist here.
+*.pem
+*.p12
+*.key
+*service-account*.json
+*sa-key*.json
+credentials*.json
+client_secret*.json
+application_default_credentials.json
+
+# pytest cache at the repo root (backend/ has its own)
+.pytest_cache/

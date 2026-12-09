@@ -53,5 +53,7 @@ create trigger resumes_set_updated_at
   before update on public.resumes
   for each row execute function public.handle_updated_at();
 
-revoke all on public.resumes from anon;
+-- Both roles: without `authenticated`, signed-in users keep Supabase's default
+-- table privileges, including TRUNCATE, which RLS does not filter.
+revoke all on public.resumes from anon, authenticated;
 grant select, insert, update, delete on public.resumes to authenticated;

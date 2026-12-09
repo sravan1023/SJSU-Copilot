@@ -61,10 +61,10 @@ export default function ApplicationsBoard({
         return (
           <section
             key={column.id}
-            className="rounded-2xl border border-border-color bg-bg-surface p-4"
+            className="rounded-2xl border border-border-color bg-bg-main/50 p-3"
             aria-labelledby={`pipeline-${column.id}`}
           >
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 px-1">
               <span className={`h-1.5 w-1.5 rounded-full ${column.dot}`} aria-hidden="true" />
               <h3
                 id={`pipeline-${column.id}`}
@@ -76,7 +76,7 @@ export default function ApplicationsBoard({
                 {items.length}
               </span>
             </div>
-            <p className="mt-1 text-[11px] text-text-secondary">{column.hint}</p>
+            <p className="mt-1 px-1 text-[10.5px] text-text-secondary">{column.hint}</p>
 
             <div className="mt-3 space-y-2">
               {items.length === 0 ? (
@@ -87,7 +87,7 @@ export default function ApplicationsBoard({
                 items.map(({ job, record }) => (
                   <article
                     key={job.id}
-                    className="rounded-xl border border-border-color bg-bg-main p-3"
+                    className="rounded-xl border border-border-color bg-bg-surface p-3 shadow-sm transition-shadow hover:shadow-md"
                   >
                     <button
                       type="button"

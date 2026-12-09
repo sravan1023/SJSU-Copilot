@@ -1,17 +1,10 @@
-// Note data that lives entirely in the browser.
+// Helpers the notes pages share, and the small preferences kept in the browser.
 //
-// Two kinds of note share one document surface:
-//   - General        localStorage string          (copilot-general-notes-v1)
-//   - notebooks      this module's notebook list  (copilot-notebooks-v1)
-//
-// Folders are local-only too (copilot-notebook-folders-v1). A notebook's
-// folderId points at one; null means Unfiled. Page settings and "last touched"
-// timestamps are local preferences keyed by note id, so the Notes home and the
-// document page read the same stores without either owning them.
+// Note text and folders live in the principal's store (notesService.js). What
+// stays here are page settings and "last touched" times, keyed by note id and
+// holding no note text.
 
 export const GENERAL_KEY = 'general';
-export const NOTEBOOKS_KEY = 'copilot-notebooks-v1';
-export const FOLDERS_KEY = 'copilot-notebook-folders-v1';
 export const SETTINGS_STORE_KEY = 'copilot-notebook-settings-v1';
 export const META_STORE_KEY = 'copilot-notebook-meta-v1';
 
@@ -31,86 +24,8 @@ export function saveStore(key, value) {
   }
 }
 
-export function loadNotebooks() {
-  try {
-    const raw = JSON.parse(localStorage.getItem(NOTEBOOKS_KEY) || '[]');
-    if (!Array.isArray(raw)) return [];
-    return raw
-      .filter((notebook) => notebook && typeof notebook.id === 'string')
-      .map((notebook) => ({
-        ...notebook,
-        folderId: typeof notebook.folderId === 'string' ? notebook.folderId : null,
-      }));
-  } catch {
-    return [];
-  }
-}
-
-export function saveNotebooks(list) {
-  try {
-    localStorage.setItem(NOTEBOOKS_KEY, JSON.stringify(list));
-  } catch {
-    // private mode — the list stays in memory for this session
-  }
-}
-
-export function loadFolders() {
-  try {
-    const raw = JSON.parse(localStorage.getItem(FOLDERS_KEY) || '[]');
-    if (!Array.isArray(raw)) return [];
-    return raw.filter(
-      (folder) =>
-        folder && typeof folder.id === 'string' && typeof folder.name === 'string'
-    );
-  } catch {
-    return [];
-  }
-}
-
-export function saveFolders(list) {
-  try {
-    localStorage.setItem(FOLDERS_KEY, JSON.stringify(list));
-  } catch {
-    // private mode — the list stays in memory for this session
-  }
-}
-
-function newId(prefix) {
-  try {
-    if (typeof crypto !== 'undefined' && crypto.randomUUID) {
-      return `${prefix}-${crypto.randomUUID()}`;
-    }
-  } catch {
-    // fall through to the timestamp id
-  }
-  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-}
-
-export function createStandaloneNotebook(title = 'Untitled', folderId = null) {
-  const now = new Date().toISOString();
-  return {
-    id: newId('note'),
-    title,
-    markdown: '',
-    folderId: folderId || null,
-    createdAt: now,
-    updatedAt: now,
-  };
-}
-
-export function createFolder(name) {
-  return {
-    id: newId('folder'),
-    name: (name || '').trim() || 'Untitled folder',
-    createdAt: new Date().toISOString(),
-  };
-}
-
-/** Remove a notebook and every local preference keyed to it. */
-export function deleteNotebook(id) {
-  const next = loadNotebooks().filter((notebook) => notebook.id !== id);
-  saveNotebooks(next);
-
+/** Remove every local preference keyed to a deleted note. */
+export function forgetNotePrefs(id) {
   [SETTINGS_STORE_KEY, META_STORE_KEY].forEach((key) => {
     const store = loadStore(key);
     if (Object.prototype.hasOwnProperty.call(store, id)) {
@@ -118,8 +33,27 @@ export function deleteNotebook(id) {
       saveStore(key, store);
     }
   });
+}
 
-  return next;
+/** Where notes were kept before accounts: shared by everyone on the browser. */
+const LEGACY_KEYS = [
+  'copilot-general-notes-v1',
+  'copilot-notebooks-v1',
+  'copilot-notebook-folders-v1',
+  'copilot-sample-notes-auto-v1',
+];
+
+/**
+ * Delete those notes, with the preferences tied to them. Does nothing once they
+ * are gone, so later preferences are left alone.
+ */
+export function deleteLegacyNotes() {
+  try {
+    if (!LEGACY_KEYS.some((key) => localStorage.getItem(key) !== null)) return;
+    [...LEGACY_KEYS, SETTINGS_STORE_KEY, META_STORE_KEY].forEach((key) => localStorage.removeItem(key));
+  } catch {
+    // storage unavailable — there is nothing to remove
+  }
 }
 
 /** Record that a notebook was opened or edited, for the home page ordering. */

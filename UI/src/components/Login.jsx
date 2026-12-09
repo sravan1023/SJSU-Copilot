@@ -137,7 +137,6 @@ export default function Login({ onLogin, onSwitchToSignup, onContinueAsGuest, au
       )}
 
       <p className="mt-8 border-t border-border-color pt-5 text-sm text-text-secondary">
-        New to Copilot?{' '}
         <button type="button" onClick={onSwitchToSignup} className={textLink}>
           Create an account
         </button>

@@ -325,8 +325,12 @@ export function evaluate(program: GradProgram, marks: Marks, rawChoices: Choices
     if (!body) continue;
     const poolUnits = new Map<string, number>();
     let filled = 0;
-    // Candidates in the rule's own order, so "choose one" keeps the first listed.
-    const ranked = [...marked].sort((a, b) => rank(rp.pools, a.code) - rank(rp.pools, b.code));
+    // A completed course satisfies a requirement before one still in progress.
+    // Among courses with the same status, keep the program's published order.
+    const ranked = [...marked].sort((a, b) =>
+      Number(a.status === "taking") - Number(b.status === "taking") ||
+      rank(rp.pools, a.code) - rank(rp.pools, b.code),
+    );
     for (const m of ranked) {
       if (filled >= req.units) break;
       if (used.has(m.code)) continue;
@@ -442,8 +446,16 @@ export function planNext(program: GradProgram, marks: Marks, rawChoices: Choices
 
   const slots: PlanSlot[] = [];
   const notes: PlanNote[] = [];
-  const planned = new Set<string>();
+  const reserved = new Set<string>();
   let left = Math.max(0, Math.min(4, Math.floor(load)));
+
+  function addSlot(next: PlanSlot) {
+    const selected = next.options.filter((code) => marks[code] === "planned").slice(0, next.count);
+    if (selected.length) next.planned = selected;
+    for (const code of next.kind === "take" ? next.options : selected) reserved.add(code);
+    slots.push(next);
+    left -= next.count;
+  }
 
   // Required lists first (core, then the culminating sequence once it's open),
   // then everything that is a choice, each group in the program's own order.
@@ -466,12 +478,11 @@ export function planNext(program: GradProgram, marks: Marks, rawChoices: Choices
       const first = program.requirements.find((r) => r.choice === choice.id);
       if (first?.id !== req.id || left <= 0) continue;
       const options = unique(Object.values(req.by_option ?? {}).flatMap(listed)).filter(
-        (c) => !finished.has(c) && !planned.has(c) && eligible(c),
+        (c) => !finished.has(c) && !reserved.has(c) && eligible(c),
       );
       const count = Math.min(Math.ceil(req.units / DEFAULT_UNITS), left, options.length);
       if (count > 0) {
-        slots.push({ requirement: req, kind: "choose", count, options, pool: `all from one ${name}` });
-        left -= count;
+        addSlot({ requirement: req, kind: "choose", count, options, pool: `all from one ${name}` });
         notes.push({
           requirement: req.label,
           text: `Your ${name} is set by the courses you take: ${req.units} units from the same ${name}.`,
@@ -482,7 +493,7 @@ export function planNext(program: GradProgram, marks: Marks, rawChoices: Choices
     if (left <= 0) continue;
 
     if (rp.body.all) {
-      const missing = rp.body.all.filter((c) => !finished.has(c));
+      const missing = rp.body.all.filter((c) => !finished.has(c) && !reserved.has(c));
       const take: string[] = [];
       for (const code of missing) {
         if (take.length >= left) break;
@@ -494,9 +505,7 @@ export function planNext(program: GradProgram, marks: Marks, rawChoices: Choices
         take.push(code);
       }
       if (take.length) {
-        slots.push({ requirement: req, kind: "take", count: take.length, options: take });
-        take.forEach((c) => planned.add(c));
-        left -= take.length;
+        addSlot({ requirement: req, kind: "take", count: take.length, options: take });
       }
       continue;
     }
@@ -505,7 +514,7 @@ export function planNext(program: GradProgram, marks: Marks, rawChoices: Choices
     const poolUnits = new Map<string, number>();
     for (const a of rp.assigned) poolUnits.set(a.pool, (poolUnits.get(a.pool) ?? 0) + a.units);
     const optionsFor = (pool: ResolvedPool) =>
-      pool.codes.filter((c) => !finished.has(c) && !planned.has(c) && eligible(c));
+      pool.codes.filter((c) => !finished.has(c) && !reserved.has(c) && eligible(c));
     const room = (pool: ResolvedPool) =>
       pool.max_units === undefined ? Infinity : pool.max_units - (poolUnits.get(pool.id) ?? 0);
 
@@ -516,10 +525,9 @@ export function planNext(program: GradProgram, marks: Marks, rawChoices: Choices
       const options = optionsFor(pool);
       const count = Math.min(Math.ceil(short / DEFAULT_UNITS), left, options.length);
       if (count <= 0) continue;
-      slots.push(slot(req, count, options, pool.label));
+      addSlot(slot(req, count, options, pool.label));
       poolUnits.set(pool.id, (poolUnits.get(pool.id) ?? 0) + count * DEFAULT_UNITS);
       need -= count * DEFAULT_UNITS;
-      left -= count;
     }
     if (need <= 0 || left <= 0) continue;
 
@@ -528,23 +536,25 @@ export function planNext(program: GradProgram, marks: Marks, rawChoices: Choices
     );
     const count = Math.min(Math.ceil(need / DEFAULT_UNITS), left, Math.max(options.length, 0));
     if (count > 0) {
-      slots.push(slot(req, count, options));
-      left -= count;
+      addSlot(slot(req, count, options));
     } else if (rp.pools.some((p) => p.match)) {
       notes.push({ requirement: req.label, text: `Any eligible course counts toward ${req.label.toLowerCase()}; ask your advisor which to take.` });
     }
   }
 
-  for (const s of slots) {
-    const chosen = s.options.filter((c) => marks[c] === "planned");
-    if (chosen.length) s.planned = chosen;
-  }
-
-  const plannedUnits = slots.reduce(
+  // A course reserved by a later slot may have been offered by an earlier one.
+  const distinctSlots = slots.flatMap((s) => {
+    if (s.kind === "take") return [s];
+    const options = s.options.filter((code) =>
+      s.planned?.includes(code) || (!reserved.has(code) && marks[code] !== "planned"),
+    );
+    return options.length ? [{ ...s, options, count: Math.min(s.count, options.length) }] : [];
+  });
+  const plannedUnits = distinctSlots.reduce(
     (n, s) => n + (s.kind === "take" ? s.options.reduce((u, c) => u + unitsOf(program, c), 0) : s.count * DEFAULT_UNITS),
     0,
   );
-  return { slots, notes, unitsAfterThisTerm: unitsCounted, plannedUnits, totalUnits: program.total_units };
+  return { slots: distinctSlots, notes, unitsAfterThisTerm: unitsCounted, plannedUnits, totalUnits: program.total_units };
 }
 
 // -- terms -------------------------------------------------------------------------

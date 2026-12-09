@@ -18,8 +18,9 @@ test is the orchestration, not the fetcher.
 """
 import asyncio
 from collections import Counter
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
+import httpx
 import pytest
 
 from kb import ingest, store
@@ -68,10 +69,11 @@ class FakeStore:
         return len(chunks)
 
 
-def _run(result, *, existing=None, force=False, embeddings=None, source=None):
+def _run(result, *, existing=None, force=False, embeddings=None, source=None, missing=(),
+         stats=None, document_embedder=None):
     """Drive _ingest_url once against a stubbed fetch and store."""
     fake = FakeStore(existing)
-    stats = ingest.Stats()
+    stats = stats or ingest.Stats()
 
     async def _fetch(client, url, **kw):
         _fetch.kwargs = kw
@@ -80,7 +82,8 @@ def _run(result, *, existing=None, force=False, embeddings=None, source=None):
     async def _rules(url):
         return HostRules(host="www.sjsu.edu", reachable=True, parser=None, crawl_delay=0.0)
 
-    async def _embed(client, texts):
+    async def _embed(client, texts, *, stop_for_run):
+        fake.calls["embedded_texts"] += len(texts)
         if embeddings == "fail":
             return [None for _ in texts]
         return [[0.1] * 768 for _ in texts]
@@ -92,8 +95,10 @@ def _run(result, *, existing=None, force=False, embeddings=None, source=None):
          patch.object(ingest.store, "get_document", fake.get_document), \
          patch.object(ingest.store, "upsert_document", fake.upsert_document), \
          patch.object(ingest.store, "touch_document", fake.touch_document), \
+         patch.object(ingest.store, "missing_chunks", AsyncMock(return_value=missing)), \
+         patch.object(ingest.store, "fill_embedding", AsyncMock(return_value=True)) as filled, \
          patch.object(ingest.store, "replace_chunks", fake.replace_chunks), \
-         patch.object(ingest.embed, "embed_documents", _embed), \
+         patch.object(ingest.embed, "embed_documents", document_embedder or _embed), \
          patch.dict("os.environ", {"KB_CRAWL_DELAY": "0"}):
         asyncio.run(
             ingest._ingest_url(
@@ -109,6 +114,7 @@ def _run(result, *, existing=None, force=False, embeddings=None, source=None):
                 dry_run=False,
             )
         )
+    fake.filled_ids = [call.args[1] for call in filled.await_args_list]
     return fake, stats, getattr(_fetch, "kwargs", {})
 
 
@@ -147,6 +153,67 @@ def test_a_304_on_a_document_we_have_never_seen_does_not_crash():
     fake, stats, _ = _run(FetchResult(Outcome.NOT_MODIFIED, SOURCE["url"]), existing=None)
     assert stats.pages_unchanged == 1
     assert fake.calls["touch_document"] == 0
+
+
+def test_quota_stops_new_and_backfill_requests_until_next_run(monkeypatch):
+    real_embed = ingest.embed.embed_documents
+    monkeypatch.setenv("GOOGLE_EMBEDDING_KEY", "test-key")
+    monkeypatch.setattr(ingest.embed, "BATCH_SIZE", 1)
+    calls = []
+
+    def respond(request):
+        calls.append(request)
+        if len(calls) == 2:
+            return httpx.Response(429)
+        return httpx.Response(200, json={"embeddings": [{"values": [1.0]}]})
+
+    async def embed(_client, texts, *, stop_for_run):
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            return await real_embed(client, texts, stop_for_run=stop_for_run)
+
+    stats = ingest.Stats()
+    vectors = asyncio.run(embed(None, ["first", "second", "third"], stop_for_run=stats.stop_embeddings))
+    assert vectors == [[1.0], None, None]
+    assert len(calls) == 2
+    fake, _, _ = _run(_ok(), stats=stats, document_embedder=embed)
+    assert fake.chunk_writes[0] and all(row["embedding"] is None for row in fake.chunk_writes[0])
+    # Restore a larger page size so this single-page store fixture is exhausted.
+    monkeypatch.setattr(ingest.embed, "BATCH_SIZE", 50)
+    backfill = dict(existing={"id": "doc-1"}, missing=[{"id": "chunk-1", "content": "saved"}],
+                    document_embedder=embed)
+    unchanged = FetchResult(Outcome.NOT_MODIFIED, SOURCE["url"])
+    fake, _, _ = _run(unchanged, stats=stats, **backfill)
+    assert not fake.filled_ids and len(calls) == 2
+    fake, _, _ = _run(unchanged, **backfill)
+    assert fake.filled_ids == ["chunk-1"] and len(calls) == 3
+
+
+def test_missing_api_key_still_stores_searchable_text(monkeypatch):
+    monkeypatch.delenv("GOOGLE_EMBEDDING_KEY", raising=False)
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+    fake, stats, _ = _run(_ok(), document_embedder=ingest.embed.embed_documents)
+    rows = fake.chunk_writes[0]
+    assert rows and all(row["content"] and row["embedding"] is None for row in rows)
+    assert stats.embeddings_missing == len(rows)
+    assert stats.as_record()["status"] == "partial"
+
+
+@pytest.mark.parametrize("not_modified", [True, False])
+def test_unchanged_page_repairs_only_missing_vectors(not_modified):
+    result = _ok()
+    existing = {"id": "doc-1", "content_hash": store.content_hash(result.text.strip())}
+    if not_modified:
+        result = FetchResult(Outcome.NOT_MODIFIED, SOURCE["url"])
+    missing = [{"id": "chunk-2", "content": "needs vector"}]
+    fake, stats, _ = _run(result, existing=existing, missing=missing)
+    assert fake.calls["embedded_texts"] == 1
+    assert fake.filled_ids == ["chunk-2"]
+    assert stats.embeddings_repaired == 1
+    assert not fake.chunk_writes
+    fake, stats, _ = _run(result, existing=existing, missing=missing, embeddings="fail")
+    assert not fake.filled_ids
+    assert stats.embeddings_missing == 1
+    assert stats.as_record()["status"] == "partial"
 
 
 def test_the_stored_validators_are_sent_back():

@@ -1,0 +1,846 @@
+{
+  "source_url": "https://www.reddit.com/r/SJSU/",
+  "snapshot_date": "2026-12-07",
+  "window_start": "2026-10-08",
+  "window_end": "2026-12-07",
+  "collection": "campus-community",
+  "scope": "A sample of public r/SJSU discussions in the date window from indexed posts and recent public listings. The notes paraphrase posts and visible replies. Date fields distinguish the original posting date, a dated contribution, and an approximate publication period or listing when the exact date is unavailable.",
+  "threads": [
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1yfg69u/how_do_i_use_the_career_options_at_sjsu_to_my/",
+      "title": "Building career experience before deciding on graduate school",
+      "topic": "Jobs and careers",
+      "posted_on": "2026-12-07",
+      "summary": "A first-year student asked how to make use of career-building opportunities once they felt comfortable with their course load. They were considering graduate school and wanted options that would also be useful if their plans changed."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1ydt4kl/looking_for_commencement_tickets_dec_16_social/",
+      "title": "Families coordinating fall commencement tickets",
+      "topic": "Campus events",
+      "posted_on": "2026-12-05",
+      "summary": "A poster sought extra guest tickets for a December 16 social science commencement session. The thread records a ticket request without confirming availability or official entry rules."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1yd2slb/looking_for_spring_2027_housing_near_sjsu_janmay/",
+      "title": "Finding a semester-length lease near campus",
+      "topic": "Off-campus housing",
+      "posted_on": "2026-12-04",
+      "summary": "A student wanted a January-to-May 2027 room within walking distance and was also considering a summer-ending lease if the manager allowed an approved takeover.",
+      "reply_notes": [
+        "The post highlights why move-out date and management approval matter for short spring housing. No arrangement was confirmed."
+      ]
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1ybgyc1/psa_dont_accidentally_fill_out_the_housing_check/",
+      "title": "A resident reporting lost dorm access after early checkout",
+      "topic": "Housing",
+      "posted_on": "2026-12-03",
+      "summary": "A resident said they filled out a housing checkout form too early after misreading a poorly formatted email and then had to get their dorm access sorted out. The post records one incident, without confirming how Housing resolved it."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1ybnow9/wifi/",
+      "title": "Students discussing slow eduroam",
+      "topic": "Campus technology",
+      "posted_on": "2026-12-03",
+      "summary": "A student described pages taking unusually long to load on eduroam. A reply reported a similar pattern over the semester. The thread does not identify a cause or provide service status."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1yar17w/current_juniors_have_an_internship_yet/",
+      "title": "Checking in on junior-year internship searches",
+      "topic": "Jobs and careers",
+      "posted_on": "2026-12-02",
+      "summary": "A junior asked whether peers already had summer internships lined up. The replies expressed different views about recruiting difficulty and timing without establishing a typical timeline.",
+      "reply_notes": [
+        "A commenter said they found their first internship in senior year through a cold email. Another described finding placements through their program. These are individual examples of how recruiting timelines can differ."
+      ]
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1ybc33v/finals_week_library/",
+      "title": "Late-night King Library access during finals",
+      "topic": "Library and study spaces",
+      "posted_on": "2026-12-02",
+      "summary": "A student asked whether King Library offered round-the-clock study access during finals and whether other spaces did too.",
+      "reply_notes": [
+        "A commenter said extended access was limited to specific finals days and pointed to the library schedule. The comment describes that finals period."
+      ]
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1yb5uvo/spring_2027_charges_due/",
+      "title": "Students asking about fee deferrals and spring charges in MySJSU",
+      "topic": "Financial aid experience",
+      "posted_on": "2026-12-02",
+      "summary": "A student saw spring charges and a fee deferral in MySJSU and asked when their aid would post. A reply suggested using the portal disbursement date as a reference while noting that their experience had varied."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1yapq4o/electric_car_charging_at_sjsu/",
+      "title": "Where to charge an EV on a commute to SJSU",
+      "topic": "Transportation",
+      "posted_on": "2026-12-02",
+      "summary": "A student asked where electric cars can be charged at SJSU, what charging costs, and how available the spaces are.",
+      "reply_notes": [
+        "A reply suggested Berryessa BART as a possible park-and-ride location, then retracted a claim that charging was free. The thread does not verify current rates or on-campus availability."
+      ]
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1yaj8px/anyone_from_fremont_or_the_east_bay_in_general/",
+      "title": "East Bay commuters looking for people near home",
+      "topic": "Campus community",
+      "posted_on": "2026-12-01",
+      "summary": "A student invited Spartans from Fremont and the East Bay to connect, saying they hoped to meet people living nearby. The discussion illustrates how geography shapes campus friendships for students who commute."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1yaixd0/anyone_down_to_jus_hang_out/",
+      "title": "Finding company or activities after class downtown",
+      "topic": "Campus community",
+      "posted_on": "2026-12-01",
+      "summary": "A student asked for ideas or company after class. A reply suggested MiniBoss as somewhere to go that evening. The mention is a local peer suggestion rather than a current schedule."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1y9qy8l/if_youre_on_the_6th_7th_or_8th_floor_in_the_mlk/",
+      "title": "Noise on the upper floors of King Library",
+      "topic": "Library and study spaces",
+      "posted_on": "2026-12-01",
+      "summary": "Students discussed difficulty concentrating when conversations carried across King Library's upper study floors.",
+      "reply_notes": [
+        "A commenter reported that contacting the library about noise on a quiet or silent floor had worked for them. The thread reflects peer experience with the quiet study areas."
+      ]
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1y9us0j/i_dont_like_the_bible_studies_people/",
+      "title": "Student reactions to persistent campus outreach",
+      "topic": "Campus community",
+      "posted_on": "2026-12-01",
+      "summary": "Students discussed uncomfortable interactions with people inviting them to campus religious activities, including difficulty disengaging after saying they needed to leave. The thread contains personal experiences without independently establishing who organized the outreach."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1y8zl40/looking_for_a_male_roommate_rent_683_month/",
+      "title": "A flexible shared-room listing at Foundry Commons",
+      "topic": "Off-campus housing",
+      "posted_on": "2026-11-30",
+      "summary": "A November post sought someone to fill one bed in a shared two-bedroom apartment at Foundry Commons and described the end date as flexible. The thread illustrates a different kind of arrangement from a full-room lease."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1y97eja/chad_stole/",
+      "title": "A student looking for a previous-year ChAD graduation stole",
+      "topic": "Campus events",
+      "posted_on": "2026-11-30",
+      "summary": "A graduating student asked whether a peer had a Child and Adolescent Development stole from the previous year. It is an example of Spartans exchanging program-specific graduation regalia."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1y8znga/any_jobs_in_dtsj/",
+      "title": "Looking for part-time work in downtown San Jose",
+      "topic": "Jobs and careers",
+      "posted_on": "2026-11-30",
+      "summary": "A student searching for part-time work downtown asked peers about hiring leads after receiving few responses. The thread reflects an individual search, without a verified vacancy."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1y96htk/help_making_more_friends/",
+      "title": "Making friends as a commuter",
+      "topic": "Campus community",
+      "posted_on": "2026-11-30",
+      "summary": "A student nearing the end of the semester asked how others build a social circle when people leave campus after class.",
+      "reply_notes": [
+        "Replies disagreed on orientation versus clubs. Some commuters said orientation produced their only lasting connection, while others had better luck returning to clubs or trying a different organization the next term."
+      ]
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1y43uqe/admission_help/",
+      "title": "A prospective student's questions about living and socializing at SJSU",
+      "topic": "Campus community",
+      "posted_on": "2026-11-24",
+      "summary": "A high school student considering SJSU asked about Spartan Village on the Paseo, things to do in San Jose, and making friends at a commuter school.",
+      "reply_notes": [
+        "A commenter pointed to clubs and Greek life as ways to meet people and mentioned Caltrain for visiting San Francisco. The thread provides one person's perspective on campus life."
+      ]
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1y4odwm/electric_scooter_parking/",
+      "title": "Commuting by e-scooter and storing it on campus",
+      "topic": "Transportation",
+      "posted_on": "2026-11-24",
+      "summary": "A student considering an electric scooter asked about theft, where to leave it, and how to handle classes in McQuarrie, Sweeney, and the science buildings.",
+      "reply_notes": [
+        "One student said they asked the instructor before keeping the scooter at the front of a classroom. A follow-up described elevator access in Sweeney near Chávez Fountain. These were peer suggestions."
+      ]
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1y1ed5c/late_drop_time/",
+      "title": "Comparing turnaround on a late-withdrawal petition",
+      "topic": "Student administration",
+      "posted_on": "2026-11-20",
+      "summary": "A student asked how long a submitted withdrawal petition might take after the instructor signed it. Other students reported still waiting when checking in later that month. The replies do not establish a processing deadline."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1y0hte2/lost_student_id/",
+      "title": "Checking multiple lost-and-found desks for a Tower Card",
+      "topic": "Campus services",
+      "posted_on": "2026-11-19",
+      "summary": "A student who lost a Tower Card between the recreation center and the Student Union reported trying the lost-and-found form, University Police, the Student Union Information Desk, and the recreation center.",
+      "reply_notes": [
+        "The student had not found the card when the post was written."
+      ]
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1y029ig/need_help_with_where_to_find_pre_orientation/",
+      "title": "Finding the Spartan Link pre-orientation module",
+      "topic": "Student administration",
+      "posted_on": "2026-11-19",
+      "summary": "An incoming transfer could not locate the pre-orientation module ahead of their December session and asked where to access it. The post reflects an individual access issue rather than verified instructions."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1y04hf4/international_folks_starting_ms_in_spring_2027/",
+      "title": "Spring graduate admits coordinating where to live",
+      "topic": "International student life",
+      "posted_on": "2026-11-19",
+      "summary": "Incoming international graduate students compared notes about where to live in Spring 2027 and offered to connect with other admits. A reply said appointment timing was also affecting people's plans."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xzkmd5/spring_2027_transfer/",
+      "title": "An incoming transfer preparing for advising before credit evaluations post",
+      "topic": "Student administration",
+      "posted_on": "2026-11-18",
+      "summary": "A Spring 2027 transfer worried about registering before their credits had been evaluated.",
+      "reply_notes": [
+        "Commenters suggested taking unofficial transcripts and course descriptions to advising and checking MySJSU for missing items. The thread does not confirm whether their evaluations arrived."
+      ]
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xyg70j/any_sjsu_students_heading_to_san_diego_for/",
+      "title": "South Bay students coordinating a Thanksgiving ride to San Diego",
+      "topic": "Transportation",
+      "posted_on": "2026-11-17",
+      "summary": "A student sought other South Bay travelers, including Spartans, to share a rental car to San Diego over Thanksgiving. They proposed sharing car and fuel costs. The thread concerned a specific past trip and does not confirm whether it went ahead."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xxf6d9/out_of_the_country_all_summercant_attend_sjsu/",
+      "title": "An incoming student asks about remote orientation",
+      "topic": "Student administration",
+      "posted_on": "2026-11-16",
+      "summary": "A prospective freshman who expected to be abroad over summer asked how to meet the orientation requirement.",
+      "reply_notes": [
+        "A reply suggested contacting the freshman orientation office to ask about a virtual option. Approval and registration consequences were not confirmed."
+      ]
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xxyf9y/finals_preparation_event_121_free_food_sjsu/",
+      "title": "Dean of Students finals prep and study break event",
+      "topic": "Events and student support",
+      "posted_on": "2026-11-16",
+      "summary": "A post advertised a December 1 finals-preparation event organized by the Dean of Students, with food, prizes, and limited RSVP space. This was a dated fall event announcement."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xxhlie/recently_admitted_to_miswhat_should_i_know_before/",
+      "title": "MIS students comparing career preparation and skills",
+      "topic": "Jobs and careers",
+      "posted_on": "2026-11-16",
+      "summary": "An incoming Management Information Systems student asked about internships, first jobs, and what skills current students wished they had learned earlier.",
+      "reply_notes": [
+        "Replies suggested building a specialization outside class, mentioning data analysis, systems administration, and project management. One commenter pointed to STEM career events as an opportunity they found helpful."
+      ]
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xxatfz/room_for_rent_119750month_right_across_from/",
+      "title": "Roommate listing near Duncan Hall with a filled-room update",
+      "topic": "Off-campus housing",
+      "posted_on": "2026-11-16",
+      "summary": "A room listing across from Duncan Hall included a later update saying a housemate had been found. It documents a resolved listing rather than an active lead."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xx7yio/has_any_info_been_released_for_latin_honors_medals/",
+      "title": "Graduating students asking about honors medal pickup",
+      "topic": "Campus events",
+      "posted_on": "2026-11-15",
+      "summary": "An expected fall graduate asked where to pick up a Latin honors medal. Other students were waiting for information too. One had contacted Commencement earlier that week; the visible replies did not include a confirmed pickup process."
+    },                                                                                                                                                            
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xvugxz/sjsu_casual_commander_club/",
+      "title": "Students organizing casual Magic and trading-card games",
+      "topic": "Clubs and recreation",
+      "posted_on": "2026-11-14",
+      "summary": "Students posted that they were putting together a casual Magic: The Gathering Commander and trading-card-game group on campus. They invited interested players to meet through a new community Discord linked from the thread."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xvmn18/lease_takeover_the_grad_san_jose_male_shared_room/",
+      "title": "A shared-room lease takeover at The Grad",
+      "topic": "Off-campus housing",
+      "posted_on": "2026-11-13",
+      "summary": "A November listing advertised a furnished shared room near campus for a January move-in and identified rent and utilities separately. It illustrates the kind of spring lease takeover students post about; availability can change."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xvj9d2/lost_my_headphones_at_the_ieee_collaboration_room/",
+      "title": "Lost headphones in the engineering collaboration room",
+      "topic": "Campus services",
+      "posted_on": "2026-11-13",
+      "summary": "A student asked what to do after leaving headphones in the IEEE collaboration room. A reply identified the room as ENG 376.",
+      "reply_notes": [
+        "When the item was no longer there, a commenter suggested checking with the building's facilities staff in case it had been picked up. No recovery was reported in the available replies."
+      ]
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xu3eo0/bus3189_enrollment/",
+      "title": "Graduating seniors comparing capstone waitlist options",
+      "topic": "Student administration",
+      "posted_on": "2026-11-12",
+      "summary": "A business student on the senior project waitlist asked how to finish on time and who could help. Another senior described contacting a School of Management administrator about the same graduation concern.",
+      "reply_notes": [
+        "Students shared different accounts of when they expected an update. The replies reviewed did not confirm that new sections actually opened."
+      ]
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xum9hg/wifi_is_absolute/",
+      "title": "Reports of campus Wi-Fi trouble in November",
+      "topic": "Campus technology",
+      "posted_on": "2026-11-12",
+      "summary": "A student asked if others were having connectivity trouble across campus networks and wondered whether an older laptop contributed.",
+      "reply_notes": [
+        "Several replies also described poor connections. The thread did not establish the cause or scope of an outage."
+      ]
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xt2a2k/course_registration_is_brutal/",
+      "title": "Students comparing enrollment with a late registration appointment",
+      "topic": "Student administration",
+      "posted_on": "2026-11-10",
+      "summary": "A student said several Spring 2027 sections were full before their assigned enrollment slot. Replies discussed expanding online or in-person options around work and other schedule commitments."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xs5xi6/sjsu_bsn_spring_27/",
+      "title": "Spring nursing applicants comparing notification timing",
+      "topic": "Student administration",
+      "posted_on": "2026-11-09",
+      "summary": "A nursing applicant asked peers about when Spring 2027 decisions might arrive. One reply described timing from a different cohort, and the original poster later updated the thread to report an acceptance."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xqhmwq/sjsu_community_of_producers_and_musicians/",
+      "title": "A community for SJSU musicians and producers",
+      "topic": "Clubs and recreation",
+      "posted_on": "2026-11-07",
+      "summary": "A student who had trouble finding peers with music-related hobbies announced a new online community for SJSU musicians and producers to meet. The original thread carries the invitation."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xqbjem/masters_stem_career_fair_compared_to_undergrad/",
+      "title": "Graduate STEM students comparing career networking options",
+      "topic": "Jobs and careers",
+      "posted_on": "2026-11-07",
+      "summary": "An alumnus asked how graduate STEM recruiting events compared with undergraduate career fairs.",
+      "reply_notes": [
+        "A commenter said the separate graduate fair had not been offered in their recent experience and suggested coffee chats or industry events. The thread does not verify eligibility or the current event schedule."
+      ]
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xq8aqk/anyone_received_sjsu_spring_2027_ms_cs_decision/",
+      "title": "MSCS applicants comparing Spring 2027 decision updates",
+      "topic": "Student administration",
+      "posted_on": "2026-11-07",
+      "summary": "A prospective master's student reported waiting for a decision while their application was in departmental review. A reply said some results had started appearing. It does not confirm a department-wide schedule."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xq8mdn/how_to_use_school_shuttle_to_get_to_cefcu_stadium/",
+      "title": "Using a campus shuttle for Spartan football",
+      "topic": "Transportation",
+      "posted_on": "2026-11-07",
+      "summary": "A student asked how to get from the main campus to CEFCU Stadium for a football game.",
+      "reply_notes": [
+        "A reply described the regular South Campus Shuttle between the south side of Duncan Hall and the South Campus Parking Garage. The thread answers a peer navigation question without establishing the game-day schedule."
+      ]
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xp0qua/free_offcampus_study_break_pizza_movie_screening/",
+      "title": "An off-campus pizza and movie study break",
+      "topic": "Events and local culture",
+      "posted_on": "2026-11-06",
+      "summary": "A public post advertised a 21-and-over pizza and film screening at Libbie Events on The Alameda for November 12. It was a dated off-campus event shared with the SJSU community."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xo1c74/anyone_applying_for_peer_connections_2027_have/",
+      "title": "Applicants comparing Peer Connections hiring updates",
+      "topic": "Jobs and careers",
+      "posted_on": "2026-11-06",
+      "summary": "A student who applied to work with Peer Connections asked whether others had received next steps.",
+      "reply_notes": [
+        "A commenter reported receiving an email. The exchange shows applicants hearing at different times without establishing a hiring schedule."
+      ]
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xow9y8/missing_water_bottle/",
+      "title": "A missing water bottle and campus lost-and-found",
+      "topic": "Campus services",
+      "posted_on": "2026-11-05",
+      "summary": "A student thought they had left a water bottle near the first floor of the Student Wellness Center and asked whether other students had seen it.",
+      "reply_notes": [
+        "A commenter reported seeing an unattended bottle. The thread does not establish that it was the same one."
+      ]
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xoc43t/pros_and_cons_of_going_to_sjsu/",
+      "title": "How students and alumni experience SJSU",
+      "topic": "Campus community",
+      "posted_on": "2026-11-05",
+      "summary": "A prospective student asked about daily life, dining, the city, and the feel of campus alongside college costs.",
+      "reply_notes": [
+        "Replies varied by living situation. Some residents made friends in the dorms, while commuters mentioned clubs and departmental study rooms. Other commenters discussed parking, transit, food, and tutoring resources."
+      ]
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xojyr4/any_international_spring_2027_intake_students_at/",
+      "title": "International Spring 2027 admits connecting before arrival",
+      "topic": "International student life",
+      "posted_on": "2026-11-05",
+      "summary": "An incoming international student asked whether others were starting at SJSU in Spring 2027. In the replies, students also joining that term offered to connect before arrival."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xou980/did_anybody_else_get_a_hold_on_their_financial_aid/",
+      "title": "Students reporting spring enrollment holds linked to aid review",
+      "topic": "Financial aid experience",
+      "posted_on": "2026-11-05",
+      "summary": "A student found financial aid-related holds while trying to enroll for spring. A commenter in a separate case said correcting their expected graduation term led to review of their award, with processing still pending."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xn7zph/saw_supercars_on_campus_today/",
+      "title": "An SJSU car show involving students, alumni, and veterans",
+      "topic": "Events and local culture",
+      "posted_on": "2026-11-03",
+      "summary": "A student asked why several distinctive cars had been on campus. A reply identified it as an SAEC event for Veterans Day involving students, alumni, and veterans who brought out their cars."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xm68eu/room_near_sjsu_1015_min_walk_1090_monthly_35/",
+      "title": "Comparing lease costs beyond the advertised rent",
+      "topic": "Off-campus housing",
+      "posted_on": "2026-11-02",
+      "summary": "A listing within walking distance of SJSU itemized monthly rent, optional parking, and an upfront payment that included the last month's rent. It is one listing from November, with no verified current availability."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xl5k6n/coming_to_sjsu/",
+      "title": "A new transfer seeks people with shared creative interests",
+      "topic": "Campus community",
+      "posted_on": "2026-11-01",
+      "summary": "A transfer planning to live on campus used the subreddit to connect before the semester around music, writing, movies, and games. The discussion illustrates an informal way to meet peers before moving in."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xk531i/friends_at_sjsu/",
+      "title": "A transfer student seeks friends through sports and social events",
+      "topic": "Campus community",
+      "discussion_on": "2026-11-01",
+      "summary": "A transfer student invited people with similar interests to connect around parties, sports, and campus life.",
+      "reply_notes": [
+        "A commenter suggested playing badminton in the SRAC MAC gym as a way to meet others."
+      ]
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xk4rk4/making_friends_is_impossible_here/",
+      "title": "Finding friends through small groups and shared activities",
+      "topic": "Campus community",
+      "posted_on": "2026-10-31",
+      "summary": "A student who preferred small meetups, studying, or getting snacks over parties asked how to meet people at SJSU.",
+      "reply_notes": [
+        "Commenters suggested activity-based or club sports groups and said friendships built around shared interests often felt easier than trying to connect in class."
+      ]
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xi65nb/just_transferred_into_sjsu_what_is_there_to_do_on/",
+      "title": "Halloween ideas for new transfer students",
+      "topic": "Events and local culture",
+      "posted_on": "2026-10-29",
+      "summary": "Two students who had recently transferred asked how to find Halloween activities through the SJSU community.",
+      "reply_notes": [
+        "A reply pointed to the Japanese Student Association's haunted house and said it was open to people outside the organization. Other replies discussed parties near campus."
+      ]
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xhbrg2/why_does_sjsu_outsource_its_printers_of_all/",
+      "title": "Campus printer outages and a Student Union alternative",
+      "topic": "Campus technology",
+      "posted_on": "2026-10-28",
+      "summary": "A student reported that several WEPA printers they used, including printers in their residence hall, had been out of service.",
+      "reply_notes": [
+        "A commenter suggested the second-floor print center in the Student Union as an alternative. The thread gives a peer recommendation rather than current service status."
+      ]
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xi2gij/whats_going_on_with_the_water_in_the_art_building/",
+      "title": "Drinking water complaint in the Art Building",
+      "topic": "Campus facilities",
+      "posted_on": "2026-10-28",
+      "summary": "A student reported warm, unpleasant-tasting water from an Art Building fountain and asked where else to refill a bottle or how to report the problem. The post records the complaint without a finding about water quality."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xhxfx1/mcs_disappeared/",
+      "title": "Students comparing a missing Middle Class Scholarship line item",
+      "topic": "Financial aid experience",
+      "posted_on": "2026-10-28",
+      "summary": "A student noticed their scholarship entry had disappeared from the financial aid portal.",
+      "reply_notes": [
+        "One commenter said the office described the removed amount as an estimate and said an updated amount would appear later. The account is specific to that student."
+      ]
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xh10mt/petition_to_cancel_reminder/",
+      "title": "A student's experience petitioning to cancel housing",
+      "topic": "Housing",
+      "posted_on": "2026-10-27",
+      "summary": "A student graduating in winter reminded others to submit housing cancellation paperwork and reported that their own request had been accepted. Their experience does not establish deadlines or approval for other contracts."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xge9r5/24m_musician_look_for_new_friends/",
+      "title": "Finding people to play music with around campus",
+      "topic": "Campus community",
+      "posted_on": "2026-10-27",
+      "summary": "A clarinet and music education student reached out for potential collaborators and friends, illustrating how students use the subreddit to meet others who play music."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xg8x9a/canceling_housing/",
+      "title": "Leaving campus housing midway through the year",
+      "topic": "Housing",
+      "posted_on": "2026-10-26",
+      "summary": "A resident who had found less expensive housing nearby asked about exiting an academic-year contract for spring.",
+      "reply_notes": [
+        "Replies discussed petition deadlines and the possibility of charges, but did not establish the resident's outcome or the applicable policy."
+      ]
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xeson7/crazy_stomach_problems/",
+      "title": "A resident asking how to report a dining hall concern",
+      "topic": "Dining and campus services",
+      "posted_on": "2026-10-25",
+      "summary": "A resident reported digestive symptoms and asked whether other students had similar concerns and where to report them. The account did not establish a cause or verify any food-safety issue."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xes7et/parking_permit/",
+      "title": "Asking Parking Services about a permit exchange",
+      "topic": "Transportation",
+      "posted_on": "2026-10-25",
+      "summary": "A student bought a yearlong permit but was only parking at South Campus and asked about switching or getting a refund.",
+      "reply_notes": [
+        "A reply directed them to Parking Services. The thread contains no confirmed refund decision."
+      ]
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xes0z6/need_green_exam_book/",
+      "title": "Finding a green exam book off campus",
+      "topic": "Campus services",
+      "posted_on": "2026-10-25",
+      "summary": "A student reported trouble finding an exam booklet at the campus bookstore before a Monday test.",
+      "reply_notes": [
+        "A commenter suggested Maple Press. The student said they would try it, with no confirmation of stock."
+      ]
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xefx0r/improving_our_campus/",
+      "title": "CampusMoment student project for reporting campus issues",
+      "topic": "Student projects",
+      "posted_on": "2026-10-24",
+      "summary": "A student team sought feedback on CampusMoment, a proposed app for sending reports such as broken elevators, Wi-Fi dead spots, or path problems to the relevant campus office.",
+      "reply_notes": [
+        "The proposal included using scooter and e-bike sensor readings to help identify rough spots. The thread presents a class project and survey, with no launch or university adoption confirmed."
+      ]
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xctom2/middle_class_scholarship/",
+      "title": "A state scholarship award showing up before it reached MySJSU",
+      "topic": "Financial aid experience",
+      "posted_on": "2026-10-22",
+      "summary": "A student could see a Middle Class Scholarship award with the state aid agency but not in MySJSU.",
+      "reply_notes": [
+        "Commenters reported receiving differing timing estimates, which suggests the thread is useful for understanding the uncertainty students faced rather than for predicting a payout."
+      ]
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xc565u/as_a_engineering_major_what_is_your_part_time_job/",
+      "title": "Part-time jobs that fit around school",
+      "topic": "Jobs and careers",
+      "posted_on": "2026-10-22",
+      "summary": "An engineering student looking to pay for classes asked peers about jobs with weekend shifts and hours they could balance with coursework. They described valuing a current job that left some time to study."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xaisi4/older_non_trad_students_at_sjsu_whats_ur_major/",
+      "title": "Social life for older and returning students",
+      "topic": "Campus community",
+      "discussion_on": "2026-10-22",
+      "summary": "Older and nontraditional Spartans compared how they balance college, careers, commuting, and social life.",
+      "reply_notes": [
+        "A former off-campus resident valued the flexibility to host friends and skip a residence meal plan. Other students described the experience of returning to school or changing careers with younger classmates."
+      ]
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xbup74/cant_access_resources_on_king_library/",
+      "title": "Trouble signing in to King Library resources",
+      "topic": "Campus technology",
+      "posted_on": "2026-10-21",
+      "summary": "A library user reported a secure-connection error while signing in after trying multiple browsers and networks.",
+      "reply_notes": [
+        "Another person had the same problem. The discussion records the symptoms without establishing an outage or a fix."
+      ]
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xbz2zj/anyone_down_to_hang_all_my_friends_are_in_class/",
+      "title": "Using r/SJSU to find people with shared hobbies",
+      "topic": "Campus community",
+      "posted_on": "2026-10-21",
+      "summary": "A student who had finished their work asked whether anyone wanted to hang out, mentioning games and comics. Peers responded with interest, which shows how the subreddit is used for spontaneous campus meetups."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xbtaba/is_financial_aid_office_really_this_slow/",
+      "title": "What students report when tuition deferrals disappear before aid posts",
+      "topic": "Financial aid experience",
+      "posted_on": "2026-10-21",
+      "summary": "A student waiting for the Middle Class Scholarship reported that a fee deferral had disappeared while a balance remained. They asked what happened to others who had received automated replies from Financial Aid."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xays0x/single_or_roommate_housing_sjsu_spring_transfer/",
+      "title": "Single room or roommates for a spring transfer",
+      "topic": "Housing",
+      "posted_on": "2026-10-20",
+      "summary": "An incoming Spring 2027 transfer weighed living alone, sharing a place, and staying close to campus life after having previously both dormed and commuted.",
+      "reply_notes": [
+        "A reply suggested a single bedroom with suitemates as one way to have privacy while still living around people. It also described larger shared rooms as a more crowded experience."
+      ]
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xaagd0/commuting_from_the_central_valley/",
+      "title": "A potential commute from Los Baños",
+      "topic": "Transportation",
+      "posted_on": "2026-10-19",
+      "summary": "An admitted Spring 2027 transfer asked whether making the trip from Los Baños a few days per week was realistic compared with renting near campus.",
+      "reply_notes": [
+        "Replies highlighted the length of the journey, while the original poster planned to group classes into two days. No routine commuter's outcome was established."
+      ]
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xa8q6o/any_parking_hacks/",
+      "title": "Alternatives to trying the garage by King Library",
+      "topic": "Transportation",
+      "posted_on": "2026-10-19",
+      "summary": "A commuter asked for alternatives to parking in the garage on Fourth Street near the library.",
+      "reply_notes": [
+        "A commenter said they used the South Campus Garage and shuttle to Duncan Hall. Another brought up BayPass as an alternative to driving."
+      ]
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1x9xplh/so_i_checked_my_registration_date/",
+      "title": "Students comparing a MySJSU placeholder enrollment date",
+      "topic": "Student administration",
+      "posted_on": "2026-10-19",
+      "summary": "Several students saw January 1 in MySJSU when checking their registration appointment. One commenter noticed that their displayed year was 2100 and interpreted it as a placeholder. Replies compared where and when they viewed the appointment."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xa6nv3/spring_meal_plan_change_week/",
+      "title": "When residents can change a spring meal plan",
+      "topic": "Dining and campus services",
+      "posted_on": "2026-10-19",
+      "summary": "A resident reported receiving an October deadline for changing their meal plan and remembered a different spring change window the previous year. The thread captures confusion between terms without confirming the current deadline."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1x7wsvz/msai_spring_2027/",
+      "title": "Graduate applicants comparing decision timing across different programs",
+      "topic": "Student administration",
+      "posted_on": "2026-10-17",
+      "summary": "Applicants exchanged updates about the AI, applied data intelligence, and software engineering master's programs. Replies describe different personal timelines, without establishing when any program completed its decisions."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1x7vgfv/for_those_of_you_who_go_to_sjsu_with_a_1500_sai/",
+      "title": "A resident describes how financial aid was applied to housing and meals",
+      "topic": "Financial aid experience",
+      "posted_on": "2026-10-16",
+      "summary": "Students compared whether aid left anything after university charges. One resident described their grants and loans being used for tuition, lower-cost housing, and a lower-cost meal plan. It was a personal example, without a prediction for another student's award."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1x7jj3t/room_for_rent_4_mile_from_sjsu/",
+      "title": "A shared house within walking distance of SJSU",
+      "topic": "Off-campus housing",
+      "posted_on": "2026-10-16",
+      "summary": "An October post advertised a room with shared common areas in a house occupied by a student and SJSU alumni. The listing discussed utilities separately and offered a move-in window spanning late fall to January."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1x5uny2/student_life/",
+      "title": "An exchange student asks about the social scene",
+      "topic": "International student life",
+      "posted_on": "2026-10-14",
+      "summary": "A prospective exchange student from France asked what it feels like to spend a term around SJSU and downtown San Jose, including nightlife, campus social life, and off-campus activities.",
+      "reply_notes": [
+        "Some replies described campus life as quiet on weekends because many students commute. Another said campus events gave people ways to socialize even with that commuter pattern."
+      ]
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1x5pt4j/spring_2027_transfer_looking_for_housing_meeting/",
+      "title": "An incoming transfer looks for housing and peers before orientation",
+      "topic": "Campus community",
+      "posted_on": "2026-10-14",
+      "summary": "A transfer admitted for Spring 2027 asked about sharing housing to keep costs down and meeting other Spartans before the semester began."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1x5zk1t/how_do_i_access_my_graduation_worksheet/",
+      "title": "Proof of graduation for a housing cancellation request",
+      "topic": "Housing",
+      "posted_on": "2026-10-14",
+      "summary": "A resident petitioning to cancel their contract asked where to find a graduation worksheet to show Housing.",
+      "reply_notes": [
+        "A commenter said they obtained a signed letter about their expected graduation from the Registrar and that Housing accepted it in their case."
+      ]
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1x2zqf7/football_game_turnouts/",
+      "title": "Student sections and going to a Spartan football game",
+      "topic": "Sports and campus traditions",
+      "posted_on": "2026-10-11",
+      "summary": "A senior noticed more people in the student section at home football games and asked other students what they were seeing.",
+      "reply_notes": [
+        "Another student said they wanted to go but did not know anyone attending and usually went home on weekends. The thread discusses attendance as people experienced it, without official counts."
+      ]
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1x2ihx4/relationships/",
+      "title": "Meeting people through recurring activities",
+      "topic": "Campus community",
+      "discussion_on": "2026-10-10",
+      "summary": "Students discussed ways to meet people for friendship or dating. Suggestions included returning regularly to a sport, hobby group, or volunteering opportunity and forming a study group with classmates."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1x2p36d/financial_aid/",
+      "title": "Online students waiting for financial aid information",
+      "topic": "Financial aid experience",
+      "posted_on": "2026-10-10",
+      "summary": "An online student who could not visit campus asked peers whether they were also waiting for their award package. A reply described receiving one grant while still waiting on another. The accounts were individual cases."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1x16u5t/car_parking_during_winter_break/",
+      "title": "Campus garage access over winter break",
+      "topic": "Transportation",
+      "posted_on": "2026-10-09",
+      "summary": "A resident asked about keeping a vehicle in Campus Village or another SJSU parking garage over winter break.",
+      "reply_notes": [
+        "Replies distinguished public garages from resident parking in Campus Village and discussed permit expiry. They were peer reports, with current rules to be checked with Parking Services or Housing."
+      ]
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1x1d36y/moving_closer_to_campus/",
+      "title": "Searching for a place closer to campus",
+      "topic": "Housing",
+      "posted_on": "2026-10-09",
+      "summary": "A student in South San Jose wanted to move closer to campus before a research project made the commute more frequent.",
+      "reply_notes": [
+        "A commenter had found housing leads through the Sammy app and said Facebook Marketplace was easier for them to navigate than housing groups."
+      ]
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1x1tp0k/student_food_services_experience_survey_bus1_180/",
+      "title": "Students researching food delivery on and off campus",
+      "topic": "Student projects",
+      "posted_on": "2026-10-09",
+      "summary": "An entrepreneurship class group sought input from residents and commuters about food delivery for a class survey. The post illustrates a student group using r/SJSU to reach both on-campus and off-campus students."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1x144yc/why_are_they_letting_the_homeless_people_into_the/",
+      "title": "Debate about seating and access in the Student Union",
+      "topic": "Campus facilities",
+      "posted_on": "2026-10-08",
+      "summary": "A student frustrated at finding a place to study raised a question about how the Student Union's common seating is used.",
+      "reply_notes": [
+        "Replies debated public access and whether concerns about space or building conditions should go to campus staff. Some commenters noted that students themselves can experience housing insecurity. The thread contains perspectives, without establishing an access rule."
+      ]
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1x0wxkz/homecoming_football_game_friday_at_6_last_game_at/",
+      "title": "Spartans discussing the Wyoming homecoming game",
+      "topic": "Sports and campus traditions",
+      "posted_on": "2026-10-08",
+      "summary": "A dated post promoted the homecoming football game against Wyoming. Replies discussed recent Spartan football performances, illustrating how the subreddit covers games and homecoming."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1y913tb/looking_for_summer_sublease_in_san_jose_june_15/",
+      "title": "A car-free summer intern asks about subleasing near campus",
+      "topic": "Off-campus housing",
+      "date_note": "The thread appeared in the late-November or early-December r/SJSU Rising listing. The exact posting date was unavailable.",
+      "summary": "An incoming downtown San Jose intern sought a private summer sublet near SJSU or local transit, with access to a kitchen. The listing illustrates the housing and transportation needs of interns coming to the city."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xiqk66/join_sjsu_womens_rugby/",
+      "title": "A community recruitment post for SJSU women's rugby",
+      "topic": "Clubs and recreation",
+      "date_note": "The search index identified this thread as published in the past month. The exact posting date was unavailable.",
+      "summary": "A public r/SJSU post invited Spartans to join women's rugby. The available view establishes the recruitment post, with no confirmed practice location or schedule."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1y9h5jn/need_sjsu_graduation_cap_and_gown_dm_if_giving/",
+      "title": "A fall graduate looking to borrow a cap and gown",
+      "topic": "Campus events",
+      "date_note": "The thread appeared in the late-November or early-December r/SJSU Rising listing. The exact posting date was unavailable.",
+      "summary": "A student preparing for a fall commencement session asked if a peer could lend or give away a cap and gown. The request is an example of peer-to-peer regalia sharing."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1y89duu/bring_jeff_garcia_home_appoint_him_as_sjsu_head/",
+      "title": "A fan petition for a former Spartan to coach the football team",
+      "topic": "Sports and campus traditions",
+      "date_note": "The thread appeared in the late-November or early-December r/SJSU Rising listing. The exact posting date was unavailable.",
+      "summary": "A subreddit post promoted a fan petition calling for Jeff Garcia to become SJSU's head football coach. It documents fan organizing rather than a university hiring decision."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1y9jtmp/stop_the_bible_nuts/",
+      "title": "A lecturer describing repeated outreach in the Student Union",
+      "topic": "Campus community",
+      "date_note": "The thread appeared in the late-November or early-December r/SJSU Rising listing. The exact posting date was unavailable.",
+      "summary": "A member of the campus community said they were repeatedly approached in the Student Union by people inviting them to religious activities. The post is a firsthand account about common-space interactions."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1y9hxoh/international_students/",
+      "title": "A student journalist looking to hear from international Spartans",
+      "topic": "Student projects",
+      "date_note": "The thread appeared in the late-November or early-December r/SJSU Rising listing. The exact posting date was unavailable.",
+      "summary": "A journalism student sought interviews with current and former international students for an assignment on international student life at SJSU. The thread illustrates students using the subreddit for campus reporting and outreach."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1y9v8zi/seeking_summer_sublease_in_santa_clara_june_8_aug/",
+      "title": "A summer intern looking for a furnished place in Santa Clara",
+      "topic": "Off-campus housing",
+      "date_note": "The search index identified this thread as published in the past week. The exact posting date was unavailable.",
+      "summary": "A prospective summer intern asked the SJSU community about short-term housing near Santa Clara, Rivermark, Sunnyvale, or North San Jose for an easy commute. No placement was confirmed."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1y9fwfu/should_i_spend_2k_on_a_cna_program_which_will_be/",
+      "title": "An aspiring nursing transfer weighing work and paid CNA training",
+      "topic": "Jobs and careers",
+      "date_note": "The thread appeared in the late-November or early-December r/SJSU Rising listing. The exact posting date was unavailable.",
+      "summary": "A community college student considering a future SJSU transfer weighed paying for a nursing assistant program against finding other healthcare work first. The post describes a real career-preparation tradeoff without confirming admission criteria."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xiu120/incoming_transfer_student_what_to_know_about_sjsu/",
+      "title": "An incoming meteorology transfer looking for campus connections",
+      "topic": "Campus community",
+      "date_note": "The search index identified this thread as published in the past month. The exact posting date was unavailable.",
+      "summary": "A prospective transfer asked to meet students in meteorology and across SJSU, and discussed making connections beyond trying out for Division I football. The post is an example of using the subreddit to meet peers before arrival."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1x3ros6/meche_spring_2027_transfer/",
+      "title": "Engineering clubs that a transfer student can explore",
+      "topic": "Clubs and recreation",
+      "date_note": "The search index identified this thread as published in the past month. The exact posting date was unavailable.",
+      "summary": "A mechanical engineering transfer shared that a community college MESA tour helped them see the SJSU engineering building. They asked how to get involved after admission.",
+      "reply_notes": [
+        "Replies mentioned Spartan Racing subteams, Robotics Club, and Baja Racing as ways to work with other students outside class."
+      ]
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1xqi22i/jeff_garcia_calls_for_coaching_change_at_alma/",
+      "title": "Fans discussing a call for a change in Spartan football coaching",
+      "topic": "Sports and campus traditions",
+      "date_note": "The search index identified this thread as published in the past month. The exact posting date was unavailable.",
+      "summary": "The thread shared coverage of alumnus Jeff Garcia calling for a football coaching change. Reply excerpts raised athletics funding and the level of investment in the program. The discussion does not establish any official hiring action."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1y9sr4y/christmas_in_the_park_hot_chocolate/",
+      "title": "Students talking about hot chocolate at Christmas in the Park",
+      "topic": "Events and local culture",
+      "date_note": "The thread appeared in the late-November or early-December r/SJSU Rising listing. The exact posting date was unavailable.",
+      "summary": "A Spartan discussed walking from campus to get hot chocolate at downtown San Jose's Christmas in the Park and asked others whether they enjoyed it. The thread is a student perspective on a nearby seasonal outing."
+    },
+    {
+      "url": "https://www.reddit.com/r/SJSU/comments/1y930sb/sjsu_orientation/",
+      "title": "What students say about leaving transfer orientation early",
+      "topic": "Student administration",
+      "date_note": "The thread appeared in the late-November or early-December r/SJSU Rising listing. The exact posting date was unavailable.",
+      "summary": "A transfer student with an evening flight asked whether they could finish an orientation session before its scheduled end.",
+      "reply_notes": [
+        "An orientation attendee described finishing after selecting classes. A commenter identifying as an orientation leader suggested telling the leader ahead of time, since advising and registration can take different amounts of time."
+      ]
+    }
+  ]
+}

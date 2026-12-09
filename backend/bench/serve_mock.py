@@ -4,7 +4,7 @@ Run the real backend app against a fake provider and fake retrieval.
 The FastAPI app, router, token budget, SSE framing, citation handling, thread
 pool and connection pools are all the real ones. Only the outside world is
 replaced, inside this process:
-  - Groq       -> bench/mock_upstream.py, on its own thread and event loop
+  - LLM provider -> bench/mock_upstream.py, on its own thread and event loop
   - web search -> a blocking sleep on the bounded pool, like DDGS, then canned
                   sjsu.edu results
   - page fetch -> an async sleep, then a canned ~40 KB HTML page, so the

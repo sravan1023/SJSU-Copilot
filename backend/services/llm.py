@@ -1,5 +1,5 @@
 """
-LLM service — handles Groq API calls (streaming and non-streaming).
+LLM service — handles OpenCode Go (OpenAI-compatible) calls, with Groq fallback.
 Ported from UI/src/services/llamaService.js
 """
 import os
@@ -8,6 +8,7 @@ import logging
 import math
 import re
 import sys
+import uuid
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
@@ -43,32 +44,74 @@ _RETRYABLE_BEFORE_RESPONSE = (httpx.NetworkError, httpx.ConnectTimeout, httpx.Re
 PROVIDER_ATTEMPTS = 2
 
 
-@asynccontextmanager
-async def _provider_stream(client, **kwargs):
-    """client.stream("POST", GROQ_API_URL, ...), retried once if it fails before a response."""
-    for attempt in range(1, PROVIDER_ATTEMPTS + 1):
-        stream = client.stream("POST", GROQ_API_URL, **kwargs)
-        try:
-            res = await stream.__aenter__()
-        except _RETRYABLE_BEFORE_RESPONSE as exc:
-            if attempt == PROVIDER_ATTEMPTS:
-                raise
-            observability.incr("provider_retries")
-            logger.warning(
-                "provider connection failed before a response; retrying",
-                extra={"request_id": observability.current_request_id(), "error": type(exc).__name__},
-            )
-            continue
-        try:
-            yield res
-        except BaseException:
-            if not await stream.__aexit__(*sys.exc_info()):
-                raise
-        else:
-            await stream.__aexit__(None, None, None)
-        return
+class ProviderError(Exception):
+    """A provider returned a non-200 response before any token was emitted."""
 
-from services.citations import CitationStream, normalize_citations
+    def __init__(self, status_code: int, headers, body: str):
+        super().__init__(f"provider returned {status_code}")
+        self.status_code = status_code
+        self.headers = headers
+        self.body = body
+
+
+@asynccontextmanager
+async def _provider_stream(client, model_id: str, body: dict, request_id: str | None = None):
+    """Open a streaming response, trying OpenCode Go first and Groq second."""
+    candidates = _provider_candidates(model_id)
+    last_error: Exception | None = None
+
+    for index, provider in enumerate(candidates):
+        provider_body = {**body, "model": provider["model"]}
+        for attempt in range(1, PROVIDER_ATTEMPTS + 1):
+            stream = client.stream(
+                "POST",
+                provider["url"],
+                timeout=120,
+                headers=provider["headers"],
+                json=provider_body,
+            )
+            try:
+                res = await stream.__aenter__()
+            except _RETRYABLE_BEFORE_RESPONSE as exc:
+                last_error = exc
+                if attempt == PROVIDER_ATTEMPTS:
+                    break
+                observability.incr("provider_retries")
+                logger.warning(
+                    "provider connection failed before a response; retrying",
+                    extra={"request_id": request_id, "error": type(exc).__name__},
+                )
+                continue
+
+            if res.status_code == 200:
+                try:
+                    yield res
+                except BaseException:
+                    if not await stream.__aexit__(*sys.exc_info()):
+                        raise
+                else:
+                    await stream.__aexit__(None, None, None)
+                return
+
+            error_body = (await res.aread()).decode(errors="replace")
+            last_error = ProviderError(res.status_code, res.headers, error_body)
+            await stream.__aexit__(None, None, None)
+            break
+
+        if index < len(candidates) - 1:
+            observability.incr("provider_fallbacks")
+            logger.warning(
+                "provider %s failed; falling back to %s",
+                provider["name"],
+                candidates[index + 1]["name"],
+                extra={"request_id": request_id},
+            )
+
+    if last_error is not None:
+        raise last_error
+    raise RuntimeError("no provider candidates")
+
+from services.citations import CitationStream, citation_numbers, normalize_citations, sources_in_prompt
 from services.policy_compiler import compile_policy
 from services.token_budget import (
     clamp_completion_tokens,
@@ -77,18 +120,44 @@ from services.token_budget import (
 )
 from services.validator import run_validators
 
-GROQ_API_URL = os.getenv("GROQ_API_URL", "https://api.groq.com/openai/v1/chat/completions")
-
-# Model selection is configuration, not code.
+# OpenCode Go is OpenAI-compatible.
 #
-# The defaults are gpt-oss because Groq retired the Llama 3.x models this app
-# used: as of 2026-09-21, llama-3.3-70b-versatile and llama-3.1-8b-instant both
-# return 404 model_not_found. Before pointing these at anything else, confirm
-# the account can reach it -- published availability is not account access:
-#     curl -H "Authorization: Bearer $GROQ_API_KEY" \
-#          https://api.groq.com/openai/v1/models
-MODEL_QUALITY = os.getenv("MODEL_QUALITY", "openai/gpt-oss-120b")
-MODEL_FAST = os.getenv("MODEL_FAST", "openai/gpt-oss-20b")
+# Keep the legacy constant name: the test suite and the benchmark harness patch
+# ``llm.GROQ_API_URL`` to point at a fake upstream.
+DEFAULT_OPENCODE_GO_URL = "https://opencode.ai/inference/go/openai/v1/chat/completions"
+DEFAULT_GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
+OPENCODE_GO_URL = os.getenv("OPENCODE_GO_URL", DEFAULT_OPENCODE_GO_URL)
+_OPENCODE_KEY = os.getenv("OPENCODE_GO_API_KEY") or os.getenv("OPENCODE_API_KEY")
+
+# The legacy constant name is used as the "primary" URL.  With no OpenCode
+# key, Groq is the primary (and tests can patch this to a fake upstream).
+GROQ_API_URL = (
+    os.getenv("LLM_API_URL")
+    or os.getenv("GROQ_API_URL")
+    or (OPENCODE_GO_URL if _OPENCODE_KEY else DEFAULT_GROQ_URL)
+)
+OPENCODE_SESSION_ID = str(uuid.uuid4())
+
+# Groq remains the fallback provider.  It uses its own URL and key, so an
+# OpenCode outage or rate limit never sends the OpenCode key to Groq or vice
+# versa.
+GROQ_FALLBACK_URL = os.getenv("GROQ_FALLBACK_URL", DEFAULT_GROQ_URL)
+GROQ_FALLBACK_MODEL = os.getenv("GROQ_FALLBACK_MODEL", "openai/gpt-oss-120b")
+GROQ_FALLBACK_MODEL_FAST = os.getenv("GROQ_FALLBACK_MODEL_FAST", "openai/gpt-oss-20b")
+
+# Model selection is configuration, not code.  The default is the same
+# DeepSeek-V4.1-Flash model this agent uses.
+MODEL_QUALITY = (
+    os.getenv("MODEL_QUALITY")
+    or os.getenv("OPENCODE_GO_MODEL")
+    or "deepseek-v4.1-flash"
+)
+MODEL_FAST = (
+    os.getenv("MODEL_FAST")
+    or os.getenv("OPENCODE_GO_FAST_MODEL")
+    or os.getenv("OPENCODE_GO_MODEL")
+    or "deepseek-v4.1-flash"
+)
 MODEL_TITLE = os.getenv("MODEL_TITLE", MODEL_FAST)
 MODEL_REWRITE = os.getenv("MODEL_REWRITE", MODEL_FAST)
 
@@ -115,7 +184,12 @@ def resolve_model(key: str | None) -> str:
 
 
 def _is_reasoning_model(model_id: str) -> bool:
-    return "gpt-oss" in model_id
+    """DeepSeek/OpenCode reasoning models need reasoning_effort and headroom."""
+    lowered = model_id.lower()
+    return any(
+        token in lowered
+        for token in ("gpt-oss", "nemotron", "deepseek", "o1", "o3", "o4", "gpt-5")
+    )
 
 
 def _completion_params(model_id: str, visible_tokens: int, reasoning_headroom: int = 512) -> dict:
@@ -141,7 +215,7 @@ _DURATION_SCALE = {"h": 3600, "m": 60, "s": 1, "ms": 0.001}
 
 
 def _parse_duration(value: str | None) -> float | None:
-    """Parse a Groq reset header ('7.66s', '2m59.56s', '250ms') into seconds."""
+    """Parse a provider reset header ('7.66s', '2m59.56s', '250ms') into seconds."""
     value = (value or "").strip()
     if not _DURATION_RE.fullmatch(value):
         return None
@@ -155,8 +229,9 @@ def _retry_after_seconds(headers: httpx.Headers) -> int | None:
     except ValueError:
         seconds = None
     if seconds is None:
-        # Groq counts requests per day and tokens per minute. Unless the daily
-        # requests are exhausted, the token window is what we are waiting on.
+        # Some providers count requests per day and tokens per minute. Unless
+        # the daily requests are exhausted, the token window is what we are
+        # waiting on.
         if headers.get("x-ratelimit-remaining-requests") == "0":
             seconds = _parse_duration(headers.get("x-ratelimit-reset-requests"))
         else:
@@ -198,28 +273,140 @@ def build_base_prompt(audience: str | None = None) -> str:
     `base_identity` first, for prefix caching). Making it audience-dependent
     means four prefixes rather than one, so cache hits fragment by audience.
     That is expected and cheap: Phase 3's own note on prefix caching says
-    Groq's is automatic and not contractual, so nothing was budgeted against
-    it.
+    the provider's is automatic and not contractual, so nothing was budgeted
+    against it.
 
     The core is neutral. It used to say "for San Jose State University
     students", which quietly made every answer assume enrolment -- the thing
     this phase exists to stop.
     """
     core = (
-        "You are SJSU Copilot, a helpful AI assistant for the San Jose State University community. "
+        "You are SJSU Student Support, a helpful AI assistant for the San Jose State University community. "
         "You help with questions about academics, campus life, degree requirements, registration, "
         "internships, and more. "
-        "If you don't know something specific to SJSU, say so honestly rather than making things up."
+        "If you don't know something specific to SJSU, say so honestly rather than making things up. "
+        "Start with the answer or the immediate next step. Use headings only when they help readers find something. "
+        "When using a table, keep headers short and cells concise. For multiple courses in one cell, "
+        "separate entries with <br> and bold only the course codes."
     )
     clause = audiences.prompt_context(audience)
     return f"{core} {clause}".strip() if clause else core
 
 
 def _get_api_key() -> str:
-    key = os.getenv("GROQ_API_KEY")
+    """OpenCode Go key first; the legacy Groq key stays as a test/bench fallback."""
+    key = (
+        os.getenv("OPENCODE_GO_API_KEY")
+        or os.getenv("OPENCODE_API_KEY")
+        or os.getenv("GROQ_API_KEY")
+    )
     if not key:
-        raise ValueError("GROQ_API_KEY is not set")
+        raise ValueError("OPENCODE_GO_API_KEY is not set")
     return key
+
+
+def _provider_headers(api_key: str) -> dict:
+    """OpenCode Go and Groq both use Bearer auth."""
+    return {
+        "Content-Type": "application/json",
+        "Authorization": f"Bearer {api_key}",
+    }
+
+
+def _fallback_model(model_id: str) -> str:
+    """Pick the Groq model that matches the primary model's latency class.
+
+    When quality and fast point at the same deployment there is no way to tell
+    them apart here, so use the quality fallback for both.
+    """
+    if MODEL_FAST != MODEL_QUALITY and model_id in {MODEL_FAST, MODEL_TITLE, MODEL_REWRITE}:
+        return GROQ_FALLBACK_MODEL_FAST
+    return GROQ_FALLBACK_MODEL
+
+
+def _provider_candidates(model_id: str) -> list[dict]:
+    """Ordered provider attempts: OpenCode Go first, then Groq if both keys exist."""
+    opencode_key = os.getenv("OPENCODE_GO_API_KEY") or os.getenv("OPENCODE_API_KEY")
+    groq_key = os.getenv("GROQ_API_KEY")
+    candidates: list[dict] = []
+
+    if opencode_key:
+        headers = _provider_headers(opencode_key)
+        # OpenCode uses this to route a conversation consistently.
+        headers["x-opencode-session"] = OPENCODE_SESSION_ID
+        candidates.append(
+            {
+                "name": "opencode-go",
+                "url": OPENCODE_GO_URL if _OPENCODE_KEY else GROQ_API_URL,
+                "headers": headers,
+                "model": model_id,
+            }
+        )
+    elif groq_key:
+        candidates.append(
+            {
+                "name": "groq",
+                "url": GROQ_API_URL,
+                "headers": _provider_headers(groq_key),
+                # No OpenCode key: translate the OpenCode model id to Groq's
+                # equivalent before sending it upstream.
+                "model": _fallback_model(model_id),
+            }
+        )
+
+    if opencode_key and groq_key:
+        candidates.append(
+            {
+                "name": "groq-fallback",
+                "url": GROQ_FALLBACK_URL,
+                "headers": {
+                    "Content-Type": "application/json",
+                    "Authorization": f"Bearer {groq_key}",
+                },
+                "model": _fallback_model(model_id),
+            }
+        )
+
+    if not candidates:
+        raise ValueError("OPENCODE_GO_API_KEY and GROQ_API_KEY are both unset")
+    return candidates
+
+
+async def _post_with_fallback(client, model_id: str, payload: dict, timeout: float):
+    """POST once per provider, returning the first 200 or the last response."""
+    candidates = _provider_candidates(model_id)
+    last = None
+    for index, provider in enumerate(candidates):
+        body = {**payload, "model": provider["model"]}
+        try:
+            res = await client.post(
+                provider["url"],
+                timeout=timeout,
+                headers=provider["headers"],
+                json=body,
+            )
+        except httpx.HTTPError:
+            if index == len(candidates) - 1:
+                raise
+            observability.incr("provider_fallbacks")
+            logger.warning(
+                "provider request failed; falling back to %s",
+                candidates[index + 1]["name"],
+                extra={"request_id": observability.current_request_id()},
+            )
+            continue
+        if res.status_code == 200 or index == len(candidates) - 1:
+            return res
+        observability.incr("provider_fallbacks")
+        logger.warning(
+            "provider %s returned %s; falling back to %s",
+            provider["name"],
+            res.status_code,
+            candidates[index + 1]["name"],
+            extra={"request_id": observability.current_request_id()},
+        )
+        last = res
+    return last
 
 
 def _resolve_params(behavior: dict | None) -> dict:
@@ -259,31 +446,67 @@ def _resolve_params(behavior: dict | None) -> dict:
 
 async def _repair_response(repair_prompt: str, model_id: str) -> str | None:
     """Non-streaming repair call for Level 1 validator rewrites."""
-    api_key = _get_api_key()
+    payload = {
+        "messages": [
+            {"role": "system", "content": "You are a response editor. Follow the instruction exactly and return only the rewritten text."},
+            {"role": "user", "content": repair_prompt},
+        ],
+        "stream": False,
+        "temperature": 0.3,
+        **_completion_params(model_id, 512),
+    }
     async with _provider_client() as client:
-        res = await client.post(
-            GROQ_API_URL,
-            timeout=30,
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {api_key}",
-            },
-            json={
-                "model": model_id,
-                "messages": [
-                    {"role": "system", "content": "You are a response editor. Follow the instruction exactly and return only the rewritten text."},
-                    {"role": "user", "content": repair_prompt},
-                ],
-                "stream": False,
-                "temperature": 0.3,
-                **_completion_params(model_id, 512),
-            },
-        )
-        if res.status_code != 200:
+        res = await _post_with_fallback(client, model_id, payload, 30)
+        if res is None or res.status_code != 200:
             return None
         data = res.json()
         content = (data.get("choices") or [{}])[0].get("message", {}).get("content", "").strip()
         return normalize_citations(content) or None
+
+
+async def complete_json(
+    system_prompt: str,
+    user_prompt: str,
+    *,
+    model: str = "fast",
+    max_tokens: int = 420,
+    temperature: float = 0.2,
+) -> str | None:
+    """One non-streaming JSON-mode completion for small structured features.
+
+    Unlike `stream_chat`, this path has no retrieval, memory or chat history: the
+    caller supplies both prompts and owns the schema. Failures return None so an
+    optional feature can degrade without breaking the page.
+    """
+    model_id = resolve_model(model)
+    payload = {
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
+        ],
+        "stream": False,
+        "temperature": temperature,
+        "response_format": {"type": "json_object"},
+        **_completion_params(model_id, max_tokens),
+    }
+    try:
+        async with _provider_client() as client:
+            res = await _post_with_fallback(client, model_id, payload, 30)
+    except httpx.HTTPError:
+        logger.warning("structured completion failed", extra={"error": "network"})
+        return None
+    if res is None or res.status_code != 200:
+        logger.warning(
+            "structured completion rejected",
+            extra={"status": getattr(res, "status_code", None)},
+        )
+        return None
+    try:
+        data = res.json()
+    except ValueError:
+        return None
+    content = (data.get("choices") or [{}])[0].get("message", {}).get("content", "")
+    return content.strip() or None
 
 
 async def stream_chat(
@@ -298,16 +521,15 @@ async def stream_chat(
     student_context_prompt: str | None = None,
 ) -> AsyncGenerator[str, None]:
     """
-    Stream chat completion from Groq. Yields SSE-formatted lines:
+    Stream chat completion from the configured provider. Yields SSE-formatted lines:
       data: {"token": "..."}       — for each text chunk
       data: {"done": true, ...}    — final message with validator metadata
 
-    Uses Groq for completion with behavior policy, optional memory, and optional RAG context.
+    Uses the configured OpenAI-compatible provider with behavior policy, optional memory, and optional RAG context.
     `student_context_prompt` is the rendered student slot (services/student_context.py);
     it goes only to fit_prompt, and `student_context_used` on the done frame says
     whether it survived trimming.
     """
-    api_key = _get_api_key()
     model_id = resolve_model(model)
     params = _resolve_params(behavior)
 
@@ -324,6 +546,9 @@ async def stream_chat(
     )
     # fit_prompt drops the slot last, so "supplied" is not "sent".
     student_context_used = bool(student_context_prompt) and not fitted.report.student_context_dropped
+    if sources and fitted.report.rag_tokens_dropped:
+        sources = sources_in_prompt(fitted.rag_prompt, sources)
+    available_citations = {str(number) for number in range(1, len(sources or []) + 1)}
     if fitted.report.trimmed:
         logger.info(
             "request trimmed to token budget",
@@ -352,66 +577,59 @@ async def stream_chat(
 
     async with _provider_client() as client:
         observability.mark("llm.request_sent")
-        async with _provider_stream(
-            client,
-            timeout=120,
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {api_key}",
-            },
-            json=body,
-        ) as res:
-            observability.mark("llm.headers")
-            observability.record("http_status", res.status_code)
-            if res.status_code != 200:
-                error_body = (await res.aread()).decode(errors="replace")
-                if res.status_code == 429:
-                    retry_after = _retry_after_seconds(res.headers)
-                    logger.warning(
-                        "Groq rate limited: %s", error_body,
-                        extra={"request_id": request_id, "retry_after": retry_after},
-                    )
-                    error = {"code": "rate_limited", "retry_after": retry_after}
-                else:
-                    logger.error(
-                        "Groq API error %s: %s", res.status_code, error_body,
-                        extra={"request_id": request_id},
-                    )
-                    error = f"Upstream model error ({res.status_code})"
-                yield f"data: {json.dumps({'error': error})}\n\n"
-                return
+        try:
+            async with _provider_stream(client, model_id, body, request_id) as res:
+                observability.mark("llm.headers")
+                observability.record("http_status", res.status_code)
 
-            citations = CitationStream()
-            buffer = ""
-            async for chunk in res.aiter_text():
-                buffer += chunk
-                lines = buffer.split("\n")
-                buffer = lines.pop()
+                citations = CitationStream()
+                buffer = ""
+                async for chunk in res.aiter_text():
+                    buffer += chunk
+                    lines = buffer.split("\n")
+                    buffer = lines.pop()
 
-                for line in lines:
-                    trimmed = line.strip()
-                    if not trimmed or not trimmed.startswith("data: "):
-                        continue
-                    data = trimmed[6:]
-                    if data == "[DONE]":
-                        continue
-                    try:
-                        parsed = json.loads(data)
-                        content = (parsed.get("choices") or [{}])[0].get("delta", {}).get("content")
-                        content = citations.feed(content) if content else ""
-                        if content:
-                            if not full_response:
-                                observability.mark("llm.first_token")
-                            full_response += content
-                            yield f"data: {json.dumps({'token': content})}\n\n"
-                    except json.JSONDecodeError:
-                        continue
+                    for line in lines:
+                        trimmed = line.strip()
+                        if not trimmed or not trimmed.startswith("data: "):
+                            continue
+                        data = trimmed[6:]
+                        if data == "[DONE]":
+                            continue
+                        try:
+                            parsed = json.loads(data)
+                            content = (parsed.get("choices") or [{}])[0].get("delta", {}).get("content")
+                            content = citations.feed(content) if content else ""
+                            if content:
+                                if not full_response:
+                                    observability.mark("llm.first_token")
+                                full_response += content
+                                yield f"data: {json.dumps({'token': content})}\n\n"
+                        except json.JSONDecodeError:
+                            continue
 
-            tail = citations.flush()
-            if tail:
-                full_response += tail
-                yield f"data: {json.dumps({'token': tail})}\n\n"
-            observability.mark("llm.last_token")
+                tail = citations.flush()
+                if tail:
+                    full_response += tail
+                    yield f"data: {json.dumps({'token': tail})}\n\n"
+                observability.mark("llm.last_token")
+        except ProviderError as exc:
+            observability.record("http_status", exc.status_code)
+            if exc.status_code == 429:
+                retry_after = _retry_after_seconds(exc.headers)
+                logger.warning(
+                    "LLM provider rate limited: %s", exc.body,
+                    extra={"request_id": request_id, "retry_after": retry_after},
+                )
+                error = {"code": "rate_limited", "retry_after": retry_after}
+            else:
+                logger.error(
+                    "LLM provider error %s: %s", exc.status_code, exc.body,
+                    extra={"request_id": request_id},
+                )
+                error = f"Upstream model error ({exc.status_code})"
+            yield f"data: {json.dumps({'error': error})}\n\n"
+            return
 
     # -- Post-generation validation ---
     validator_meta = {
@@ -431,7 +649,10 @@ async def stream_chat(
             try:
                 with observability.stage("repair"):
                     repaired = await _repair_response(result["repair_prompt"], model_id)
-                if repaired:
+                original_citations = set(citation_numbers(full_response)) & available_citations
+                if repaired and (
+                    not sources or set(citation_numbers(repaired)) == original_citations
+                ):
                     observability.record("repair_applied", 1)
                     full_response = repaired
                     validator_meta["repairs_applied"] = ["rewrite"]
@@ -449,11 +670,13 @@ async def stream_chat(
     if sources:
         # Per-answer citation count, so citation rate can be compared across
         # models.
-        citations_found = len(re.findall(r"\[\d+\]", full_response))
+        markers = citation_numbers(full_response)
+        citations_found = sum(number in available_citations for number in markers)
         observability.record("citations", citations_found)
+        observability.record("invalid_citations", len(markers) - citations_found)
         if full_response and not citations_found:
             logger.warning(
-                "RAG sources provided but no [N] citations found in response",
+                "RAG sources provided but no [N] citations point to a provided source",
                 extra={"request_id": request_id},
             )
 
@@ -480,32 +703,23 @@ async def rewrite_query_for_sjsu(question: str, audience: str | None = None) -> 
     original = (question or "").strip()
     if not original:
         return original
-    try:
-        api_key = _get_api_key()
-    except ValueError:
-        return original
+    payload = {
+        "messages": [
+            {"role": "system", "content": build_query_rewrite_prompt(audience)},
+            {"role": "user", "content": original},
+        ],
+        "stream": False,
+        "temperature": 0.2,
+        **_completion_params(MODEL_REWRITE, 60),
+    }
     try:
         async with _provider_client() as client:
-            res = await client.post(
-                GROQ_API_URL,
-                timeout=5,
-                headers={
-                    "Content-Type": "application/json",
-                    "Authorization": f"Bearer {api_key}",
-                },
-                json={
-                    "model": MODEL_REWRITE,
-                    "messages": [
-                        {"role": "system", "content": build_query_rewrite_prompt(audience)},
-                        {"role": "user", "content": original},
-                    ],
-                    "stream": False,
-                    "temperature": 0.2,
-                    **_completion_params(MODEL_REWRITE, 60),
-                },
-            )
-            if res.status_code != 200:
-                logger.warning("query rewrite returned %s; falling back", res.status_code)
+            res = await _post_with_fallback(client, MODEL_REWRITE, payload, 5)
+            if res is None or res.status_code != 200:
+                logger.warning(
+                    "query rewrite returned %s; falling back",
+                    getattr(res, "status_code", None),
+                )
                 return original
             data = res.json()
             rewritten = (
@@ -526,33 +740,24 @@ async def rewrite_query_for_sjsu(question: str, audience: str | None = None) -> 
 
 async def generate_title(user_message: str) -> str | None:
     """Generate a short chat title from the first user message."""
-    api_key = _get_api_key()
+    payload = {
+        "messages": [
+            {
+                "role": "system",
+                "content": (
+                    "Generate a short chat title (3-6 words, no quotes, no punctuation at the end) "
+                    "that summarizes the user's message. Reply with ONLY the title, nothing else."
+                ),
+            },
+            {"role": "user", "content": user_message},
+        ],
+        "stream": False,
+        "temperature": 0.4,
+        **_completion_params(MODEL_TITLE, 30),
+    }
     async with _provider_client() as client:
-        res = await client.post(
-            GROQ_API_URL,
-            timeout=15,
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {api_key}",
-            },
-            json={
-                "model": MODEL_TITLE,
-                "messages": [
-                    {
-                        "role": "system",
-                        "content": (
-                            "Generate a short chat title (3-6 words, no quotes, no punctuation at the end) "
-                            "that summarizes the user's message. Reply with ONLY the title, nothing else."
-                        ),
-                    },
-                    {"role": "user", "content": user_message},
-                ],
-                "stream": False,
-                "temperature": 0.4,
-                **_completion_params(MODEL_TITLE, 30),
-            },
-        )
-        if res.status_code != 200:
+        res = await _post_with_fallback(client, MODEL_TITLE, payload, 15)
+        if res is None or res.status_code != 200:
             return None
         data = res.json()
         title = (data.get("choices") or [{}])[0].get("message", {}).get("content", "").strip()

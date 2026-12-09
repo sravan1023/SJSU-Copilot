@@ -3,7 +3,7 @@ import { RegistrationApiError } from './lib/api';
 
 // Shared pieces of the Registration page: date helpers that treat
 // 'YYYY-MM-DD' as a calendar day (never shifted by the viewer's timezone),
-// and the small building blocks the three tabs have in common.
+// and shared Registration controls.
 
 const DAY_MS = 86_400_000;
 
@@ -12,7 +12,6 @@ export function parseDay(iso: string | null | undefined): Date | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso ?? '');
   return m ? new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))) : null;
 }
-
 function fmt(iso: string | null | undefined, opts: Intl.DateTimeFormatOptions): string {
   const d = parseDay(iso);
   return d ? d.toLocaleDateString('en-US', { ...opts, timeZone: 'UTC' }) : '';
@@ -105,39 +104,6 @@ export function Notice({
     >
       <div className="min-w-0 flex-1">{children}</div>
       {action}
-    </div>
-  );
-}
-
-/** A tear-off calendar leaf: month strip, day number, weekday. */
-export function DateTile({ iso, size = 'md' }: { iso: string | null; size?: 'md' | 'lg' }) {
-  const d = parseDay(iso);
-  if (!d) return null;
-  const lg = size === 'lg';
-  return (
-    <div
-      aria-hidden="true"
-      className={`${lg ? 'w-24' : 'w-[4.5rem]'} shrink-0 overflow-hidden rounded-md border border-rule bg-bg-surface text-center shadow-[0_1px_0_var(--rule)]`}
-    >
-      <div className="bg-brand py-1 text-[10.5px] font-semibold uppercase tracking-[0.16em] text-on-brand">
-        {fmt(iso, { month: 'short' })}
-      </div>
-      <div className={`font-display font-semibold leading-none text-text-primary ${lg ? 'pt-2.5 text-[46px]' : 'pt-2 text-[32px]'}`}>
-        {d.getUTCDate()}
-      </div>
-      <div className="pb-2 pt-1 text-[10.5px] font-semibold uppercase tracking-[0.14em] text-text-secondary">
-        {fmtWeekday(iso)}
-      </div>
-    </div>
-  );
-}
-
-/** Small section label with a hairline, used above lists. */
-export function SectionLabel({ children, aside }: { children: ReactNode; aside?: ReactNode }) {
-  return (
-    <div className="mb-1 flex items-end justify-between gap-4 border-b-[1.5px] border-rule pb-2">
-      <h3 className="font-display text-xl font-semibold text-text-primary">{children}</h3>
-      {aside}
     </div>
   );
 }

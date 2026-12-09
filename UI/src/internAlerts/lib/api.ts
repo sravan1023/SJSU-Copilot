@@ -1,3 +1,4 @@
+import { authedJsonHeaders } from '../../services/authToken';
 import { internAlertsSupabase } from './supabase';
 import type {
   BoardJob,
@@ -7,6 +8,7 @@ import type {
   JobsFeed,
 } from '../types/jobs';
 
+const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8000';
 const FRESH_DAYS = 14;
 const MAX_POSTING_AGE_DAYS = 730;
 const FEED_LIMIT = 2000;
@@ -53,6 +55,7 @@ interface BoardJobJson {
   desc_label?: string | null;
   desc_conf?: number | null;
   first_seen?: string | null;
+  description?: string | null;
 }
 
 interface BoardMetaJson {
@@ -61,7 +64,7 @@ interface BoardMetaJson {
   companies?: number;
 }
 
-const remoteJobs = new Map<string, BoardJob>();
+const remoteJobs = new Map<string, JobDetail>();
 
 function boardJobType(title: string): string {
   return /intern|co-op|coop/i.test(title) ? 'internship' : 'new_grad';
@@ -73,7 +76,7 @@ function boardRemote(location: string): string | null {
   return null;
 }
 
-function toBoardJob(job: BoardJobJson, generatedAt: string): BoardJob | null {
+function toBoardJob(job: BoardJobJson, generatedAt: string): JobDetail | null {
   const title = String(job.title || '').trim();
   const company = String(job.company || '').trim();
   const url = String(job.url || '').trim();
@@ -96,6 +99,7 @@ function toBoardJob(job: BoardJobJson, generatedAt: string): BoardJob | null {
     fetched_at: generatedAt,
     apply_url: url,
     source_name: "Rishith's Job Board",
+    description: typeof job.description === 'string' ? job.description.trim() || null : null,
   };
 }
 
@@ -111,7 +115,7 @@ async function fetchBoardFeed(): Promise<JobsFeed> {
   const generatedAt = meta.generated_at || new Date().toISOString();
   const jobs = rawJobs
     .map((job) => toBoardJob(job, generatedAt))
-    .filter((job): job is BoardJob => Boolean(job));
+    .filter((job): job is JobDetail => Boolean(job));
   remoteJobs.clear();
   for (const job of jobs) remoteJobs.set(job.id, job);
   return {
@@ -176,29 +180,30 @@ export async function fetchInternJobs(): Promise<JobsFeed> {
 }
 
 /** Descriptions are fetched one at a time so the feed stays small. */
-export async function fetchJobDetail(id: string): Promise<JobDetail | null> {
+export async function fetchJobDetail(job: BoardJob, signal?: AbortSignal): Promise<JobDetail | null> {
+  const { id } = job;
   if (!id) return null;
-  if (remoteJobs.has(id)) {
-    return { ...remoteJobs.get(id)!, description: null };
+  let detail = remoteJobs.get(id) ?? { ...job, description: null };
+  if (id !== job.apply_url) {
+    const { data, error } = await internAlertsSupabase
+      .from('job_listings')
+      .select(`${FEED_SELECT},description`)
+      .eq('id', id)
+      .maybeSingle<JobDetail>();
+    if (error) throw new Error(`Failed to fetch role details: ${error.message}`);
+    if (data) detail = data;
   }
-  if (remoteJobs.size === 0) {
-    try {
-      await fetchBoardFeed();
-      if (remoteJobs.has(id)) return { ...remoteJobs.get(id)!, description: null };
-    } catch {
-      // Fall through to the database feed.
-    }
-  }
-  const { data, error } = await internAlertsSupabase
-    .from('job_listings')
-    .select(`${FEED_SELECT},description`)
-    .eq('id', id)
-    .maybeSingle<JobDetail>();
-
-  if (error) {
-    throw new Error(`Failed to fetch role details: ${error.message}`);
-  }
-  return data ?? null;
+  if (detail.description?.trim() || signal?.aborted) return detail;
+  const headers = await authedJsonHeaders();
+  const response = await fetch(`${API_BASE}/api/jobs/description`, {
+    method: 'POST',
+    headers,
+    signal,
+    body: JSON.stringify({ url: detail.apply_url }),
+  })
+    .catch(() => null);
+  const description = response?.ok ? (await response.json().catch(() => null))?.description : null;
+  return { ...detail, description: typeof description === 'string' ? description : null };
 }
 
 export interface RefreshStart {
@@ -231,4 +236,49 @@ export async function fetchInternJobsStatus(): Promise<JobRefreshStatus> {
     error: null,
     result: { fetched: meta.listed || 0, ranAt: meta.generated_at },
   };
+}
+
+export interface JobFitResult {
+  verdict: string;
+  strengths: string[];
+  gaps: string[];
+  next_step: string;
+}
+
+export interface JobFitInput {
+  title: string;
+  company: string;
+  location: string;
+  tags: string[];
+  resume_brief: string;
+}
+
+/** On-demand AI fit read; the endpoint is account-only and rate-limited. */
+export async function fetchJobFit(input: JobFitInput): Promise<JobFitResult> {
+  const response = await fetch(`${API_BASE}/api/jobs/fit`, {
+    method: 'POST',
+    headers: await authedJsonHeaders(),
+    body: JSON.stringify(input),
+  });
+  if (!response.ok) {
+    let detail = `AI fit request failed (${response.status})`;
+    try {
+      const body = (await response.json()) as { detail?: unknown };
+      if (typeof body.detail === 'string') detail = body.detail;
+    } catch {
+      // Keep the status-based message.
+    }
+    throw new Error(detail);
+  }
+  const body = (await response.json()) as { fit?: JobFitResult };
+  if (
+    !body.fit ||
+    typeof body.fit.verdict !== 'string' ||
+    !Array.isArray(body.fit.strengths) ||
+    !Array.isArray(body.fit.gaps) ||
+    typeof body.fit.next_step !== 'string'
+  ) {
+    throw new Error('AI fit returned an unexpected response');
+  }
+  return body.fit;
 }

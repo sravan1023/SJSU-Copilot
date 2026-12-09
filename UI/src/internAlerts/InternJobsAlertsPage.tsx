@@ -1,21 +1,20 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  Bookmark,
-  CalendarCheck,
   ChevronDown,
+  LayoutGrid,
+  List,
   RefreshCw,
   Search,
-  Send,
-  Sparkles,
+  SlidersHorizontal,
   X,
 } from 'lucide-react';
 import ServiceHeader from '../components/ServiceHeader';
 import ApplicationsBoard from './components/ApplicationsBoard';
-import ApplicationsTable from './components/ApplicationsTable';
-import JobDetailPanel, { type PrepMode } from './components/JobDetailPanel';
+import ApplicationsTable, { RecentApplications } from './components/ApplicationsTable';
+import JobDetailPanel from './components/JobDetailPanel';
 import JobList from './components/JobList';
 import JobMatchCard from './components/JobMatchCard';
-import PipelineRail, { type NextAction, type PipelineCounts } from './components/PipelineRail';
+import { type PipelineCounts } from './components/PipelineRail';
 import {
   fetchInternJobs,
   fetchInternJobsStatus,
@@ -26,7 +25,6 @@ import {
   isNewJob,
   jobKey,
   loadTracked,
-  plainText,
   saveTracked,
   updatedText,
   type TrackMap,
@@ -35,16 +33,23 @@ import {
 } from './lib/jobDisplay';
 import type { BoardJob, JobDetail } from './types/jobs';
 import { internAlertsSupabase } from './lib/supabase';
-import { buildResumeProfile, scoreJob, type ResumeProfile } from './lib/resumeMatch';
+import {
+  buildResumeProfile,
+  explainJobMatch,
+  scoreJob,
+  updateMatchCorpus,
+  type ResumeProfile,
+} from './lib/resumeMatch';
 
 interface InternJobsAlertsPageProps {
   onBack: () => void;
-  onPrepJob?: (prompt: string) => void;
+  onOpenResume?: () => void;
   userName?: string;
   major?: string;
 }
 
 type DashboardTab = 'for-you' | 'all' | 'applications';
+const TOP_MATCH_TONES = ['blue', 'green', 'gold'] as const;
 
 const CATEGORY_DEFINITIONS = [
   { label: 'Software Engineering', keywords: ['software', 'developer', 'frontend', 'backend', 'full stack', 'full-stack', 'mobile', 'swe', 'site reliability'] },
@@ -153,33 +158,12 @@ function interestsForMajor(major: string): string[] {
 
 const matches = (job: BoardJob, re: RegExp) => re.test(job.title || '') || re.test(job.company || '');
 
-function categoriesFor(job: BoardJob): string[] {
-  return MATCHERS.filter((matcher) => matches(job, matcher.re)).map((matcher) => matcher.label);
+function matchesSearch(job: BoardJob, needle: string): boolean {
+  return !needle || [job.title, job.company, job.location, job.salary, ...(job.tags ?? [])].join(' ').toLowerCase().includes(needle);
 }
 
-function buildPrepPrompt(job: BoardJob, detail: JobDetail | null, mode: PrepMode): string {
-  const location = job.location || detail?.location || 'Not listed';
-  const description = detail?.description ? plainText(detail.description) : '';
-  const areas = categoriesFor(job);
-  const brief = [
-    `Role: ${job.title}`,
-    `Company: ${job.company}`,
-    `Location: ${location}`,
-    areas.length > 0 ? `Role area: ${areas.slice(0, 2).join(', ')}` : '',
-    job.apply_url ? `Posting: ${job.apply_url}` : '',
-    description ? `\nJob description:\n${description.slice(0, 3500)}` : '',
-  ]
-    .filter(Boolean)
-    .join('\n');
-
-  const ask =
-    mode === 'cover'
-      ? 'Draft a cover letter for this role. Keep it under 250 words, specific to the company and role, and in my voice. Use my notes only if they are relevant. Do not invent experience or skills.'
-      : mode === 'resume'
-        ? 'Rewrite three resume bullets to match this role. Use only experience I have listed or that appears in my notes; if you need details, ask me first. Keep each bullet under 30 words and lead with impact.'
-        : 'Help me prepare for an interview for this role. Give me six likely questions with a short outline for each answer, plus three questions to ask the interviewer.';
-
-  return `${ask}\n\n${brief}`;
+function categoriesFor(job: BoardJob): string[] {
+  return MATCHERS.filter((matcher) => matches(job, matcher.re)).map((matcher) => matcher.label);
 }
 
 function FilterChip({
@@ -203,43 +187,6 @@ function FilterChip({
       }`}
     >
       {children}
-    </button>
-  );
-}
-
-function StatTile({
-  label,
-  value,
-  hint,
-  icon,
-  tone,
-  onClick,
-}: {
-  label: string;
-  value: number;
-  hint: string;
-  icon: ReactNode;
-  tone: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="flex items-start gap-3 rounded-2xl border border-border-color bg-bg-surface p-4 text-left transition-colors hover:border-text-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-    >
-      <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${tone}`}>
-        {icon}
-      </span>
-      <span className="min-w-0">
-        <span className="block text-[10px] font-semibold uppercase tracking-[0.12em] text-text-secondary">
-          {label}
-        </span>
-        <span className="mt-0.5 block font-display text-[24px] font-semibold leading-none text-text-primary">
-          {value}
-        </span>
-        <span className="mt-1 block text-[10.5px] leading-snug text-text-secondary">{hint}</span>
-      </span>
     </button>
   );
 }
@@ -272,8 +219,7 @@ function EmptyState({
 
 export default function InternJobsAlertsPage({
   onBack,
-  onPrepJob,
-  userName = '',
+  onOpenResume,
   major = '',
 }: InternJobsAlertsPageProps) {
   const [jobs, setJobs] = useState<BoardJob[]>([]);
@@ -292,11 +238,16 @@ export default function InternJobsAlertsPage({
   const [query, setQuery] = useState('');
   const [newOnly, setNewOnly] = useState(false);
   const [remoteOnly, setRemoteOnly] = useState(false);
+  const [excludeQuery, setExcludeQuery] = useState('');
+  const [sortBy, setSortBy] = useState<'match' | 'newest'>('newest');
+  const [applicationsView, setApplicationsView] = useState<'board' | 'table'>('board');
+  const [showAllCategories, setShowAllCategories] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [tracked, setTracked] = useState<TrackMap>(() => loadTracked());
   const [activeJob, setActiveJob] = useState<BoardJob | null>(null);
+  const [autoAnalyzeJobId, setAutoAnalyzeJobId] = useState<string | null>(null);
   const [detail, setDetail] = useState<JobDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
-  const [detailError, setDetailError] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [checking, setChecking] = useState(false);
@@ -342,6 +293,18 @@ export default function InternJobsAlertsPage({
     [jobs],
   );
 
+  const sortedCategories = useMemo(
+    () =>
+      [...categories]
+        .filter((entry) => entry.count > 0)
+        .sort((a, b) => b.count - a.count),
+    [categories],
+  );
+  const visibleCategories = showAllCategories
+    ? sortedCategories
+    : sortedCategories.slice(0, 7);
+
+
   const newCount = useMemo(() => jobs.filter(isNewJob).length, [jobs]);
   const remoteCount = useMemo(
     () => jobs.filter((job) => job.remote_status === 'remote').length,
@@ -354,9 +317,13 @@ export default function InternJobsAlertsPage({
     ? null
     : Math.floor((Date.now() - lastFetchedMs) / 86_400_000);
   const isStale = staleDays !== null && staleDays > 3;
+  const excludedTerms = useMemo(() => excludeQuery.split(',').map((term) => term.trim().toLowerCase()).filter(Boolean), [excludeQuery]);
+  const allowedJobs = useMemo(() => jobs.filter((job) =>
+    !excludedTerms.some((term) => `${job.title} ${job.company}`.toLowerCase().includes(term)),
+  ), [jobs, excludedTerms]);
 
   const filteredJobs = useMemo(() => {
-    let list = jobs;
+    let list = allowedJobs;
     if (selectedCategory) {
       const matcher = MATCHERS.find((entry) => entry.label === selectedCategory);
       if (matcher) list = list.filter((job) => matches(job, matcher.re));
@@ -364,17 +331,19 @@ export default function InternJobsAlertsPage({
     if (newOnly) list = list.filter(isNewJob);
     if (remoteOnly) list = list.filter((job) => job.remote_status === 'remote');
     const needle = query.trim().toLowerCase();
-    if (needle) {
-      list = list.filter((job) =>
-        [job.title, job.company, job.location || '', job.salary || '', ...(job.tags || [])].some(
-          (value) => value.toLowerCase().includes(needle),
-        ),
-      );
-    }
-    return list;
-  }, [jobs, selectedCategory, newOnly, remoteOnly, query]);
+    if (needle) list = list.filter((job) => matchesSearch(job, needle));
+    const postedTime = (job: BoardJob) =>
+      Date.parse(job.posted_date || job.fetched_at) || 0;
+    return [...list].sort((a, b) => {
+      if (sortBy === 'match' && resumeProfile) {
+        const diff = (scoreJob(b, resumeProfile) ?? -1) - (scoreJob(a, resumeProfile) ?? -1);
+        if (diff !== 0) return diff;
+      }
+      return postedTime(b) - postedTime(a);
+    });
+  }, [allowedJobs, selectedCategory, newOnly, remoteOnly, query, sortBy, resumeProfile]);
 
-  const hasFilters = Boolean(query.trim() || selectedCategory || newOnly || remoteOnly);
+  const hasFilters = Boolean(query.trim() || selectedCategory || newOnly || remoteOnly || excludedTerms.length);
   const roleCountLabel =
     totalRoles > jobs.length + 50
       ? `${jobs.length.toLocaleString()}+`
@@ -383,18 +352,16 @@ export default function InternJobsAlertsPage({
 
   useEffect(() => {
     setVisibleCount(200);
-  }, [query, selectedCategory, newOnly, remoteOnly, tab]);
+  }, [query, excludeQuery, selectedCategory, newOnly, remoteOnly, sortBy, tab]);
 
   const clearFilters = () => {
     setQuery('');
+    setExcludeQuery('');
     setSelectedCategory(null);
     setNewOnly(false);
     setRemoteOnly(false);
   };
-  const openAllRoles = () => {
-    clearFilters();
-    setTab('all');
-  };
+  const openAllRoles = () => setTab('all');
   const toggleInterest = (id: string) => {
     interestsDirty.current = true;
     setInterests((current) =>
@@ -462,14 +429,18 @@ export default function InternJobsAlertsPage({
 
   const topMatches = useMemo(() => {
     const preferred = new Set(preferredCategories.slice(0, 3));
-    const pool = jobs.filter((job) => {
+    const needle = query.trim().toLowerCase();
+    const pool = allowedJobs.filter((job) => {
       const status = tracked[jobKey(job)]?.status;
-      return (
-        !passed.has(job.id) &&
-        status !== 'applied' &&
-        status !== 'interviewing' &&
-        status !== 'offer'
-      );
+      if (
+        passed.has(job.id) ||
+        status === 'applied' ||
+        status === 'interviewing' ||
+        status === 'offer'
+      ) {
+        return false;
+      }
+      return matchesSearch(job, needle);
     });
     const score = (job: BoardJob) => {
       const areas = categoriesFor(job);
@@ -498,9 +469,9 @@ export default function InternJobsAlertsPage({
       picked.push(job);
       seenCategories.add(primary);
       seenCompanies.add(job.company);
-      if (picked.length === 4) break;
+      if (picked.length === TOP_MATCH_TONES.length) break;
     }
-    if (picked.length < 4) {
+    if (picked.length < TOP_MATCH_TONES.length) {
       const usedCategories = new Set(
         picked.map((job) => categoriesFor(job)[0] || 'Other'),
       );
@@ -510,68 +481,27 @@ export default function InternJobsAlertsPage({
         if (usedCategories.has(primary)) continue;
         picked.push(job);
         usedCategories.add(primary);
-        if (picked.length === 4) break;
+        if (picked.length === TOP_MATCH_TONES.length) break;
       }
     }
-    if (picked.length < 4) {
+    if (picked.length < TOP_MATCH_TONES.length) {
       for (const job of sorted) {
         if (picked.some((entry) => entry.id === job.id)) continue;
         picked.push(job);
-        if (picked.length === 4) break;
+        if (picked.length === TOP_MATCH_TONES.length) break;
       }
     }
-    return picked;
-  }, [jobs, tracked, preferredCategories, interestCategories, passed, resumeProfile]);
-
-  const topMatchIds = useMemo(() => new Set(topMatches.map((job) => job.id)), [topMatches]);
-
-  const newJobs = useMemo(() => {
-    const pool = jobs.filter((job) => isNewJob(job) && !topMatchIds.has(job.id));
-    const relevant =
-      interestCategories.size > 0
-        ? pool.filter((job) =>
-            categoriesFor(job).some((area) => interestCategories.has(area)),
-          )
-        : pool;
-    return relevant.slice(0, 4);
-  }, [jobs, topMatchIds, interestCategories]);
-
-  const nextAction: NextAction | null = useMemo(() => {
-    if (trackedEntries.length === 0) return null;
-    const { job, record } = trackedEntries[0];
-    const text =
-      record.status === 'offer'
-        ? 'Review your offer.'
-        : record.status === 'interviewing'
-          ? 'Prep for your interview.'
-          : record.status === 'applied'
-            ? 'Follow up on your application.'
-            : 'Finish your application.';
-    return { job, record, text };
-  }, [trackedEntries]);
-
-  const whyThisRole = (job: BoardJob) => {
-    const areas = categoriesFor(job);
-    const matchedArea = areas.find((area) => interestCategories.has(area));
-    const preferred = preferredCategories.find((category) => areas.includes(category));
-    const bits: string[] = [];
-    if (matchedArea) {
-      bits.push(`In your fields: ${matchedArea}.`);
-    } else if (preferred) {
-      bits.push(`Because you've been looking at ${preferred.toLowerCase()} roles.`);
-    } else if (areas.length > 0) {
-      bits.push(`${areas.slice(0, 2).join(' · ')}.`);
-    }
-    if (isNewJob(job)) bits.push('New this week.');
-    if (bits.length === 0) bits.push('Fresh from the employer board.');
-    return bits.join(' ');
-  };
-
-  const hour = new Date().getHours();
-  const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+    const postedTime = (job: BoardJob) =>
+      Date.parse(job.posted_date || job.fetched_at) || 0;
+    return picked.sort((a, b) => {
+      const diff =
+        (scoreJob(b, resumeProfile) ?? -1) - (scoreJob(a, resumeProfile) ?? -1);
+      if (diff !== 0) return diff;
+      return postedTime(b) - postedTime(a);
+    });
+  }, [allowedJobs, tracked, preferredCategories, interestCategories, passed, resumeProfile, query]);
 
   const activeRecord = activeJob ? tracked[jobKey(activeJob)] ?? null : null;
-  const activeCategories = activeJob ? categoriesFor(activeJob) : [];
 
   const loadFeed = async (isMounted?: () => boolean) => {
     setLoading(true);
@@ -580,6 +510,7 @@ export default function InternJobsAlertsPage({
       const feed = await fetchInternJobs();
       if (isMounted && !isMounted()) return;
       setJobs(feed.jobs);
+      updateMatchCorpus(feed.jobs);
       setTotalRoles(feed.total);
       setLastFetchedAt(feed.lastFetchedAt);
     } catch (loadError) {
@@ -616,7 +547,7 @@ export default function InternJobsAlertsPage({
         setResumeProfile(buildResumeProfile(data.content));
         setResumeReady(true);
       } catch {
-        // A missing resume just leaves the match rings empty.
+        // Job matching remains available through the feed and field preferences.
       }
     })();
     return () => {
@@ -664,36 +595,31 @@ export default function InternJobsAlertsPage({
     const jobId = activeJob.id;
     if (!jobId) {
       setDetail(null);
-      setDetailError('');
       setDetailLoading(false);
       return;
     }
     if (detailCache.current.has(jobId)) {
       setDetail(detailCache.current.get(jobId) ?? null);
-      setDetailError('');
       setDetailLoading(false);
       return;
     }
 
-    let cancelled = false;
+    const controller = new AbortController();
     setDetail(null);
-    setDetailError('');
     setDetailLoading(true);
-    fetchJobDetail(jobId)
+    fetchJobDetail(activeJob, controller.signal)
       .then((next) => {
-        if (cancelled) return;
-        detailCache.current.set(jobId, next);
+        if (controller.signal.aborted) return;
+        if (next?.description) detailCache.current.set(jobId, next);
         setDetail(next);
       })
-      .catch(() => {
-        if (!cancelled) setDetailError('detail-unavailable');
-      })
+      .catch(() => { /* The drawer can link to the original posting. */ })
       .finally(() => {
-        if (!cancelled) setDetailLoading(false);
+        if (!controller.signal.aborted) setDetailLoading(false);
       });
 
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [activeJob]);
 
@@ -723,11 +649,13 @@ export default function InternJobsAlertsPage({
     });
   };
 
-  const openJob = (job: BoardJob) => {
+  const openJob = (job: BoardJob, autoAnalyze = false) => {
+    setAutoAnalyzeJobId(autoAnalyze ? job.id : null);
     setActiveJob(job);
     setDetail(null);
-    setDetailError('');
   };
+
+  const openJobWithAi = (job: BoardJob) => openJob(job, true);
 
   const checkForNewRoles = async () => {
     if (checking) return;
@@ -762,10 +690,10 @@ export default function InternJobsAlertsPage({
     }
   };
 
-  const tabs: Array<{ id: DashboardTab; label: string; count?: number }> = [
+  const tabs: Array<{ id: DashboardTab; label: string }> = [
     { id: 'for-you', label: 'For you' },
-    { id: 'all', label: 'All roles', count: totalRoles || jobs.length },
-    { id: 'applications', label: 'My applications', count: trackedJobs.length },
+    { id: 'all', label: 'Browse jobs' },
+    { id: 'applications', label: 'Applications' },
   ];
 
   const wrap = 'mx-auto w-full max-w-5xl px-5 md:px-10';
@@ -776,62 +704,15 @@ export default function InternJobsAlertsPage({
       className="flex h-full min-h-0 min-w-0 w-full flex-col bg-bg-main text-text-primary transition-colors duration-300"
     >
       <header className="border-b border-border-color">
-        <div className={`${wrap} pt-5`}>
+        <div className={`${wrap} pt-5 [&_[role=tablist]]:overflow-y-hidden [&_[role=tablist]]:border-b-0`}>
           <ServiceHeader
             onBack={onBack}
-            kicker="San José State · Services"
+            kicker={null}
             title="Job Board"
             titleId="ia-heading"
-            description={
-              <>
-                <span className="sm:hidden">Early-career roles from employer job boards.</span>
-                <span className="hidden sm:inline">
-                  Internships, co-ops and new-grad roles from employer job boards. Find the ones
-                  worth your time, then save or track them here.
-                </span>
-              </>
-            }
-            meta={
-              <>
-                <span className="font-medium text-text-primary">{roleCountLabel} roles</span>
-                {newCount > 0 && (
-                  <>
-                    {' · '}
-                    <span className="font-medium text-text-primary">{newCount} new</span>
-                  </>
-                )}
-                {updated && <> · checked {updated}</>}
-                {' · '}
-                <span>Rishith&apos;s Job Board</span>
-                {isStale && (
-                  <span className="mt-1 flex items-center gap-1.5 text-[12px]">
-                    <span className="inline-block h-1.5 w-1.5 rounded-full bg-sjsu-gold" aria-hidden="true" />
-                    This feed hasn&apos;t been checked in a few days. Run a check to refresh it.
-                  </span>
-                )}
-                {checkNote && (
-                  <span className="mt-1 block text-[12px]" aria-live="polite">
-                    {checkNote}
-                  </span>
-                )}
-              </>
-            }
-            actions={
-              <button
-                type="button"
-                onClick={checkForNewRoles}
-                disabled={checking}
-                className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border-color bg-bg-surface px-3 text-[12px] font-medium text-text-primary transition-colors hover:border-text-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
-              >
-                <RefreshCw size={13} aria-hidden="true" className={checking ? 'animate-spin' : ''} />
-                {checking ? 'Checking…' : 'Check for new roles'}
-              </button>
-            }
             tabs={tabs.map((item) => ({
               id: item.id,
               label: item.label,
-              count: item.count,
-              dot: item.id === 'for-you' && newCount > 0,
               active: tab === item.id,
               onClick: () => setTab(item.id),
             }))}
@@ -841,7 +722,7 @@ export default function InternJobsAlertsPage({
       </header>
 
       <div className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
-        <div className={`${wrap} py-8`}>
+        <div className={`${wrap} py-6`}>
           {error && (
             <div role="alert" className="mb-6 border-l-2 border-danger bg-danger-soft px-4 py-3 text-sm text-danger">
               {error}
@@ -861,242 +742,94 @@ export default function InternJobsAlertsPage({
                 </div>
               ))}
             </div>
-          ) : jobs.length === 0 && tab !== 'applications' ? (
+          ) : jobs.length === 0 && tab === 'all' ? (
             <EmptyState
               title="No live roles in the feed yet."
               body="The board reads current internship postings from employer job boards. Run a check to look for roles."
               action={{ label: 'Check for new roles', onClick: checkForNewRoles }}
             />
           ) : tab === 'for-you' ? (
-            <div className="space-y-8">
-              <div>
-                <p className="kicker">For you</p>
-                <h3 className="mt-1 font-display text-[28px] font-semibold leading-tight tracking-tight text-text-primary">
-                  {userName ? `${greeting}, ${userName}.` : `${greeting}.`}
-                </h3>
-                <p className="mt-1 max-w-2xl text-[14px] leading-relaxed text-text-secondary">
-                  {newCount > 0
-                    ? `${newCount} new roles since the last check.`
-                    : 'Fresh roles from employer job boards.'}{' '}
-                  {interests.length > 0
-                    ? 'Showing roles in your fields.'
-                    : 'A mix of the newest roles across fields.'}
-                </p>
-                <div className="mt-4 flex flex-wrap items-center gap-2">
-                  <span className="kicker">Show me</span>
-                  <button
-                    type="button"
-                    onClick={clearInterests}
-                    aria-pressed={interests.length === 0}
-                    className={`${INTEREST_CHIP} ${
-                      interests.length === 0
-                        ? 'border-primary bg-primary-soft text-primary'
-                        : 'border-border-color bg-bg-surface text-text-secondary hover:border-text-secondary hover:text-text-primary'
-                    }`}
-                  >
-                    All fields
+            <div className="space-y-7">
+              <form role="search" className="relative" onSubmit={(event) => { event.preventDefault(); openAllRoles(); }}>
+                <Search size={17} aria-hidden="true" className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-text-secondary" />
+                <label htmlFor="dashboard-search" className="sr-only">Search jobs</label>
+                <input
+                  id="dashboard-search"
+                  type="search"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder="Search by role, company or location"
+                  className="h-11 w-full rounded-lg border border-border-color bg-bg-surface pl-10 pr-10 text-sm placeholder:text-text-secondary [&::-webkit-search-cancel-button]:appearance-none"
+                />
+                {query && (
+                  <button type="button" onClick={() => setQuery('')} aria-label="Clear search"
+                    className="absolute right-1.5 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-md text-text-secondary hover:bg-bg-hover">
+                    <X size={15} aria-hidden="true" />
                   </button>
-                  {INTEREST_GROUPS.map((group) => {
-                    const active = interests.includes(group.id);
-                    return (
-                      <button
-                        key={group.id}
-                        type="button"
-                        onClick={() => toggleInterest(group.id)}
-                        aria-pressed={active}
-                        className={`${INTEREST_CHIP} ${
-                          active
-                            ? 'border-primary bg-primary-soft text-primary'
-                            : 'border-border-color bg-bg-surface text-text-secondary hover:border-text-secondary hover:text-text-primary'
-                        }`}
-                      >
-                        {group.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                <StatTile
-                  label="New this week"
-                  value={newCount}
-                  hint="Fresh postings"
-                  icon={<Sparkles size={16} aria-hidden="true" />}
-                  tone="bg-gold-soft text-text-primary"
-                  onClick={() => {
-                    clearFilters();
-                    setTab('all');
-                    setNewOnly(true);
-                  }}
-                />
-                <StatTile
-                  label="Saved"
-                  value={pipelineCounts.saved}
-                  hint="Roles to revisit"
-                  icon={<Bookmark size={16} aria-hidden="true" />}
-                  tone="bg-primary-soft text-primary"
-                  onClick={() => setTab('applications')}
-                />
-                <StatTile
-                  label="Applied"
-                  value={pipelineCounts.applied}
-                  hint="Waiting to hear"
-                  icon={<Send size={16} aria-hidden="true" />}
-                  tone="bg-bg-hover text-text-secondary"
-                  onClick={() => setTab('applications')}
-                />
-                <StatTile
-                  label="Interviewing"
-                  value={pipelineCounts.interviewing}
-                  hint="In conversation"
-                  icon={<CalendarCheck size={16} aria-hidden="true" />}
-                  tone="bg-success-soft text-success"
-                  onClick={() => setTab('applications')}
-                />
-              </div>
+                )}
+              </form>
 
               <section aria-labelledby="top-matches">
-                <div className="flex flex-wrap items-end justify-between gap-3">
-                  <div>
-                    <p className="kicker">Top matches</p>
-                    <h3
-                      id="top-matches"
-                      className="mt-1 font-display text-[24px] font-semibold leading-tight tracking-tight text-text-primary"
-                    >
-                      Top job matches
-                    </h3>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={openAllRoles}
-                    className="text-[13px] font-medium text-primary hover:underline"
-                  >
-                    All roles →
-                  </button>
+                <div className="mb-2.5 flex items-baseline justify-between gap-3">
+                  <h2 id="top-matches" className="text-[17px] font-semibold tracking-tight">Top matches</h2>
+                  <button type="button" onClick={openAllRoles} className="shrink-0 text-sm font-medium text-primary hover:underline">Browse jobs</button>
                 </div>
-
-                {topMatches.length > 0 ? (
-                  <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                    {topMatches.map((job) => (
+                {topMatches.length ? (
+                  <div className="grid gap-3 lg:grid-cols-3">
+                    {topMatches.map((job, index) => (
                       <JobMatchCard
                         key={job.id}
                         job={job}
-                        tracked={tracked[jobKey(job)] ?? null}
-                        match={scoreJob(job, resumeProfile)}
+                        tone={TOP_MATCH_TONES[index]}
+                        saved={Boolean(tracked[jobKey(job)])}
                         onOpen={() => openJob(job)}
-                        onPass={() =>
-                          setPassed((current) => {
-                            const next = new Set(current);
-                            next.add(job.id);
-                            return next;
-                          })
-                        }
-                        onApply={() => window.open(job.apply_url, '_blank', 'noopener,noreferrer')}
+                        onToggleSaved={() => toggleSaved(job)}
                       />
                     ))}
                   </div>
                 ) : (
-                  <div className="mt-4 rounded-2xl border border-dashed border-border-color bg-bg-surface px-6 py-10 text-center">
-                    <p className="font-display text-lg font-semibold text-text-primary">
-                      You&apos;ve seen the top picks.
-                    </p>
-                    <p className="mx-auto mt-1 max-w-md text-[13px] leading-relaxed text-text-secondary">
-                      Saved and applied roles are waiting in My applications.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => setTab('applications')}
-                      className="mt-3 text-sm font-medium text-primary hover:underline"
-                    >
-                      Open My applications
-                    </button>
-                  </div>
+                  <p className="border-t border-border-color py-4 text-sm text-text-secondary">
+                    {jobs.length ? 'No recommendations for this search. Browse jobs to see all results.' : 'No job listings are available yet.'}
+                  </p>
                 )}
               </section>
 
-              <ApplicationsTable
-                entries={trackedEntries}
-                resumeReady={resumeReady}
-                onOpen={openJob}
-                onOpenTracker={() => setTab('applications')}
-              />
+              <RecentApplications entries={trackedEntries} onOpen={openJob} onOpenTracker={() => setTab('applications')} />
+            </div>
 
-              <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
-                <div className="space-y-8">
-                  <section aria-labelledby="new-this-week">
-                    <div className="flex flex-wrap items-end justify-between gap-3">
-                      <div>
-                        <p className="kicker">New this week</p>
-                        <h3
-                          id="new-this-week"
-                          className="mt-1 font-display text-[22px] font-semibold leading-tight tracking-tight text-text-primary"
+          ) : tab === 'all' ? (
+            <div className="grid gap-6 lg:grid-cols-[15rem_minmax(0,1fr)]">
+              <aside className="lg:sticky lg:top-6 lg:self-start">
+                <div className="rounded-2xl border border-border-color bg-bg-surface p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-text-secondary">
+                      <SlidersHorizontal size={12} aria-hidden="true" />
+                      Filters
+                    </p>
+                    <div className="flex items-center gap-2">
+                      {hasFilters && (
+                        <button
+                          type="button"
+                          onClick={clearFilters}
+                          className="text-[10.5px] font-medium text-primary hover:underline"
                         >
-                          {interestCategories.size > 0
-                            ? 'New in your fields'
-                            : 'Fresh from employer boards'}
-                        </h3>
-                      </div>
+                          Clear all
+                        </button>
+                      )}
                       <button
                         type="button"
-                        onClick={openAllRoles}
-                        className="text-[13px] font-medium text-primary hover:underline"
+                        onClick={() => setFiltersOpen((value) => !value)}
+                        aria-expanded={filtersOpen}
+                        className="inline-flex h-6 items-center rounded-full border border-border-color px-2 text-[10px] font-medium text-text-secondary lg:hidden"
                       >
-                        Browse all {jobs.length}
+                        {filtersOpen ? 'Hide' : 'Show'}
                       </button>
                     </div>
+                  </div>
 
-                    {newJobs.length > 0 ? (
-                      <div className="mt-3">
-                        <JobList
-                          jobs={newJobs}
-                          tracked={tracked}
-                          onOpen={openJob}
-                          onToggleSaved={toggleSaved}
-                        />
-                      </div>
-                    ) : (
-                      <p className="mt-3 rounded-xl border border-dashed border-border-color px-4 py-6 text-center text-[13px] text-text-secondary">
-                        {interestCategories.size > 0
-                          ? 'No new roles in these fields this week. Try another field or browse all roles.'
-                          : 'No new roles this week. Check again later or browse all roles.'}
-                      </p>
-                    )}
-                  </section>
-
-                  <section className="rounded-2xl border border-border-color bg-bg-surface p-5">
-                    <p className="kicker">Search all roles</p>
-                    <p className="mt-2 text-[14px] leading-relaxed text-text-secondary">
-                      Looking for a specific company, location or role family? The full feed has
-                      search, category and remote filters.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={openAllRoles}
-                      className="mt-3 text-sm font-medium text-primary hover:underline"
-                    >
-                      Open All roles →
-                    </button>
-                  </section>
-                </div>
-
-                <PipelineRail
-                  counts={pipelineCounts}
-                  recent={trackedEntries}
-                  nextAction={nextAction}
-                  onOpen={openJob}
-                  onViewAll={() => setTab('applications')}
-                  onBrowse={openAllRoles}
-                />
-              </div>
-            </div>
-          ) : tab === 'all' ? (
-            <div>
-              <div className="rounded-2xl border border-border-color bg-bg-surface p-4">
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="relative w-full min-w-0 sm:w-auto sm:max-w-xs sm:flex-1">
+                  <div className="relative mt-3">
                     <Search
-                      size={15}
+                      size={14}
                       aria-hidden="true"
                       className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-text-secondary"
                     />
@@ -1108,8 +841,8 @@ export default function InternJobsAlertsPage({
                       type="search"
                       value={query}
                       onChange={(event) => setQuery(event.target.value)}
-                      placeholder="Search role, company or place"
-                      className="h-9 w-full rounded-full border border-border-color bg-bg-main pl-9 pr-8 text-[13px] text-text-primary placeholder:text-text-secondary transition-colors hover:border-text-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary [&::-webkit-search-cancel-button]:appearance-none"
+                      placeholder="Role, company or place"
+                      className="h-9 w-full rounded-lg border border-border-color bg-bg-main pl-8 pr-8 text-[12px] text-text-primary placeholder:text-text-secondary transition-colors hover:border-text-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary [&::-webkit-search-cancel-button]:appearance-none"
                     />
                     {query && (
                       <button
@@ -1118,111 +851,209 @@ export default function InternJobsAlertsPage({
                         aria-label="Clear search"
                         className="absolute right-2 top-1/2 inline-flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-full text-text-secondary hover:bg-bg-hover hover:text-text-primary"
                       >
-                        <X size={12} aria-hidden="true" />
+                        <X size={11} aria-hidden="true" />
                       </button>
                     )}
                   </div>
 
-                  <div className="relative w-full sm:w-auto">
-                    <label htmlFor="category-select" className="sr-only">
-                      Filter by category
-                    </label>
-                    <select
-                      id="category-select"
-                      value={selectedCategory ?? ''}
-                      onChange={(event) =>
-                        setSelectedCategory(
-                          categories.find((entry) => entry.label === event.target.value)?.label ?? null,
-                        )
-                      }
-                      className="h-9 w-full appearance-none rounded-full border border-border-color bg-bg-main py-1.5 pl-3.5 pr-9 text-[12px] text-text-primary transition-colors hover:border-text-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:w-auto"
-                    >
-                      <option value="">All categories ({jobs.length})</option>
-                      {categories
-                        .filter((entry) => entry.count > 0 || entry.label === selectedCategory)
-                        .map((entry) => (
-                          <option key={entry.label} value={entry.label}>
-                            {entry.label} ({entry.count})
-                          </option>
-                        ))}
-                    </select>
-                    <ChevronDown
-                      size={13}
-                      aria-hidden="true"
-                      className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-text-secondary"
+                  <div className={`${filtersOpen ? 'block' : 'hidden'} lg:block`}>
+                  <label className="mt-4 block text-xs font-medium text-text-secondary">
+                    Exclude keywords
+                    <input
+                      value={excludeQuery}
+                      onChange={(event) => setExcludeQuery(event.target.value)}
+                      placeholder="Separate with commas"
+                      className="mt-1.5 h-9 w-full rounded-lg border border-border-color bg-bg-main px-2.5 text-xs text-text-primary placeholder:text-text-secondary"
                     />
-                  </div>
-
-                  {newCount > 0 && (
-                    <FilterChip active={newOnly} onClick={() => setNewOnly((value) => !value)}>
-                      New ({newCount})
-                    </FilterChip>
-                  )}
-                  {remoteCount > 0 && (
-                    <FilterChip active={remoteOnly} onClick={() => setRemoteOnly((value) => !value)}>
-                      Remote ({remoteCount})
-                    </FilterChip>
-                  )}
-                  {hasFilters && (
-                    <button
-                      type="button"
-                      onClick={clearFilters}
-                      className="text-[12px] font-medium text-text-secondary underline decoration-border-color underline-offset-4 transition-colors hover:text-text-primary"
-                    >
-                      Clear
-                    </button>
-                  )}
-                </div>
-
-                <p className="mt-3 text-[12px] text-text-secondary" aria-live="polite">
-                  {filteredJobs.length === jobs.length
-                    ? `${roleCountLabel} roles`
-                    : `${filteredJobs.length} of ${jobs.length} roles`}
-                  {selectedCategory && (
-                    <>
-                      {' '}in <span className="font-medium text-text-primary">{selectedCategory}</span>
-                    </>
-                  )}
-                  {query.trim() && (
-                    <>
-                      {' '}matching <span className="font-medium text-text-primary">“{query.trim()}”</span>
-                    </>
-                  )}
-                </p>
-              </div>
-
-              <div className="mt-6">
-                {filteredJobs.length === 0 ? (
-                  <EmptyState
-                    title={
-                      selectedCategory
-                        ? `No roles in ${selectedCategory}.`
-                        : 'No roles match these filters.'
-                    }
-                    body="Try a different search, category or filter. The feed updates when you check for new roles."
-                    action={{ label: 'Clear filters', onClick: clearFilters }}
-                  />
-                ) : (
-                  <>
-                    <JobList
-                      jobs={visibleJobs}
-                      tracked={tracked}
-                      onOpen={openJob}
-                      onToggleSaved={toggleSaved}
-                    />
-                    {filteredJobs.length > visibleCount && (
-                      <div className="mt-6 text-center">
+                  </label>
+                  <div className="mt-5">
+                    <p className="text-[9.5px] font-semibold uppercase tracking-[0.12em] text-text-secondary">
+                      Category
+                    </p>
+                    <div className="mt-2 space-y-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedCategory(null)}
+                        aria-pressed={selectedCategory === null}
+                        className={`flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-[11.5px] transition-colors ${
+                          selectedCategory === null
+                            ? 'bg-primary-soft font-medium text-primary'
+                            : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary'
+                        }`}
+                      >
+                        <span>All roles</span>
+                        <span className="text-[10px] tabular-nums">{jobs.length}</span>
+                      </button>
+                      {visibleCategories.map((entry) => {
+                        const active = selectedCategory === entry.label;
+                        return (
+                          <button
+                            key={entry.label}
+                            type="button"
+                            onClick={() =>
+                              setSelectedCategory(active ? null : entry.label)
+                            }
+                            aria-pressed={active}
+                            className={`flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-[11.5px] transition-colors ${
+                              active
+                                ? 'bg-primary-soft font-medium text-primary'
+                                : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary'
+                            }`}
+                          >
+                            <span className="truncate">{entry.label}</span>
+                            <span className="text-[10px] tabular-nums">{entry.count}</span>
+                          </button>
+                        );
+                      })}
+                      {sortedCategories.length > 7 && (
                         <button
                           type="button"
-                          onClick={() => setVisibleCount((count) => count + 200)}
-                          className="inline-flex h-9 items-center rounded-full border border-border-color bg-bg-surface px-4 text-[12px] font-medium text-text-primary transition-colors hover:border-text-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                          onClick={() => setShowAllCategories((value) => !value)}
+                          className="mt-1 px-2 text-[10.5px] font-medium text-primary hover:underline"
                         >
-                          Show 200 more roles
+                          {showAllCategories
+                            ? 'Show fewer categories'
+                            : `More categories (${sortedCategories.length - 7})`}
                         </button>
-                      </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="mt-5 border-t border-border-color pt-4">
+                    <p className="text-[9.5px] font-semibold uppercase tracking-[0.12em] text-text-secondary">
+                      Quick filters
+                    </p>
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {newCount > 0 && (
+                        <FilterChip
+                          active={newOnly}
+                          onClick={() => setNewOnly((value) => !value)}
+                        >
+                          New ({newCount})
+                        </FilterChip>
+                      )}
+                      {remoteCount > 0 && (
+                        <FilterChip
+                          active={remoteOnly}
+                          onClick={() => setRemoteOnly((value) => !value)}
+                        >
+                          Remote ({remoteCount})
+                        </FilterChip>
+                      )}
+                    </div>
+                  </div>
+
+                  <details className="mt-4 border-t border-border-color pt-3">
+                    <summary className="cursor-pointer text-xs font-medium text-text-secondary">Recommendation preferences</summary>
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      <FilterChip active={interests.length === 0} onClick={clearInterests}>All fields</FilterChip>
+                      {INTEREST_GROUPS.map((group) => (
+                        <FilterChip key={group.id} active={interests.includes(group.id)} onClick={() => toggleInterest(group.id)}>
+                          {group.label}
+                        </FilterChip>
+                      ))}
+                    </div>
+                  </details>
+                  </div>
+                  <details className="mt-4 border-t border-border-color pt-3">
+                    <summary className="cursor-pointer text-xs font-medium text-text-secondary">Job feed</summary>
+                    <p className="mt-2 text-xs leading-relaxed text-text-secondary">
+                      {roleCountLabel} roles from Rishith&apos;s Job Board{updated && ` · checked ${updated}`}.
+                    </p>
+                    {isStale && <p className="mt-1 text-xs text-text-secondary">The feed may be out of date.</p>}
+                    <button type="button" onClick={checkForNewRoles} disabled={checking}
+                      className="mt-2 inline-flex items-center gap-1.5 rounded-sm py-1 text-xs font-medium text-primary hover:underline disabled:opacity-60">
+                      <RefreshCw size={13} aria-hidden="true" className={checking ? 'animate-spin' : ''} />
+                      {checking ? 'Checking…' : 'Check for new roles'}
+                    </button>
+                    {checkNote && <p role="status" className="mt-1 text-xs text-text-secondary">{checkNote}</p>}
+                  </details>
+                </div>
+              </aside>
+
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <p className="text-[12.5px] text-text-secondary" aria-live="polite">
+                    <span className="font-semibold text-text-primary">
+                      {filteredJobs.length === jobs.length
+                        ? roleCountLabel
+                        : filteredJobs.length}
+                    </span>{' '}
+                    {filteredJobs.length === 1 ? 'role' : 'roles'}
+                    {selectedCategory && (
+                      <>
+                        {' '}in{' '}
+                        <span className="font-medium text-text-primary">
+                          {selectedCategory}
+                        </span>
+                      </>
                     )}
-                  </>
-                )}
+                    {query.trim() && (
+                      <>
+                        {' '}matching{' '}
+                        <span className="font-medium text-text-primary">
+                          “{query.trim()}”
+                        </span>
+                      </>
+                    )}
+                  </p>
+                  <label className="flex items-center gap-2 text-[10.5px] font-medium text-text-secondary">
+                    Sort
+                    <span className="relative">
+                      <select
+                        value={sortBy}
+                        onChange={(event) =>
+                          setSortBy(event.target.value as 'match' | 'newest')
+                        }
+                        className="h-8 appearance-none rounded-full border border-border-color bg-bg-surface py-1 pl-3 pr-8 text-[11px] font-medium text-text-primary transition-colors hover:border-text-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                      >
+                        <option value="match">Best match</option>
+                        <option value="newest">Newest</option>
+                      </select>
+                      <ChevronDown
+                        size={12}
+                        aria-hidden="true"
+                        className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-text-secondary"
+                      />
+                    </span>
+                  </label>
+                </div>
+
+                <div className="mt-3">
+                  {filteredJobs.length === 0 ? (
+                    <EmptyState
+                      title={
+                        selectedCategory
+                          ? `No roles in ${selectedCategory}.`
+                          : 'No roles match these filters.'
+                      }
+                      body="Try a different search, category or filter. The feed updates when you check for new roles."
+                      action={{ label: 'Clear filters', onClick: clearFilters }}
+                    />
+                  ) : (
+                    <>
+                      <JobList
+                        jobs={visibleJobs}
+                        tracked={tracked}
+                        resumeProfile={resumeProfile}
+                        onOpen={openJob}
+                        onOpenAi={openJobWithAi}
+                        onToggleSaved={toggleSaved}
+                      />
+                      {filteredJobs.length > visibleCount && (
+                        <div className="mt-5 text-center">
+                          <button
+                            type="button"
+                            onClick={() => setVisibleCount((count) => count + 200)}
+                            className="inline-flex h-9 items-center rounded-full border border-border-color bg-bg-surface px-4 text-[12px] font-medium text-text-primary transition-colors hover:border-text-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                          >
+                            Show 200 more roles
+                          </button>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
               </div>
             </div>
           ) : (
@@ -1233,31 +1064,90 @@ export default function InternJobsAlertsPage({
                   <h3 className="mt-1 font-display text-[26px] font-semibold leading-tight tracking-tight text-text-primary">
                     My applications
                   </h3>
-                  <p className="mt-1 max-w-2xl text-[14px] leading-relaxed text-text-secondary">
+                  <p className="mt-1 max-w-2xl text-[13.5px] leading-relaxed text-text-secondary">
                     Move roles from saved to applied, interviewing or offer as things progress.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={openAllRoles}
-                  className="text-[13px] font-medium text-primary hover:underline"
-                >
-                  Browse roles →
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex rounded-full border border-border-color bg-bg-surface p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setApplicationsView('board')}
+                      aria-pressed={applicationsView === 'board'}
+                      className={`inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[10.5px] font-medium transition-colors ${
+                        applicationsView === 'board'
+                          ? 'bg-primary text-on-brand'
+                          : 'text-text-secondary hover:text-text-primary'
+                      }`}
+                    >
+                      <LayoutGrid size={12} aria-hidden="true" />
+                      Board
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setApplicationsView('table')}
+                      aria-pressed={applicationsView === 'table'}
+                      className={`inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[10.5px] font-medium transition-colors ${
+                        applicationsView === 'table'
+                          ? 'bg-primary text-on-brand'
+                          : 'text-text-secondary hover:text-text-primary'
+                      }`}
+                    >
+                      <List size={12} aria-hidden="true" />
+                      Table
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={openAllRoles}
+                    className="text-[12px] font-medium text-primary hover:underline"
+                  >
+                    Browse roles →
+                  </button>
+                </div>
               </div>
-              <div className="mt-6">
-                <ApplicationsBoard
-                  entries={trackedEntries}
-                  onOpen={openJob}
-                  onSetStatus={setStatus}
-                  onBrowse={openAllRoles}
-                />
+
+              <div className="mt-4 grid grid-cols-2 divide-border-color overflow-hidden rounded-2xl border border-border-color bg-bg-surface sm:grid-cols-4 sm:divide-x">
+                {[
+                  ['Saved', pipelineCounts.saved],
+                  ['Applied', pipelineCounts.applied],
+                  ['Interviewing', pipelineCounts.interviewing],
+                  ['Offer', pipelineCounts.offer],
+                ].map(([label, value]) => (
+                  <div key={label} className="px-4 py-3">
+                    <p className="text-[9px] font-semibold uppercase tracking-[0.1em] text-text-secondary">
+                      {label}
+                    </p>
+                    <p className="mt-0.5 font-display text-[20px] font-semibold leading-none text-text-primary">
+                      {value}
+                    </p>
+                  </div>
+                ))}
+              </div>
+
+              <div className="mt-5">
+                {applicationsView === 'board' ? (
+                  <ApplicationsBoard
+                    entries={trackedEntries}
+                    onOpen={openJob}
+                    onSetStatus={setStatus}
+                    onBrowse={openAllRoles}
+                  />
+                ) : (
+                  <ApplicationsTable
+                    entries={trackedEntries}
+                    resumeReady={resumeReady}
+                    onOpen={openJob}
+                    onOpenTracker={() => setApplicationsView('board')}
+                    showHeader={false}
+                  />
+                )}
               </div>
             </div>
           )}
 
           <p className="mt-10 border-t border-border-color pt-4 text-[12px] leading-relaxed text-text-secondary">
-            Copilot links to each employer&apos;s application and never submits one for you.
+            Student Support links to each employer&apos;s application and never submits one for you.
             Saved roles and your pipeline stay in this browser.
           </p>
         </div>
@@ -1265,18 +1155,25 @@ export default function InternJobsAlertsPage({
 
       {activeJob && (
         <JobDetailPanel
+          key={activeJob.id}
           job={activeJob}
           detail={detail}
           loading={detailLoading}
-          error={detailError}
           tracked={activeRecord}
-          matchedCategories={activeCategories}
-          totalJobs={jobs.length}
-          onClose={() => setActiveJob(null)}
-          onSetStatus={(status) => setStatus(activeJob, status)}
-          onPrep={(mode) => {
-            if (onPrepJob) onPrepJob(buildPrepPrompt(activeJob, detail, mode));
+          matchDetails={explainJobMatch(activeJob, resumeProfile)}
+          resumeReady={resumeReady}
+          resumeBrief={resumeProfile?.brief || ''}
+          autoAnalyze={autoAnalyzeJobId === activeJob.id}
+          onClose={() => {
+            setActiveJob(null);
+            setAutoAnalyzeJobId(null);
           }}
+          onHideFromMatches={tab === 'for-you' && topMatches.some((job) => job.id === activeJob.id) ? () => {
+            setPassed((current) => new Set(current).add(activeJob.id));
+            setActiveJob(null);
+          } : undefined}
+          onSetStatus={(status) => setStatus(activeJob, status)}
+          onOpenResume={onOpenResume}
         />
       )}
     </section>

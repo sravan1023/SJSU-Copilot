@@ -1,4 +1,3 @@
-import { authedJsonHeaders } from '../../services/authToken';
 
 const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8000';
 
@@ -58,6 +57,7 @@ export class RegistrationApiError extends Error {
 }
 
 async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
+  const { authedJsonHeaders } = await import('../../services/authToken');
   const headers = await authedJsonHeaders();
   let res: Response;
   try {
@@ -89,7 +89,7 @@ export function fetchDeadlines(term?: string, signal?: AbortSignal): Promise<Dea
   return getJson<DeadlinesPayload>(`/api/registration/deadlines${q}`, signal);
 }
 
-// -- Class search, final exams, offerings ------------------------------------------
+// -- Class search and offerings ---------------------------------------------------
 
 export interface Meeting {
   days: string;
@@ -150,38 +150,6 @@ export function fetchClasses(query: ClassQuery, signal?: AbortSignal): Promise<C
   if (query.openOnly) p.set('open_only', 'true');
   if (query.offset) p.set('offset', String(query.offset));
   return getJson<ClassesPayload>(`/api/registration/classes?${p}`, signal);
-}
-
-export interface ExamSlot {
-  date: string | null;
-  start: string | null;
-  end: string | null;
-}
-
-export interface ExamAnswer {
-  status: 'ok' | 'no_set_time' | 'cant_compute';
-  rule: string | null;
-  slot: ExamSlot | null;
-  periods?: ExamSlot[];
-  makeup: ExamSlot | null;
-  why: string;
-}
-
-export interface FinalExamPayload {
-  term: string;
-  label: string;
-  status: 'ok' | 'not_loaded' | 'not_found';
-  class_number: number;
-  section: ClassSection | null;
-  exam: ExamAnswer | null;
-  snapshot: Snapshot | null;
-  exam_snapshot: Snapshot | null;
-}
-
-export function fetchFinalExam(classNumber: number, term?: string, signal?: AbortSignal): Promise<FinalExamPayload> {
-  const p = new URLSearchParams({ class_number: String(classNumber) });
-  if (term) p.set('term', term);
-  return getJson<FinalExamPayload>(`/api/registration/final-exam?${p}`, signal);
 }
 
 export interface OfferingsPayload {

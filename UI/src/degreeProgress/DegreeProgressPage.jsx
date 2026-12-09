@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import ServiceHeader from '../components/ServiceHeader';
 import {
-  ArrowUpRight, Check, CheckCircle2, ChevronDown, ChevronRight, Circle, Copy, Diamond, Search, Trash2, X,
+  ArrowLeft, ArrowUpRight, Check, CheckCircle2, ChevronDown, Circle, Copy, Diamond, Search, Trash2, X,
 } from 'lucide-react';
 import {
   emptyReport,
@@ -78,13 +77,6 @@ function shortLabel(label) {
   return label.replace(/\s*\(.*\)\s*$/, '');
 }
 
-function scrollToRequirement(id) {
-  const el = document.getElementById(`dp-req-${id}`);
-  if (!el) return;
-  el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  el.focus({ preventScroll: true });
-}
-
 function Notice({ tone = 'info', children, action }) {
   const cls = {
     error: 'border-danger bg-danger-soft text-danger',
@@ -99,12 +91,13 @@ function Notice({ tone = 'info', children, action }) {
   );
 }
 
-function ActionButton({ onClick, children, primary = false }) {
+function ActionButton({ onClick, children, primary = false, disabled = false }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className={`min-h-11 sm:min-h-0 shrink-0 rounded-full border px-3.5 py-1.5 text-[13px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+      disabled={disabled}
+      className={`min-h-11 sm:min-h-0 shrink-0 rounded-full border px-3.5 py-1.5 text-[13px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50 ${
         primary
           ? 'border-brand bg-brand text-on-brand hover:border-brand-hover hover:bg-brand-hover'
           : 'border-border-color bg-bg-surface text-text-primary hover:border-text-secondary'
@@ -167,7 +160,7 @@ function StatusControl({ code, status, onChange }) {
     onChange(ROW_STATUSES[next]);
   };
   return (
-    <div role="radiogroup" aria-label={`${code} status`} className="inline-flex shrink-0 rounded-full border border-border-color bg-bg-surface p-0.5">
+    <div role="radiogroup" aria-label={`${code} status`} className="inline-flex shrink-0 rounded-md border border-border-color bg-bg-surface p-0.5">
       {ROW_STATUSES.map((s, i) => {
         const on = status === s;
         return (
@@ -181,7 +174,7 @@ function StatusControl({ code, status, onChange }) {
             onKeyDown={(e) => onKeyDown(e, i)}
             onClick={() => onChange(on ? null : s)}
             title={on ? 'Select again to clear' : STATUS_META[s].hint}
-            className={`min-h-11 sm:min-h-0 rounded-full px-2.5 py-1 text-xs font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+            className={`min-h-11 sm:min-h-8 rounded px-2.5 py-1 text-xs font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
               on ? STATUS_META[s].active : 'text-text-secondary hover:text-text-primary'
             }`}
           >
@@ -225,11 +218,11 @@ function CourseRow({ code, title, status, onChange, note, tags, onRemove }) {
   );
 }
 
-function UnitsBar({ done, taking, planned = 0, total, thin = false }) {
+function UnitsBar({ done, taking, planned = 0, total }) {
   if (!total) return null;
   const pct = (n) => `${Math.max(0, Math.min(100, (n / total) * 100))}%`;
   return (
-    <div className={`${thin ? 'h-1' : 'h-2.5'} w-full overflow-hidden rounded-full bg-bg-hover`} aria-hidden="true">
+    <div className="h-1.5 w-full overflow-hidden rounded-full bg-bg-hover" aria-hidden="true">
       <div className="flex h-full">
         <div className="bg-success" style={{ width: pct(done) }} />
         <div className="bg-sjsu-gold" style={{ width: pct(taking) }} />
@@ -239,33 +232,47 @@ function UnitsBar({ done, taking, planned = 0, total, thin = false }) {
   );
 }
 
-function LegendItem({ dot, label, value }) {
+function RequirementUnits({ done, total }) {
+  const completed = Math.min(done, total);
   return (
-    <li className="inline-flex items-center gap-1.5">
-      <span aria-hidden="true" className={`h-2 w-2 rounded-full ${dot}`} />
-      {label} <span className="font-mono text-text-primary">{value}</span>
-    </li>
+    <>
+      <span className="whitespace-nowrap tabular-nums" aria-hidden="true">{completed} / {total}</span>
+      <span className="sr-only">{completed} of {total} units completed</span>
+    </>
   );
 }
 
-/** A requirement's heading row: state, name, units and what is still missing. */
-function RequirementHeading({ state, label, counted, units, missing, description }) {
+function RequirementDisclosure({ id, label, state, done, taking, total, open, onToggle, children }) {
   return (
-    <div className="flex items-start justify-between gap-4">
-      <div className="min-w-0">
-        <h4 className="flex items-center gap-2.5 font-display text-[20px] font-semibold leading-snug text-text-primary">
-          <StateIcon state={state} />
-          {label}
-        </h4>
-        {description && <p className="mt-1 pl-[27px] text-[13px] text-text-secondary">{description}</p>}
+    <li className="border-b border-border-color">
+      <h3>
+        <button
+          type="button"
+          id={`dp-toggle-${id}`}
+          aria-expanded={open}
+          aria-controls={`dp-req-${id}`}
+          onClick={onToggle}
+          className={`flex min-h-12 w-full items-center gap-3 rounded-sm px-2 py-3 text-left hover:bg-bg-hover/60 sm:px-3 ${open ? 'bg-bg-hover/65' : ''}`}
+        >
+          {state && <StateIcon state={state} size={16} />}
+          <span className="min-w-0 flex-1 text-sm font-semibold sm:text-[15px]">{label}</span>
+          {total != null && (
+            <span className="shrink-0 text-right text-sm font-normal text-text-secondary">
+              <RequirementUnits done={done} total={total} />
+            </span>
+          )}
+          <ChevronDown size={15} aria-hidden="true" className={`shrink-0 text-text-secondary ${open ? 'rotate-180' : ''}`} />
+        </button>
+      </h3>
+      <div id={`dp-req-${id}`} aria-labelledby={`dp-toggle-${id}`} hidden={!open} className="px-2 pb-2 sm:px-3">
+        {open && (
+          <>
+            {taking > 0 && <p className="pt-2 text-xs text-text-secondary">{taking} {taking === 1 ? 'unit' : 'units'} in progress</p>}
+            {children}
+          </>
+        )}
       </div>
-      <div className="shrink-0 pt-1 text-right">
-        <div className="font-mono text-[13px] text-text-primary">
-          {Math.min(counted, units)}<span className="text-text-secondary">/{units} units</span>
-        </div>
-        {missing && <div className="mt-0.5 text-xs text-text-secondary">{missing}</div>}
-      </div>
-    </div>
+    </li>
   );
 }
 
@@ -283,22 +290,12 @@ function rowNote(program, code, status, assignedTo, reqId) {
 function RequirementCard({ program, rp, marks, assignedTo, onMark, choiceLabel }) {
   const [expanded, setExpanded] = useState(false);
   const req = rp.requirement;
-  const counted = rp.doneUnits + rp.takingUnits;
   const missing = shortfall(rp);
 
   return (
-    <Block id={`dp-req-${req.id}`}>
-      <RequirementHeading
-        state={requirementState(rp)}
-        label={req.label}
-        counted={counted}
-        units={req.units}
-        missing={missing && rp.body ? missing : null}
-        description={req.description}
-      />
-      <div className="mt-2.5">
-        <UnitsBar done={rp.doneUnits} taking={rp.takingUnits} total={req.units} thin />
-      </div>
+    <>
+      {req.description && <p className="mt-3 text-sm text-text-secondary">{req.description}</p>}
+      {missing && rp.body && <p className="mt-2 text-xs text-text-secondary">Needs {missing}.</p>}
 
       {!rp.body ? (
         <p className="mt-4 font-display text-[15px] italic text-text-secondary">
@@ -316,7 +313,7 @@ function RequirementCard({ program, rp, marks, assignedTo, onMark, choiceLabel }
             ? codes
             : [...new Set([...codes.slice(0, COLLAPSE_AFTER - 2), ...marked])];
           return (
-            <div key={pool.id} className="mt-4">
+            <div key={pool.id} className="mt-2.5">
               {pool.label && <div className="kicker mb-1">{pool.label}</div>}
               <ul className="divide-y divide-border-color border-y border-border-color">
                 {visible.map((code) => (
@@ -344,7 +341,7 @@ function RequirementCard({ program, rp, marks, assignedTo, onMark, choiceLabel }
           );
         })
       )}
-    </Block>
+    </>
   );
 }
 
@@ -354,13 +351,8 @@ function RequirementCard({ program, rp, marks, assignedTo, onMark, choiceLabel }
  * shortfall; below them is one shared list, each course tagged with the
  * specializations and elective areas that list it.
  */
-function MergedGroupCard({ program, title, items, marks, assignedTo, onMark, choices }) {
+function MergedGroupCard({ program, items, marks, assignedTo, onMark, choices }) {
   const [expanded, setExpanded] = useState(false);
-  const units = items.reduce((n, rp) => n + rp.requirement.units, 0);
-  const counted = items.reduce((n, rp) => n + Math.min(rp.doneUnits + rp.takingUnits, rp.requirement.units), 0);
-  const doneCounted = items.reduce((n, rp) => n + Math.min(rp.doneUnits, rp.requirement.units), 0);
-  const states = items.map(requirementState);
-  const groupState = states.every((s) => s === 'complete') ? 'complete' : states.some((s) => s !== 'open') ? 'in-progress' : 'open';
 
   const inferred = program.choices.find((c) => c.infer && items.some((rp) => rp.requirement.choice === c.id));
   const trackReq = inferred ? items.find((rp) => rp.requirement.choice === inferred.id)?.requirement : null;
@@ -406,23 +398,18 @@ function MergedGroupCard({ program, title, items, marks, assignedTo, onMark, cho
 
   return (
     <Block>
-      <RequirementHeading state={groupState} label={shortLabel(title)} counted={counted} units={units} />
-      <div className="mt-2.5">
-        <UnitsBar done={doneCounted} taking={counted - doneCounted} total={units} thin />
-      </div>
-
-      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+      <div className="mt-3 space-y-3">
         {items.map((rp) => {
           const req = rp.requirement;
           const isTrack = inferred && req.choice === inferred.id;
           const missing = shortfall(rp);
           return (
-            <div key={req.id} id={`dp-req-${req.id}`} tabIndex={-1} className="scroll-mt-6 rounded-md border border-border-color bg-bg-surface p-3.5 focus:outline-none">
+            <div key={req.id} className="border-b border-border-color pb-3">
               <div className="flex items-center gap-2 text-sm font-semibold text-text-primary">
                 <StateIcon state={requirementState(rp)} size={14} />
                 {req.label}
-                <span className="ml-auto font-mono text-xs font-normal text-text-secondary">
-                  {Math.min(rp.doneUnits + rp.takingUnits, req.units)}/{req.units}
+                <span className="ml-auto text-right text-xs font-normal text-text-secondary">
+                  <RequirementUnits done={rp.doneUnits} total={req.units} />
                 </span>
               </div>
               {isTrack && (
@@ -610,15 +597,23 @@ function useOfferings(plan, termKey) {
   return query && answer.query === query ? answer.courses : null;
 }
 
-/** A big section heading: kicker, title, strong rule; controls on the right. */
-function SectionHead({ kicker, title, id, children }) {
+function ProgramChoices({ options, choices, onChoose }) {
+  if (!options.length) return null;
   return (
-    <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3 border-b-[1.5px] border-rule pb-3">
-      <div>
-        <p className="kicker">{kicker}</p>
-        <h3 id={id} className="mt-0.5 font-display text-[28px] font-semibold leading-tight text-text-primary">{title}</h3>
-      </div>
-      {children}
+    <div className="flex flex-wrap gap-3 py-3">
+      {options.map((choice) => (
+        <label key={choice.id} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
+          <span className="text-text-secondary">{choice.label}</span>
+          <select
+            value={choices[choice.id] ?? ''}
+            onChange={(event) => onChoose(choice.id, event.target.value)}
+            className="min-h-10 max-w-full rounded-md border border-border-color bg-bg-surface px-2.5 font-medium text-text-primary"
+          >
+            <option value="">Not decided yet</option>
+            {choice.options.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
+          </select>
+        </label>
+      ))}
     </div>
   );
 }
@@ -682,13 +677,15 @@ function PlanCard({ program, plan, ev, term, load, onLoad, marks, onMark }) {
     setTimeout(() => setCopied(''), 2500);
   };
   const togglePlanned = (code) => onMark(code, marks[code] === 'planned' ? null : 'planned');
+  const assignedPlanned = new Set(plan.slots.flatMap((slot) => slot.planned ?? []));
+  const otherPlanned = Object.keys(marks).filter((code) => marks[code] === 'planned' && !assignedPlanned.has(code)).sort(byCode);
 
   // Nothing left to plan: no load picker or copy, just the status and what
   // graduating still takes that courses don't show.
   if (state !== 'open') {
     return (
       <section aria-labelledby="dp-plan-title" className={railCard}>
-        <p className="kicker">{term.label}</p>
+        <p className="text-sm text-text-secondary">{term.label}</p>
         <h3 id="dp-plan-title" className="mt-1.5 flex items-start gap-2.5 font-display text-[22px] font-semibold leading-tight text-text-primary">
           <CheckCircle2 size={20} className="mt-1 shrink-0 text-success" aria-hidden="true" />
           Every requirement here is covered
@@ -703,7 +700,6 @@ function PlanCard({ program, plan, ev, term, load, onLoad, marks, onMark }) {
 
   return (
     <section aria-labelledby="dp-plan-title" className={railCard}>
-      <p className="kicker">Next semester</p>
       <h3 id="dp-plan-title" className="mt-1 font-display text-[22px] font-semibold leading-tight text-text-primary">
         Plan for {term.label}
       </h3>
@@ -743,8 +739,7 @@ function PlanCard({ program, plan, ev, term, load, onLoad, marks, onMark }) {
       ) : (
         <ol>
           {plan.slots.map((slot, i) => (
-            <li key={`${slot.requirement.id}-${i}`} className="grid grid-cols-[2.25rem_1fr] gap-x-3 border-b border-border-color py-4">
-              <span className="pt-0.5 font-mono text-[13px] text-text-secondary">{String(i + 1).padStart(2, '0')}</span>
+            <li key={`${slot.requirement.id}-${i}`} className="border-b border-border-color py-4">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <span className="text-[13px] font-semibold text-text-primary">
@@ -761,7 +756,7 @@ function PlanCard({ program, plan, ev, term, load, onLoad, marks, onMark }) {
                 {slot.kind === 'take' ? (
                   <ul className="mt-1.5 space-y-1.5">
                     {slot.options.map((code) => {
-                      const planned = marks[code] === 'planned';
+                      const planned = slot.planned?.includes(code) ?? false;
                       return (
                         <li key={code} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 text-sm">
                           <span className="min-w-0">
@@ -786,7 +781,7 @@ function PlanCard({ program, plan, ev, term, load, onLoad, marks, onMark }) {
                 ) : (
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     {slot.options.map((code) => {
-                      const planned = marks[code] === 'planned';
+                      const planned = slot.planned?.includes(code) ?? false;
                       const info = offered?.[code];
                       return (
                         <button
@@ -817,6 +812,22 @@ function PlanCard({ program, plan, ev, term, load, onLoad, marks, onMark }) {
             </li>
           ))}
         </ol>
+      )}
+
+      {otherPlanned.length > 0 && (
+        <div className="mt-4 border-t border-border-color pt-3">
+          <p className="text-sm font-semibold">Other courses you marked Planned</p>
+          <ul className="mt-1">
+            {otherPlanned.map((code) => (
+              <li key={code} className="flex items-center justify-between gap-2 py-1 text-sm">
+                <span className="font-mono">{code}</span>
+                <button type="button" className={linkButton} aria-label={`Remove ${code} from planned courses`} onClick={() => onMark(code, null)}>
+                  Remove
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
 
       {state === 'open' && plan.notes.length > 0 && (
@@ -874,6 +885,7 @@ export default function DegreeProgressPage({ onBack, user, profile, onOpenSettin
   const [report, setReport] = useState(emptyReport);
   const reportRef = useRef(report);
   const [loading, setLoading] = useState(true);
+  const [loadedUserId, setLoadedUserId] = useState(null);
   const [loadError, setLoadError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
 
@@ -889,12 +901,18 @@ export default function DegreeProgressPage({ onBack, user, profile, onOpenSettin
   const [undoReport, setUndoReport] = useState(null);
   const undoTimer = useRef(null);
   const [rolloverDismissed, setRolloverDismissed] = useState(false);
+  const [finishTaking, setFinishTaking] = useState(false);
+  const [startPlanned, setStartPlanned] = useState(false);
   const [announce, setAnnounce] = useState('');
+  const [view, setView] = useState('requirements');
+  const [expandedRequirement, setExpandedRequirement] = useState(undefined);
+  const scrollRegion = useRef(null);
 
   // The student's saved record.
   useEffect(() => {
     let alive = true;
     async function load() {
+      setLoading(true);
       setLoadError('');
       if (!user?.id) {
         setLoading(false);
@@ -905,6 +923,7 @@ export default function DegreeProgressPage({ onBack, user, profile, onOpenSettin
         if (alive) {
           reportRef.current = loaded;
           setReport(loaded);
+          setLoadedUserId(user.id);
         }
       } catch (err) {
         if (alive) setLoadError(err?.message || 'Could not load your saved progress.');
@@ -1019,13 +1038,15 @@ export default function DegreeProgressPage({ onBack, user, profile, onOpenSettin
   }, [ev]);
 
   /** Every change goes through here: state, then a scheduled save. */
+  const canEditReport = Boolean(user?.id && loadedUserId === user.id && !loading && !loadError);
   const apply = useCallback((fn) => {
+    if (!canEditReport) return;
     const next = { ...fn(reportRef.current), updated_at: localDay() };
     reportRef.current = next;
     setReport(next);
     setLeaveBlocked(false);
     queueRef.current?.schedule(next);
-  }, []);
+  }, [canEditReport]);
   const mark = useCallback(
     (code, status) => apply((prev) => ({ ...prev, courses: setStatus(prev.courses, code, status) })),
     [apply]
@@ -1077,6 +1098,18 @@ export default function DegreeProgressPage({ onBack, user, profile, onOpenSettin
   const takingCodes = Object.keys(report.courses).filter((c) => report.courses[c] === 'taking').sort(byCode);
   const plannedCodes = Object.keys(report.courses).filter((c) => report.courses[c] === 'planned').sort(byCode);
   const showRollover = !rolloverDismissed && rolloverDue(report);
+  const applyTermReview = () => {
+    apply((prev) => {
+      const courses = { ...prev.courses };
+      for (const [code, status] of Object.entries(prev.courses)) {
+        if (finishTaking && status === 'taking') courses[code] = 'done';
+        if (startPlanned && status === 'planned') courses[code] = 'taking';
+      }
+      return { ...prev, courses };
+    });
+    setFinishTaking(false);
+    setStartPlanned(false);
+  };
 
   const covered = programs ? programs.map((p) => p.name).join(', ') : '';
   const groups = useMemo(() => {
@@ -1089,52 +1122,67 @@ export default function DegreeProgressPage({ onBack, user, profile, onOpenSettin
     }
     return out;
   }, [ev]);
+  const requirementRows = groups.flatMap((group) => program?.merge_groups?.includes(group.title)
+    ? [{ id: `group-${group.items[0].requirement.id}`, label: shortLabel(group.title), items: group.items, merged: true }]
+    : group.items.map((rp) => ({ id: rp.requirement.id, label: rp.requirement.label, items: [rp], merged: false }))
+  );
+  const openRequirement = expandedRequirement === undefined ? requirementRows[0]?.id : expandedRequirement;
+  const toggleRequirement = (id) => setExpandedRequirement(openRequirement === id ? null : id);
+  const askedChoices = program?.choices.filter((choice) => !choice.infer) ?? [];
   const uncountedListed = (ev?.uncounted ?? []).filter((u) => program?.courses[u.code]);
   const others = program
     ? Object.keys(report.courses).filter((c) => isMarked(report.courses[c]) && !program.courses[c]).sort(byCode)
     : [];
-  const retry = () => setReloadKey((k) => k + 1);
+  const retry = () => {
+    setLoading(true);
+    setReloadKey((k) => k + 1);
+  };
   const settingsAction = (label) => (onOpenSettings ? <ActionButton onClick={onOpenSettings}>{label}</ActionButton> : null);
 
-  const ready = program && ev && plan && summary && !loading;
+  const ready = program && ev && plan && summary && canEditReport;
   const countedUnits = ev ? ev.doneUnits + ev.takingUnits : 0;
   const plannedUnits = ev && projected ? Math.max(0, projected.doneUnits + projected.takingUnits - countedUnits) : 0;
   const sourcePage = program?.sources.find((s) => s.kind === 'page');
-  const wrap = 'mx-auto w-full max-w-5xl px-5 md:px-10';
+  const wrap = 'mx-auto w-full max-w-[50rem] px-5 sm:px-8';
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-bg-main text-text-primary transition-colors duration-300">
       {/* Header */}
-      <header className="border-b border-border-color">
-        <div className={`${wrap} pt-5 pb-6`}>
-          <ServiceHeader
-            onBack={handleBack}
-            kicker="San José State · Services"
-            title="Degree Progress"
-            actions={<SaveStatus state={saveState} onRetry={() => queueRef.current?.retry()} />}
-            meta={
-              program && (
-                <>
-                  <span className="font-medium text-text-primary">{program.name}</span>
-                  <span aria-hidden="true"> · </span>
-                  {program.total_units} units
-                  {onOpenSettings && (
-                    <>
-                      <span aria-hidden="true"> · </span>
-                      <button type="button" onClick={onOpenSettings} className={`text-[13px] ${linkButton}`}>
-                        Change in Settings
-                      </button>
-                    </>
-                  )}
-                </>
-              )
-            }
-          />
+      <header className="border-b border-border-color bg-bg-surface">
+        <div className={`${wrap} pt-4 ${ready ? '' : 'pb-5'}`}>
+          <div className="flex items-center justify-between gap-3">
+            <button type="button" onClick={handleBack} className="inline-flex min-h-8 items-center gap-1.5 rounded-sm text-sm text-text-secondary hover:text-text-primary">
+              <ArrowLeft size={15} aria-hidden="true" /> Back to chat
+            </button>
+            <SaveStatus state={saveState} onRetry={() => queueRef.current?.retry()} />
+          </div>
+          <h1 className="mt-2 text-[30px] font-semibold leading-tight tracking-tight">Degree Progress</h1>
+          {program && (
+            <div className="mt-1.5 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm text-text-secondary">
+              {program.name}
+              {onOpenSettings && (
+                <button type="button" onClick={onOpenSettings} className={`text-xs ${linkButton}`}>Change program in Settings</button>
+              )}
+            </div>
+          )}
+          {ready && (
+            <nav aria-label="Degree Progress views" className="mt-3 flex gap-5">
+              {[['requirements', 'Requirements'], ['plan', 'Next semester']].map(([id, label]) => (
+                <button
+                  key={id} type="button" aria-pressed={view === id}
+                  onClick={() => { setView(id); if (scrollRegion.current) scrollRegion.current.scrollTop = 0; }}
+                  className={`min-h-10 border-b-2 text-sm ${view === id ? 'border-primary font-semibold text-text-primary' : 'border-transparent text-text-secondary hover:text-text-primary'}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </nav>
+          )}
         </div>
       </header>
 
-      <div className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
-        <div className={`${wrap} py-10`}>
+      <div ref={scrollRegion} className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
+        <div className={`${wrap} py-6 sm:py-7`}>
           <p className="sr-only" aria-live="polite">{announce}</p>
 
           <div className="mb-8 space-y-3 empty:hidden">
@@ -1176,40 +1224,28 @@ export default function DegreeProgressPage({ onBack, user, profile, onOpenSettin
               </Notice>
             )}
             {ready && showRollover && (
-              <Notice
-                tone="warn"
-                action={
-                  <div className="flex flex-wrap gap-2">
-                    {takingCodes.length > 0 && (
-                      <ActionButton
-                        primary
-                        onClick={() => apply((prev) => {
-                          let courses = prev.courses;
-                          for (const c of takingCodes) courses = setStatus(courses, c, 'done');
-                          return { ...prev, courses };
-                        })}
-                      >
-                        Mark all Done
-                      </ActionButton>
-                    )}
-                    {plannedCodes.length > 0 && (
-                      <ActionButton
-                        onClick={() => apply((prev) => {
-                          let courses = prev.courses;
-                          for (const c of plannedCodes) courses = setStatus(courses, c, 'taking');
-                          return { ...prev, courses };
-                        })}
-                      >
-                        Move Planned to Taking
-                      </ActionButton>
-                    )}
+              <Notice tone="warn">
+                <fieldset className="space-y-2">
+                  <legend className="font-semibold">It&apos;s a new term.</legend>
+                  {takingCodes.length > 0 && (
+                    <label className="flex items-start gap-2">
+                      <input type="checkbox" className="mt-1" checked={finishTaking} onChange={(e) => setFinishTaking(e.target.checked)} />
+                      <span>Mark {takingCodes.join(', ')} Done</span>
+                    </label>
+                  )}
+                  {plannedCodes.length > 0 && (
+                    <label className="flex items-start gap-2">
+                      <input type="checkbox" className="mt-1" checked={startPlanned} onChange={(e) => setStartPlanned(e.target.checked)} />
+                      <span>Move {plannedCodes.join(', ')} to Taking</span>
+                    </label>
+                  )}
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <ActionButton primary onClick={applyTermReview} disabled={!((finishTaking && takingCodes.length > 0) || (startPlanned && plannedCodes.length > 0))}>
+                      Apply changes
+                    </ActionButton>
                     <ActionButton onClick={() => setRolloverDismissed(true)}>Not yet</ActionButton>
                   </div>
-                }
-              >
-                <span className="font-semibold">It&apos;s a new term.</span>
-                {takingCodes.length > 0 && <> Did you finish {takingCodes.join(', ')}?</>}
-                {plannedCodes.length > 0 && <> Are you now taking {plannedCodes.join(', ')}?</>}
+                </fieldset>
               </Notice>
             )}
           </div>
@@ -1229,201 +1265,96 @@ export default function DegreeProgressPage({ onBack, user, profile, onOpenSettin
           )}
 
           {ready && (
-            <div className="space-y-16">
-              {/* Main column on the left; the plan rides along on the right. On
-                  narrow screens it stacks: progress, plan, requirements. */}
-              <div className="grid gap-x-12 gap-y-14 lg:grid-cols-[minmax(0,1fr)_22rem]">
-              <div className="space-y-8 lg:col-start-1 lg:row-start-1">
-              {/* Am I on track? */}
-              <section aria-label="Progress" className="grid gap-10 md:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
-                <div>
-                  <p className="kicker">Units counted</p>
-                  <p className="mt-2 font-display text-[68px] font-semibold leading-none tracking-tight text-text-primary">
-                    {countedUnits}
-                    <span className="ml-2 font-sans text-lg font-medium tracking-normal text-text-secondary">of {program.total_units}</span>
-                  </p>
-                  <div className="mt-5">
-                    <UnitsBar done={ev.doneUnits} taking={ev.takingUnits} planned={plannedUnits} total={program.total_units} />
-                  </div>
-                  <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-text-secondary" aria-live="polite">
-                    <LegendItem dot="bg-success" label="Done" value={ev.doneUnits} />
-                    <LegendItem dot="bg-sjsu-gold" label="Taking" value={ev.takingUnits} />
-                    {plannedUnits > 0 && <LegendItem dot="bg-primary/50" label="Planned" value={plannedUnits} />}
-                    <LegendItem dot="bg-bg-hover ring-1 ring-border-color" label="To go" value={Math.max(0, program.total_units - countedUnits)} />
-                  </ul>
-                  {projected && (
-                    <p className="mt-4 text-sm text-text-secondary">
-                      With your plan:{' '}
-                      <span className="font-semibold text-text-primary">
-                        {projected.doneUnits + projected.takingUnits} of {program.total_units} units
-                      </span>
+            <div className="space-y-7">
+              {view === 'requirements' ? (
+                <>
+                  <section aria-label="Progress">
+                    <p aria-live="polite" className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm text-text-secondary">
+                      <span className="text-[20px] font-semibold tracking-tight text-text-primary">{ev.doneUnits} of {program.total_units} units completed</span>
+                      {ev.takingUnits > 0 && <span>{ev.takingUnits} in progress</span>}
+                      {plannedUnits > 0 && <span>{plannedUnits} planned</span>}
                     </p>
-                  )}
-                </div>
+                    <div className="mt-3"><UnitsBar done={ev.doneUnits} taking={ev.takingUnits} planned={plannedUnits} total={program.total_units} /></div>
+                  </section>
 
-                <div>
-                  <p className="kicker">
-                    Requirements · {summary.complete} of {summary.items.length} complete
-                  </p>
-                  <ul className="mt-2 border-t border-border-color" aria-label="Requirements">
-                    {summary.items.map((item) => {
-                      const rp = ev.requirements.find((r) => r.requirement.id === item.id);
-                      return (
-                        <li key={item.id}>
-                          <button
-                            type="button"
-                            onClick={() => scrollToRequirement(item.id)}
-                            className="group flex min-h-11 sm:min-h-0 w-full items-center gap-2.5 border-b border-border-color py-2.5 pr-1 text-left text-sm transition-colors hover:bg-bg-hover/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                          >
-                            <StateIcon state={item.state} size={15} />
-                            <span className="min-w-0 flex-1 truncate text-text-primary">{item.label}</span>
-                            {rp && (
-                              <span className="font-mono text-xs text-text-secondary">
-                                {Math.min(rp.doneUnits + rp.takingUnits, rp.requirement.units)}/{rp.requirement.units}
-                              </span>
-                            )}
-                            <ChevronRight size={14} aria-hidden="true" className="text-text-secondary opacity-0 transition-opacity group-hover:opacity-100" />
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </div>
-              </section>
-
-              {/* Asked choices; the specialization is read from the courses */}
-              {program.choices.some((c) => !c.infer) && (
-                <div className="flex flex-wrap gap-3">
-                  {program.choices.filter((c) => !c.infer).map((c) => (
-                    <label
-                      key={c.id}
-                      htmlFor={`dp-choice-${c.id}`}
-                      className={`relative inline-flex items-center rounded-full border py-1.5 pl-4 pr-8 text-sm transition-colors focus-within:ring-2 focus-within:ring-primary/30 ${
-                        choices[c.id] ? 'border-text-primary bg-bg-surface' : 'border-sjsu-gold bg-gold-soft/50'
-                      }`}
-                    >
-                      <span className="mr-2 text-text-secondary">{c.label}</span>
-                      <select
-                        id={`dp-choice-${c.id}`}
-                        value={choices[c.id] ?? ''}
-                        onChange={(e) => choose(c.id, e.target.value)}
-                        className="cursor-pointer appearance-none bg-transparent font-medium text-text-primary focus:outline-none"
-                      >
-                        <option value="">Not decided yet</option>
-                        {c.options.map((o) => (
-                          <option key={o.id} value={o.id}>{o.label}</option>
-                        ))}
-                      </select>
-                      <ChevronDown size={14} aria-hidden="true" className="pointer-events-none absolute right-3 text-text-secondary" />
-                    </label>
-                  ))}
-                </div>
-              )}
-
-              </div>
-
-              <aside aria-label="Next semester" className="lg:sticky lg:top-6 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:max-h-[calc(100dvh-14rem)] lg:self-start lg:overflow-y-auto">
-              <PlanCard
-                program={program}
-                plan={plan}
-                ev={ev}
-                term={term}
-                load={report.load}
-                onLoad={(n) => apply((prev) => ({ ...prev, load: n }))}
-                marks={report.courses}
-                onMark={mark}
-              />
-              </aside>
-
-              {/* Requirements */}
-              <section aria-labelledby="dp-req-title" className="lg:col-start-1 lg:row-start-2">
-                <SectionHead kicker="Your courses" title="Requirements" id="dp-req-title" />
-
-                <div className="mt-5">
-                  <CourseSearch program={program} marks={report.courses} onPick={onPick} />
-                </div>
-
-                <div className="mt-12 space-y-14">
-                  {groups.map((g, i) => program.merge_groups?.includes(g.title) ? (
-                    <MergedGroupCard
-                      key={g.title}
-                      program={program}
-                      title={g.title}
-                      items={g.items}
-                      marks={report.courses}
-                      assignedTo={assignedTo}
-                      onMark={mark}
-                      choices={choices}
-                    />
-                  ) : (
-                    <div key={g.title ?? `g${i}`} className="space-y-12">
-                      {g.title && <p className="kicker -mb-8">{g.title}</p>}
-                      {g.items.map((rp) => (
-                        <RequirementCard
-                          key={rp.requirement.id}
-                          program={program}
-                          rp={rp}
-                          marks={report.courses}
-                          assignedTo={assignedTo}
-                          onMark={mark}
-                          choiceLabel={program.choices.find((c) => c.id === rp.requirement.choice)?.label}
-                        />
-                      ))}
+                  <section aria-label="Degree requirements">
+                    <div className="mb-2 flex items-baseline gap-3 px-2 text-xs text-text-secondary sm:px-3">
+                      <p className="min-w-0 flex-1">{summary.complete} of {summary.items.length} requirements complete</p>
+                      <p className="shrink-0">Units completed</p>
+                      <span className="w-[15px] shrink-0" aria-hidden="true" />
                     </div>
-                  ))}
-                </div>
-
-                {uncountedListed.length > 0 && (
-                  <div className="mt-10">
-                    <Notice tone="warn">
-                      Marked but not counted (a limit is reached or the requirement is full):{' '}
-                      <span className="font-mono">{uncountedListed.map((u) => u.code).join(', ')}</span>.
-                    </Notice>
-                  </div>
-                )}
-
-                {/* Courses the rules don't list */}
-                {others.length > 0 && (
-                  <Block className="mt-14">
-                    <h4 className="font-display text-[20px] font-semibold text-text-primary">Other courses</h4>
-                    <p className="mt-1 text-[13px] text-text-secondary">
-                      These count only where a rule accepts any course of that kind.
-                    </p>
-                    <ul className="mt-3 divide-y divide-border-color border-y border-border-color">
-                      {others.map((code) => {
-                        const owner = assignedTo.get(code)?.req;
-                        const ownerLabel = owner && program.requirements.find((r) => r.id === owner)?.label;
-                        const status = report.courses[code];
+                    <ul aria-label="Requirements" className="border-t border-border-color">
+                      {requirementRows.map(({ id, label, items, merged }) => {
+                        const total = items.reduce((n, rp) => n + rp.requirement.units, 0);
+                        const done = items.reduce((n, rp) => n + Math.min(rp.doneUnits, rp.requirement.units), 0);
+                        const taking = items.reduce((n, rp) => n + Math.min(rp.takingUnits, Math.max(0, rp.requirement.units - rp.doneUnits)), 0);
+                        const states = items.map(requirementState);
+                        const state = states.every((s) => s === 'complete') ? 'complete' : states.some((s) => s !== 'open') ? 'in-progress' : 'open';
+                        const options = askedChoices.filter((choice) => items.some((rp) => rp.requirement.choice === choice.id));
                         return (
-                          <CourseRow
-                            key={code}
-                            code={code}
-                            title={null}
-                            status={status}
-                            note={
-                              status === 'planned'
-                                ? 'Planned for next term'
-                                : ownerLabel ? `Counts toward ${ownerLabel}` : "Doesn't count automatically; ask your advisor"
-                            }
-                            onChange={(s) => mark(code, s)}
-                            onRemove={() => mark(code, null)}
-                          />
+                          <RequirementDisclosure key={id} id={id} label={label} state={state} done={done} taking={taking}
+                            total={total} open={openRequirement === id} onToggle={() => toggleRequirement(id)}>
+                            <ProgramChoices options={options} choices={choices} onChoose={choose} />
+                            {merged ? (
+                              <MergedGroupCard program={program} items={items} marks={report.courses} assignedTo={assignedTo} onMark={mark} choices={choices} />
+                            ) : (
+                              <RequirementCard program={program} rp={items[0]} marks={report.courses} assignedTo={assignedTo} onMark={mark}
+                                choiceLabel={program.choices.find((choice) => choice.id === items[0].requirement.choice)?.label} />
+                            )}
+                          </RequirementDisclosure>
                         );
                       })}
+                      {others.length > 0 && (
+                        <RequirementDisclosure id="other-courses" label="Other courses" open={openRequirement === 'other-courses'}
+                          onToggle={() => toggleRequirement('other-courses')}>
+                          <ul className="divide-y divide-border-color">
+                            {others.map((code) => {
+                              const owner = assignedTo.get(code)?.req;
+                              const ownerLabel = program.requirements.find((req) => req.id === owner)?.label;
+                              const status = report.courses[code];
+                              return <CourseRow key={code} code={code} status={status}
+                                note={status === 'planned' ? 'Planned for next term' : ownerLabel ? 'Counts toward ' + ownerLabel : "Doesn't count automatically"}
+                                onChange={(next) => mark(code, next)} onRemove={() => mark(code, null)} />;
+                            })}
+                          </ul>
+                        </RequirementDisclosure>
+                      )}
                     </ul>
-                  </Block>
-                )}
+                    <details className="relative mt-2">
+                      <summary className="w-fit cursor-pointer list-none rounded-sm py-2 text-sm font-medium text-primary [&::-webkit-details-marker]:hidden">
+                        <span className="inline-flex items-center gap-1.5"><Search size={15} aria-hidden="true" /> Mark a finished course</span>
+                      </summary>
+                      <div className="mb-2 max-w-md">
+                        <CourseSearch program={program} marks={report.courses} onPick={onPick} />
+                      </div>
+                    </details>
+                    {uncountedListed.length > 0 && (
+                      <p className="mt-3 text-xs text-text-secondary">Marked but not counted: {uncountedListed.map((course) => course.code).join(', ')}.</p>
+                    )}
+                  </section>
+                </>
+              ) : (
+                <section aria-label="Next semester">
+                  <ProgramChoices options={askedChoices} choices={choices} onChoose={choose} />
+                  {plannedUnits > 0 && (
+                    <p className="my-3 text-sm text-text-secondary">
+                      Projected with current and planned courses: {countedUnits + plannedUnits} of {program.total_units} units
+                    </p>
+                  )}
+                  <PlanCard program={program} plan={plan} ev={ev} term={term} load={report.load}
+                    onLoad={(n) => apply((prev) => ({ ...prev, load: n }))} marks={report.courses} onMark={mark} />
+                </section>
+              )}
 
-                {program.notes?.length > 0 && (
-                  <div className="mt-12">
-                    <p className="kicker mb-2">Program notes</p>
-                    <ul className="list-disc space-y-1 pl-5 text-[13px] text-text-secondary">
-                      {program.notes.map((n) => <li key={n}>{n}</li>)}
-                    </ul>
-                  </div>
-                )}
-              </section>
-              </div>
+              {program.notes?.length > 0 && (
+                <details className="text-sm text-text-secondary">
+                  <summary className="w-fit cursor-pointer py-1 font-medium">Program notes</summary>
+                  <ul className="mt-2 list-disc space-y-1 pl-5 text-xs">
+                    {program.notes.map((note) => <li key={note}>{note}</li>)}
+                  </ul>
+                </details>
+              )}
+
 
               {/* Source, authority, and clear (with a confirm and an undo) */}
               <footer className="flex flex-wrap items-start justify-between gap-4 border-t border-border-color pt-4 pb-4 text-xs text-text-secondary">

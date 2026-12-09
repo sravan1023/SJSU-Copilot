@@ -9,7 +9,10 @@
     "typecheck": "tsc --noEmit -p tsconfig.app.json",
     "lint": "eslint .",
     "preview": "vite preview",
-    "test:parsers": "node --test \"src/degreeProgress/**/*.test.ts\" \"src/config/*.test.ts\""
+    "test:planner": "node --test src/registration/planner/schedule.test.ts",
+    "test:planner:browser": "node scripts/test-planner.mjs",
+    "test:degree-progress:browser": "node scripts/test-degree-progress.mjs",
+    "test:parsers": "node --test \"src/degreeProgress/**/*.test.ts\" \"src/config/*.test.ts\" \"src/campusMap/*.test.ts\""
   },
   "dependencies": {
     "@blocknote/core": "^0.57.0",
@@ -21,8 +24,9 @@
     "@myriaddreamin/typst.ts": "^0.7.0",
     "@noble/hashes": "^2.4.0",
     "@supabase/supabase-js": "^2.99.0",
-    "leaflet": "^1.9.4",
+    "@tiptap/pm": "^3.35.1",
     "lucide-react": "^0.563.0",
+    "maplibre-gl": "^6.21.0",
     "pdfjs-dist": "^6.3.289",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",

@@ -91,14 +91,10 @@ async def coverage(client: httpx.AsyncClient) -> int:
         "documents",
         params={"select": "url,title,collection,last_verified_at", "order": "collection,url"},
     ) or []
-    chunks = await store._request(
-        client,
-        "GET",
-        "document_chunks",
-        params={"select": "id,embedding", "limit": "20000"},
-    ) or []
+    total = await store.chunk_count(client)
+    missing = await store.chunk_count(client, missing=True)
 
-    print(f"documents: {len(documents)}   chunks: {len(chunks)}")
+    print(f"documents: {len(documents)}   chunks: {total}")
     if not documents:
         print(
             "\nThe corpus is empty. Run:\n"
@@ -107,13 +103,9 @@ async def coverage(client: httpx.AsyncClient) -> int:
         )
         return 1
 
-    with_vectors = sum(1 for c in chunks if c.get("embedding"))
-    print(f"chunks with an embedding: {with_vectors}/{len(chunks)}")
-    if with_vectors == 0:
-        # Not fatal, but it halves the retrieval design, so it should never be a
-        # surprise discovered later via disappointing ranks.
-        print("  !! no embeddings at all -- the vector arm of the fusion is inert.")
-        print("     Check GOOGLE_API_KEY, then re-run ingestion with --force.")
+    print(f"chunks with an embedding: {total - missing}/{total} ({missing} missing)")
+    if missing:
+        print("  The next ingest retries missing vectors for unchanged source pages.")
 
     by_collection: dict[str, int] = {}
     for doc in documents:
@@ -123,7 +115,7 @@ async def coverage(client: httpx.AsyncClient) -> int:
     print("\nby collection:")
     for collection, count in sorted(by_collection.items()):
         print(f"  {collection:<20} {count}")
-    return 0
+    return 0 if total and not missing else 1
 
 
 async def evaluate(

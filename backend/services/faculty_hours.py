@@ -1,8 +1,8 @@
-"""Faculty & Advisory Office Hours directory and booking store.
+"""Faculty & Advisory Office Hours directory and legacy reservation store.
 
 Reads the public Fall 2026 Faculty & Advisory Office Hours Google Sheet (CSV
 export) with an in-memory TTL cache and falls back to the bundled CSV snapshot
-when the network is unavailable. Bookings are stored per-principal in a local
+when the network is unavailable. Legacy reservations are stored per-principal in a local
 JSON file guarded by a process lock and atomic replace.
 """
 from __future__ import annotations
@@ -66,24 +66,12 @@ class FacultyHoursUnavailable(RuntimeError):
     """Raised when neither the remote sheet nor the local snapshot can be read."""
 
 
-class BookingConflictError(RuntimeError):
-    """Raised when the requested faculty slot is already booked."""
-
-
-class BookingValidationError(ValueError):
-    """Raised on invalid booking parameters."""
-
-
 def enabled() -> bool:
     return os.getenv("FACULTY_HOURS_ENABLED", "true").strip().lower() not in (
         "0",
         "false",
         "no",
     )
-
-
-def pacific_today() -> date:
-    return datetime.now(tz=PACIFIC_TZ).date()
 
 
 def _sheet_csv_url() -> str:
@@ -514,22 +502,6 @@ def _write_bookings_unlocked(bookings: list[dict[str, Any]]) -> None:
     os.replace(tmp, path)
 
 
-def list_public_booked_slots() -> list[dict[str, str]]:
-    """Return active (faculty_id, date, time_slot) triples without personal details."""
-    today_iso = pacific_today().isoformat()
-    with _BOOKINGS_LOCK:
-        rows = _read_bookings_unlocked()
-    return [
-        {
-            "faculty_id": b["faculty_id"],
-            "date": b["date"],
-            "time_slot": b["time_slot"],
-        }
-        for b in rows
-        if b.get("status") == "confirmed" and b.get("date", "") >= today_iso
-    ]
-
-
 def list_principal_bookings(principal_key: str) -> list[dict[str, Any]]:
     """Return bookings owned by the caller, newest upcoming first."""
     with _BOOKINGS_LOCK:
@@ -539,92 +511,8 @@ def list_principal_bookings(principal_key: str) -> list[dict[str, Any]]:
     return [{k: v for k, v in b.items() if k != "principal_key"} for b in mine]
 
 
-async def create_booking(
-    *,
-    principal_key: str,
-    faculty_id: str,
-    booking_date: str,
-    time_slot: str,
-    meeting_format: str,
-    student_name: str,
-    student_email: str,
-    course: str | None = None,
-    topic: str | None = None,
-) -> dict[str, Any]:
-    """Create and persist an office-hours booking if the slot is free."""
-    directory = await get_directory()
-    faculty = next((f for f in directory["faculty"] if f["id"] == faculty_id), None)
-    if faculty is None:
-        raise KeyError(f"Unknown faculty member: {faculty_id}")
-    if not faculty.get("bookable", True):
-        raise BookingValidationError(
-            f"{faculty['name']} is currently not holding regular office hours ({faculty.get('sabbatical_note') or 'unavailable'})."
-        )
-
-    try:
-        parsed_date = date.fromisoformat(booking_date)
-    except ValueError as exc:
-        raise BookingValidationError("date must be in YYYY-MM-DD format") from exc
-
-    if parsed_date < pacific_today():
-        raise BookingValidationError("Cannot book an office hour slot in the past.")
-
-    slot_clean = time_slot.strip()
-    if not slot_clean:
-        raise BookingValidationError("time_slot is required.")
-
-    fmt = meeting_format.strip().lower()
-    if fmt not in ("in_person", "zoom", "phone", "external"):
-        raise BookingValidationError("meeting_format must be in_person, zoom, phone, or external.")
-
-    if fmt == "zoom" and faculty.get("zoom_links"):
-        location = faculty["zoom_links"][0]
-    elif fmt == "external" and faculty.get("booking_links"):
-        location = faculty["booking_links"][0]
-    elif faculty.get("rooms"):
-        location = faculty["rooms"][0]
-    elif faculty.get("location_notes"):
-        location = faculty["location_notes"][0]
-    else:
-        location = "See faculty email / syllabus"
-
-    booking = {
-        "id": uuid.uuid4().hex[:12],
-        "principal_key": principal_key,
-        "faculty_id": faculty["id"],
-        "faculty_name": faculty["name"],
-        "faculty_email": faculty.get("email"),
-        "date": parsed_date.isoformat(),
-        "time_slot": slot_clean,
-        "meeting_format": fmt,
-        "location": location,
-        "student_name": student_name.strip(),
-        "student_email": student_email.strip(),
-        "course": (course or "").strip() or None,
-        "topic": (topic or "").strip() or None,
-        "status": "confirmed",
-        "created_at": datetime.now(tz=timezone.utc).isoformat(),
-    }
-
-    with _BOOKINGS_LOCK:
-        rows = _read_bookings_unlocked()
-        conflict = any(
-            r.get("status") == "confirmed"
-            and r.get("faculty_id") == faculty["id"]
-            and r.get("date") == booking["date"]
-            and r.get("time_slot") == booking["time_slot"]
-            for r in rows
-        )
-        if conflict:
-            raise BookingConflictError("This office-hour slot is already booked.")
-        rows.append(booking)
-        _write_bookings_unlocked(rows)
-
-    return {k: v for k, v in booking.items() if k != "principal_key"}
-
-
 def cancel_booking(principal_key: str, booking_id: str) -> dict[str, Any]:
-    """Cancel an owned booking, freeing its slot immediately."""
+    """Cancel an owned legacy reservation."""
     with _BOOKINGS_LOCK:
         rows = _read_bookings_unlocked()
         target = next(
@@ -687,7 +575,7 @@ def build_ics(principal_key: str, booking_id: str) -> tuple[str, str]:
     lines = [
         "BEGIN:VCALENDAR",
         "VERSION:2.0",
-        "PRODID:-//SJSU Copilot//Faculty Office Hours//EN",
+        "PRODID:-//SJSU Student Support//Faculty Office Hours//EN",
         "BEGIN:VEVENT",
         f"UID:sjsu-copilot-{booking['id']}@sjsu.edu",
         f"DTSTAMP:{_ics_utc(datetime.now(tz=timezone.utc))}",

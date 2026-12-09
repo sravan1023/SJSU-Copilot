@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ArrowUpRight, ChevronDown } from 'lucide-react';
+import { DeadlineWatchlist, WatchButton, useWatchlist, type Watchlist } from './DeadlineWatchlist';
+import { SOURCE_NAME, watchable } from './lib/watchlist';
 import AsOfBadge from './AsOfBadge';
-import { ClassSearchTab, FinalExamTab } from './ClassTabs';
+import { RegistrationHeader, registrationWidth, type RegistrationTab } from './RegistrationHeader';
+import { PlanWorkspace } from './planner/PlanWorkspace';
 import {
   fetchDeadlines,
   fetchTerms,
@@ -11,9 +14,7 @@ import {
   type TermsPayload,
 } from './lib/api';
 import {
-  DateTile,
   Notice,
-  SectionLabel,
   daysBetween,
   dayOfMonth,
   fmtLong,
@@ -24,17 +25,8 @@ import {
   relativeDay,
   textLink,
 } from './shared';
-import ServiceHeader from '../components/ServiceHeader';
 
 const REGISTRAR_URL = 'https://www.sjsu.edu/registrar/';
-
-// Add future tabs (payments) here.
-const TABS = [
-  { id: 'deadlines', label: 'Deadlines' },
-  { id: 'classes', label: 'Class search' },
-  { id: 'exams', label: 'Final exams' },
-] as const;
-type TabId = (typeof TABS)[number]['id'];
 
 type CategoryFilter = 'all' | 'registrar' | 'academic';
 const FILTERS: { id: CategoryFilter; label: string }[] = [
@@ -42,11 +34,6 @@ const FILTERS: { id: CategoryFilter; label: string }[] = [
   { id: 'registrar', label: 'Registration' },
   { id: 'academic', label: 'Academic calendar' },
 ];
-const SOURCE_NAME: Record<DeadlineEvent['category'], string> = {
-  registrar: 'Registrar',
-  academic: 'Academic calendar',
-};
-
 // -- Deadlines ---------------------------------------------------------------
 
 /** One line of the timeline: an event, or the same event from both calendars. */
@@ -113,69 +100,35 @@ function dayColumn(row: Row): string {
   return `${d1} – ${fmtShort(row.end)}`;
 }
 
-function TimelineRow({ row, today, isNext }: { row: Row; today: string; isNext: boolean }) {
+function TimelineRow({ row, today, isNext, action }: { row: Row; today: string; isNext: boolean; action: ReactNode }) {
   const inProgress = !row.passed && !!row.start && !!row.end && row.start < today && today <= row.end;
   const until = row.start ? daysBetween(today, row.start) : null;
   let when = '';
-  if (inProgress) when = `Now · ends ${fmtShort(row.end)}`;
+  if (inProgress) when = `Ends ${fmtShort(row.end)}`;
   else if (!row.passed && until != null && until <= 45) when = relativeDay(until);
 
   return (
-    <li
-      className={`relative grid grid-cols-[5.5rem_1fr] gap-x-4 border-b border-border-color py-3 sm:grid-cols-[6.5rem_1fr_auto] ${
-        row.passed ? 'text-text-secondary' : ''
-      }`}
-    >
-      {isNext && <span aria-hidden="true" className="absolute -left-4 top-[1.15rem] h-2 w-2 rounded-full bg-sjsu-gold" />}
-      <span
-        className={`pt-px font-mono text-[13px] tabular-nums ${row.passed ? '' : 'text-text-primary'}`}
-        title={`SJSU prints: ${row.dateRaw}`}
-      >
-        {row.start ? dayColumn(row) : row.dateRaw}
-      </span>
+    <li className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-b border-border-color py-3 sm:grid-cols-[7rem_minmax(0,1fr)_auto] sm:gap-x-5">
+      <div className={`col-start-1 row-start-1 self-start text-sm tabular-nums ${isNext ? 'font-semibold text-primary' : 'text-text-secondary'}`}>
+        {row.start ? <time dateTime={row.start} title={row.dateRaw}>{dayColumn(row)}</time> : row.dateRaw}
+      </div>
       <div className="min-w-0">
-        <p className={`break-words text-[15px] leading-snug ${row.passed ? '' : 'text-text-primary'} ${isNext ? 'font-semibold' : ''}`}>
+        <p className={`wrap-break-word text-[15px] font-medium ${row.passed ? 'text-text-secondary' : 'text-text-primary'}`}>
           {row.label}
         </p>
         <p className="mt-0.5 text-xs text-text-secondary">
           {row.sources.map((s) => SOURCE_NAME[s]).join(' · ')}
-          {when && <span className="sm:hidden"> · {when}</span>}
+          {(when || isNext) && <span className={isNext ? 'font-medium text-primary' : undefined}> · {when || 'Next'}</span>}
         </p>
       </div>
-      <span
-        className={`hidden whitespace-nowrap pt-px text-right text-[13px] sm:block ${
-          inProgress ? 'font-medium text-text-primary' : until != null && until <= 7 ? 'font-medium text-primary' : 'text-text-secondary'
-        }`}
-      >
-        {when}
-      </span>
+      <div className="col-start-2 row-span-2 row-start-1 justify-self-end sm:col-start-3 sm:row-span-1">{action}</div>
     </li>
   );
 }
 
-function NextUp({ row, today }: { row: Row; today: string }) {
-  const until = row.start ? daysBetween(today, row.start) : null;
-  const ranged = row.end && row.end !== row.start;
-  return (
-    <section aria-label="Next date" className="mb-12 flex items-center gap-6 rounded-lg border border-border-color bg-bg-surface p-5 sm:p-6">
-      <DateTile iso={row.start} size="lg" />
-      <div className="min-w-0">
-        <p className="kicker">
-          Next up{until != null && <> · <span className="text-primary">{relativeDay(until)}</span></>}
-        </p>
-        <p className="mt-1.5 break-words font-display text-[26px] font-semibold leading-tight text-text-primary sm:text-[30px]">
-          {row.label}
-        </p>
-        <p className="mt-1.5 text-sm text-text-secondary">
-          {fmtLong(row.start)}
-          {ranged && <> – {fmtLong(row.end)}</>}
-        </p>
-      </div>
-    </section>
-  );
-}
-
-function DeadlinesTab({ term, today }: { term?: string; today: string }) {
+export function DeadlinesTab({ term, today, store, load = fetchDeadlines }: {
+  term?: string; today: string; store: Watchlist; load?: typeof fetchDeadlines;
+}) {
   const [data, setData] = useState<DeadlinesPayload | null>(null);
   const [error, setError] = useState<RegistrationApiError | Error | null>(null);
   const [loading, setLoading] = useState(true);
@@ -188,7 +141,7 @@ function DeadlinesTab({ term, today }: { term?: string; today: string }) {
     setLoading(true);
     setError(null);
     setShowPassed(false);
-    fetchDeadlines(term, ac.signal)
+    load(term, ac.signal)
       .then((d) => {
         if (ac.signal.aborted) return;
         setData(d);
@@ -200,12 +153,12 @@ function DeadlinesTab({ term, today }: { term?: string; today: string }) {
         setLoading(false);
       });
     return () => ac.abort();
-  }, [term, attempt]);
+  }, [term, attempt, load]);
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
 
   const rows = useMemo(
-    () => buildRows((data?.events ?? []).filter((e) => filter === 'all' || e.category === filter)),
+    () => buildRows(data?.events ?? []).filter(r => filter === 'all' || r.sources.includes(filter)),
     [data, filter],
   );
   const passedCount = rows.filter((r) => r.passed).length;
@@ -230,11 +183,11 @@ function DeadlinesTab({ term, today }: { term?: string; today: string }) {
 
   const status = error instanceof RegistrationApiError ? error.status : null;
 
-  if (loading && !data) {
+  if ((term && data?.term !== term && !error) || (loading && !data)) {
     return (
       <div role="status" aria-label="Loading deadlines" className="animate-pulse space-y-4">
-        <div className="h-36 rounded-lg bg-bg-hover/60" />
-        {[1, 2, 3, 4].map((i) => <div key={i} className="h-10 rounded bg-bg-hover/40" />)}
+        <div className="h-7 w-40 rounded bg-bg-hover/60" />
+        {[1, 2, 3, 4].map((i) => <div key={i} className="h-12 rounded bg-bg-hover/40" />)}
       </div>
     );
   }
@@ -274,37 +227,25 @@ function DeadlinesTab({ term, today }: { term?: string; today: string }) {
 
   return (
     <div className={`transition-opacity ${loading ? 'opacity-50' : ''}`} aria-busy={loading}>
+      {store.error && <Notice tone="error">{store.error}</Notice>}
       {stale && (
         <div className="mb-6">
           <Notice tone="warn">SJSU may have changed these dates since we last checked. The source pages are linked below.</Notice>
         </div>
       )}
 
-      {next && <NextUp row={next} today={today} />}
-
-      <SectionLabel
-        aside={
-          <div role="group" aria-label="Show" className="flex gap-4">
-            {FILTERS.map((f) => (
-              <button
-                key={f.id}
-                type="button"
-                aria-pressed={filter === f.id}
-                onClick={() => setFilter(f.id)}
-                className={`text-[13px] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-sm ${
-                  filter === f.id
-                    ? 'font-semibold text-text-primary underline decoration-sjsu-gold decoration-2 underline-offset-[6px]'
-                    : 'text-text-secondary hover:text-text-primary'
-                }`}
-              >
-                {f.label}
-              </button>
-            ))}
-          </div>
-        }
-      >
-        {data.label} calendar
-      </SectionLabel>
+      <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2 border-b border-border-color pb-3">
+        <h2 className="font-display text-xl font-semibold tracking-tight">{showPassed ? 'All dates' : 'Upcoming dates'}</h2>
+        <div role="group" aria-label="Filter by calendar" className="flex flex-wrap gap-1">
+          {FILTERS.map((f) => (
+            <button key={f.id} type="button" aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}
+              className={`rounded-md px-2.5 py-1.5 text-sm focus-visible:outline-2 focus-visible:outline-primary ${filter === f.id
+                ? 'bg-bg-hover font-semibold text-text-primary' : 'text-text-secondary hover:text-text-primary'}`}>
+              {f.label}
+            </button>
+          ))}
+        </div>
+      </div>
 
       {!data.academic_snapshot && filter !== 'registrar' && (
         <p className="mt-3 text-xs text-text-secondary">The academic calendar isn&apos;t loaded for this term, so only registrar dates are shown.</p>
@@ -322,20 +263,20 @@ function DeadlinesTab({ term, today }: { term?: string; today: string }) {
         </button>
       )}
 
-      {rows.length === 0 && (
-        <p className="py-10 text-center font-display text-lg italic text-text-secondary">No dates for this term and filter.</p>
+      {shown.length === 0 && (
+        <p className="py-5 text-sm text-text-secondary">{rows.length ? 'No upcoming dates.' : 'No dates for this term and filter.'}</p>
       )}
 
-      <div className="pl-4">
+      <div>
         {months.map((m) => (
-          <section key={m.key} className="mt-8" aria-labelledby={`month-${m.key}`}>
-            <h4 id={`month-${m.key}`} className="kicker -ml-4 mb-1">{m.title}</h4>
+          <section key={m.key} className="mt-5 sm:mt-6" aria-labelledby={`month-${m.key}`}>
+            <h3 id={`month-${m.key}`} className="border-b border-border-color pb-2 text-sm font-semibold">{m.title}</h3>
             <ul>
               {m.rows.map((r) => {
                 const firstUpcoming = showPassed && passedCount > 0 && r === upcoming[0];
                 return (
                   <TodayAware key={r.id} show={firstUpcoming} today={today}>
-                    <TimelineRow row={r} today={today} isNext={r === next} />
+                    <TimelineRow row={r} today={today} isNext={r === next} action={<WatchButton item={watchable(r,data)} store={store}/>} />
                   </TodayAware>
                 );
               })}
@@ -344,11 +285,11 @@ function DeadlinesTab({ term, today }: { term?: string; today: string }) {
         ))}
       </div>
 
-      <div className="mt-14">
-        <p className="kicker mb-1">Sources</p>
+      {(data.snapshot || data.academic_snapshot) && <details className="mt-6 text-sm">
+        <summary className="w-fit cursor-pointer rounded-sm font-medium text-text-secondary hover:text-text-primary focus-visible:outline-2 focus-visible:outline-primary">Calendar sources</summary>
         <AsOfBadge title="Registrar calendar" snapshot={data.snapshot} />
         <AsOfBadge title="Academic calendar" snapshot={data.academic_snapshot} />
-      </div>
+      </details>}
     </div>
   );
 }
@@ -358,9 +299,9 @@ function TodayAware({ show, today, children }: { show: boolean; today: string; c
   if (!show) return <>{children}</>;
   return (
     <>
-      <li aria-label={`Today, ${fmtLong(today)}`} className="-ml-4 flex items-center gap-3 py-2">
-        <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-text-primary">Today · {fmtShort(today)}</span>
-        <span aria-hidden="true" className="h-[2px] flex-1 bg-sjsu-gold" />
+      <li aria-label={`Today, ${fmtLong(today)}`} className="flex items-center gap-3 py-2">
+        <span className="text-xs font-semibold text-primary">Today · {fmtShort(today)}</span>
+        <span aria-hidden="true" className="h-px flex-1 bg-border-color" />
       </li>
       {children}
     </>
@@ -372,58 +313,36 @@ function TodayAware({ show, today, children }: { show: boolean; today: string; c
 interface TermOption {
   term: string;
   label: string;
-  tag: string;
   loaded: boolean;
 }
 
 function TermPicker({ options, value, onChange }: { options: TermOption[]; value?: string; onChange: (t: string) => void }) {
   if (options.length === 0) return null;
-  if (options.length > 3) {
-    return (
+  return (
+    <div className="relative max-w-full">
       <select
         aria-label="Term"
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="rounded-full border border-border-color bg-bg-input px-3.5 py-1.5 text-sm text-text-primary focus:outline-none focus:border-primary"
+        className="h-9 max-w-full cursor-pointer appearance-none rounded-md border border-border-color bg-bg-surface pl-3 pr-8 text-sm font-medium text-text-primary focus-visible:outline-2 focus-visible:outline-primary"
       >
         {options.map((o) => (
           <option key={o.term} value={o.term}>
-            {o.label}{o.tag ? ` (${o.tag.toLowerCase()})` : ''}{o.loaded ? '' : ' — not loaded'}
+            {o.label}{o.loaded ? '' : ' (not loaded)'}
           </option>
         ))}
       </select>
-    );
-  }
-  return (
-    <div role="radiogroup" aria-label="Term" className="flex rounded-full border border-border-color bg-bg-surface p-0.5">
-      {options.map((o) => {
-        const on = o.term === value;
-        return (
-          <button
-            key={o.term}
-            type="button"
-            role="radio"
-            aria-checked={on}
-            onClick={() => onChange(o.term)}
-            className={`rounded-full px-3.5 py-1.5 text-sm transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-              on ? 'bg-brand font-medium text-on-brand' : 'text-text-secondary hover:text-text-primary'
-            }`}
-          >
-            {o.label}
-            {o.tag && <span className={`ml-1.5 text-[11px] ${on ? 'opacity-70' : 'opacity-80'}`}>{o.tag}</span>}
-          </button>
-        );
-      })}
+      <ChevronDown size={15} aria-hidden="true" className="pointer-events-none absolute right-2.5 top-2.5 text-text-secondary" />
     </div>
   );
 }
 
-export default function RegistrationInfoPage({ onBack, onOpenMap }: { onBack: () => void; onOpenMap?: (code: string) => void }) {
-  const [tab, setTab] = useState<TabId>('deadlines');
+export default function RegistrationInfoPage({ onBack, onOpenMap, storageOwner = 'guest' }: { storageOwner?: string; onBack: () => void; onOpenMap?: (code: string) => void }) {
+  const store = useWatchlist(storageOwner);
+  const [tab, setTab] = useState<RegistrationTab>('deadlines');
   const [terms, setTerms] = useState<TermsPayload | null>(null);
   // Undefined until the person picks one: the server answers for this semester.
   const [term, setTerm] = useState<string | undefined>(undefined);
-  const [examRequest, setExamRequest] = useState<{ num: number; nonce: number } | null>(null);
 
   // The term list only feeds the picker; every tab still works without it.
   useEffect(() => {
@@ -437,60 +356,32 @@ export default function RegistrationInfoPage({ onBack, onOpenMap }: { onBack: ()
   const options = useMemo<TermOption[]>(() => {
     if (!terms) return [];
     const out = new Map<string, TermOption>();
-    if (terms.this.term && terms.this.label) out.set(terms.this.term, { term: terms.this.term, label: terms.this.label, tag: 'Now', loaded: terms.this.loaded });
-    if (terms.next.term && terms.next.label) out.set(terms.next.term, { term: terms.next.term, label: terms.next.label, tag: 'Next', loaded: terms.next.loaded });
-    for (const t of terms.terms) if (!out.has(t.term)) out.set(t.term, { term: t.term, label: t.label, tag: '', loaded: true });
+    if (terms.this.term && terms.this.label) out.set(terms.this.term, { term: terms.this.term, label: terms.this.label, loaded: terms.this.loaded });
+    if (terms.next.term && terms.next.label) out.set(terms.next.term, { term: terms.next.term, label: terms.next.label, loaded: terms.next.loaded });
+    for (const t of terms.terms) if (!out.has(t.term)) out.set(t.term, { term: t.term, label: t.label, loaded: true });
     return [...out.values()];
   }, [terms]);
 
   const shownTerm = term ?? terms?.this.term ?? undefined;
   const today = terms?.today ?? pacificToday();
 
-  const findExam = useCallback((num: number) => {
-    setExamRequest({ num, nonce: Date.now() });
-    setTab('exams');
-  }, []);
-
-  const wrap = 'mx-auto w-full max-w-5xl px-5 md:px-10';
-
   return (
     <section aria-labelledby="reg-heading" className="flex h-full min-h-0 min-w-0 w-full flex-col bg-bg-main text-text-primary transition-colors duration-300">
-      <header className="border-b border-border-color">
-        <div className={`${wrap} pt-5`}>
-          <ServiceHeader
-            onBack={onBack}
-            kicker="San José State · Services"
-            title="Registration"
-            titleId="reg-heading"
-            actions={<TermPicker options={options} value={shownTerm} onChange={setTerm} />}
-            tabs={TABS.map((t) => ({
-              id: t.id,
-              label: t.label,
-              active: tab === t.id,
-              onClick: () => setTab(t.id),
-              idAttr: `reg-tab-${t.id}`,
-              controls: `reg-panel-${t.id}`,
-            }))}
-            tabLabel="Registration sections"
-          />
-        </div>
-      </header>
+      <RegistrationHeader tab={tab} onTab={setTab} onBack={onBack}
+        term={tab !== 'watchlist' && <TermPicker options={options} value={shownTerm} onChange={setTerm} />} />
 
       <div className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
-        <div className={`${wrap} py-10`}>
-          {/* All three stay mounted, so a search survives a trip to another tab. */}
+        <div className={`${registrationWidth} pb-8 pt-5 sm:pt-7`}>
           <div id="reg-panel-deadlines" role="tabpanel" aria-labelledby="reg-tab-deadlines" hidden={tab !== 'deadlines'}>
-            <DeadlinesTab term={term} today={today} />
+            <DeadlinesTab term={term} today={today} store={store} />
           </div>
-          <div id="reg-panel-classes" role="tabpanel" aria-labelledby="reg-tab-classes" hidden={tab !== 'classes'}>
-            <ClassSearchTab term={term} onFindExam={findExam} onOpenMap={onOpenMap} />
+          <div id="reg-panel-watchlist" role="tabpanel" aria-labelledby="reg-tab-watchlist" hidden={tab !== 'watchlist'}>
+            {tab === 'watchlist' && <DeadlineWatchlist store={store} onBrowse={() => setTab('deadlines')} />}
           </div>
-          <div id="reg-panel-exams" role="tabpanel" aria-labelledby="reg-tab-exams" hidden={tab !== 'exams'}>
-            <FinalExamTab term={term} request={examRequest} />
-          </div>
+          <PlanWorkspace key={storageOwner + ':' + shownTerm} term={shownTerm} owner={storageOwner} tab={tab}
+            onTab={setTab} onOpenMap={onOpenMap} />
 
-          <p className="mt-16 border-t border-border-color pt-4 text-xs text-text-secondary">
-            Copied from SJSU&apos;s published pages. MySJSU is the official record of your enrollment.{' '}
+          <p className="mt-8 border-t border-border-color pt-3 text-xs text-text-secondary">
             <a href={REGISTRAR_URL} target="_blank" rel="noopener noreferrer" className={`inline-flex items-center gap-0.5 ${textLink}`}>
               Registrar <ArrowUpRight size={11} aria-hidden="true" />
             </a>

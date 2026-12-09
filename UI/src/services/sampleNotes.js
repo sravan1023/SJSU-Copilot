@@ -1,172 +1,127 @@
-// Dev-only sample notes for exercising the client-side notes RAG.
+// Dev-only demo notes: the kind of thing a student actually writes.
 //
-// These are ordinary browser-local notes: they are created through the same
-// store the UI uses, and nothing is sent to the server. The facts are chosen so
-// that a correct answer can only come from the notes, which makes the RAG path
-// easy to verify by asking questions in a new chat.
+// They are loaded into a guest's in-memory notes. No campus facts here (hours,
+// rooms, deadlines): the chat reads notes, and would repeat invented ones.
 
-import { createFolder, createStandaloneNotebook } from './notebookStore';
+const FOLDERS = ['Computer Architecture', 'Operating Systems', 'Career'];
 
-function note(title, folderId, markdown, minutesAgo) {
-  const date = new Date(Date.now() - minutesAgo * 60_000).toISOString();
-  return {
-    ...createStandaloneNotebook(title, folderId),
-    markdown: markdown.trim(),
-    createdAt: date,
-    updatedAt: date,
-  };
-}
+// Newest first, as the home page lists them.
+const NOTES = [
+  {
+    folder: 'Computer Architecture',
+    title: 'Lecture: Cache misses',
+    markdown: `
+# The three Cs
 
-export function buildSampleNotes() {
-  const cmpe = createFolder('CMPE 295B');
-  const internships = createFolder('Internship search');
-  const campus = createFolder('Campus life');
+- **Compulsory:** first time a block is touched. A bigger block or prefetching helps.
+- **Capacity:** the working set doesn't fit in the cache. Needs a bigger cache.
+- **Conflict:** too many blocks map to the same set. Higher associativity helps.
 
-  return {
-    folders: [cmpe, internships, campus],
-    notebooks: [
-      note(
-        'RAG smoke test',
-        cmpe.id,
-        `# RAG smoke test
+# Average memory access time
 
-If Copilot can read this note, it should answer these facts:
-- The demo password is GOLDEN SPARTAN 42.
-- The final report deadline is December 9, 2026 at 11:59 PM.
-- The advisor's office is ENG 485.
-- The Cisco interview is December 8, 2026 at 10 AM.`,
-        1
-      ),
-      note(
-        'Final report and demo',
-        cmpe.id,
-        `# CMPE 295B final deliverables
+AMAT = hit time + miss rate × miss penalty
 
-The final report is due December 9, 2026 at 11:59 PM.
-The live demo is December 10, 2026 in the Student Union Theater.
-The demo password is GOLDEN SPARTAN 42.
-Team members: Rishi, Maya, Daniel, and Priya.
-The report must include the RAG evaluation table, the privacy boundary, and the architecture diagram.
-Advisor office hours: Tuesday 2-4 PM in ENG 485.`,
-        2
-      ),
-      note(
-        'RAG evaluation plan',
-        cmpe.id,
-        `# RAG evaluation plan
+Worked example: hit time 1 cycle, miss rate 5%, penalty 100 cycles gives 1 + 0.05 × 100 = **6 cycles**.
 
-We compare keyword retrieval against the notes-only baseline.
-The smoke-test question is: "When is the final report due?"
-Expected answer: December 9, 2026 at 11:59 PM.
-Metrics: hit rate, answer faithfulness, and latency.
-The notebook budget is 3000 characters, with 1500 characters per notebook.
-If the notes do not contain the answer, the assistant must say so instead of inventing a deadline.`,
-        3
-      ),
-      note(
-        'Demo script',
-        cmpe.id,
-        `# Demo script
+# Write policies
 
-Open with the parking question, then show the notes RAG.
-Ask "What is the demo password?" and point to the GOLDEN SPARTAN 42 answer.
-Show the folder CMPE 295B and the note Final report and demo.
-Close with the privacy boundary: notes stay in this browser and Copilot reads them only when asked.`,
-        4
-      ),
-      note(
-        'Applications',
-        internships.id,
-        `# Internship applications
+| Policy | On a write hit | Trade-off |
+| --- | --- | --- |
+| Write-through | Update cache and memory | Simple, more memory traffic |
+| Write-back | Update cache, mark dirty | Less traffic, eviction costs more |
 
-Applied to Adobe on November 18, 2026 for a machine learning internship.
-Applied to NVIDIA on November 21, 2026 for a retrieval systems internship.
-Cisco interview scheduled for December 8, 2026 at 10 AM.
-Google application is still a draft; submit by December 15, 2026.
-Recruiter contact: alex.chen@example.com.`,
-        5
-      ),
-      note(
-        'Interview notes',
-        internships.id,
-        `# Interview notes
+Came back to this later: looping over a 2D array column by column causes far more misses than row by row in C, because rows are contiguous.
 
-NVIDIA interview focus: hybrid retrieval, chunking, and evaluation.
-Cisco interview focus: networking basics and the OSI model.
-Adobe take-home: build a small search demo in 48 hours.`,
-        6
-      ),
-      note(
-        'Parking and library',
-        campus.id,
-        `# Parking and library
+# To review
 
-The South Garage fills up by 8:30 AM on weekdays.
-Library hours during finals: 7 AM to 2 AM.
-The MLK Library fourth floor is the quiet study floor.
-The student union food court closes at 9 PM.`,
-        7
-      ),
-    ],
-    generalNotes: `To-do: finish the CMPE 295B report, record the demo, and send the internship follow-up.
-Remember: the demo password is GOLDEN SPARTAN 42.`,
-  };
-}
+* [ ] Redo the set-index and tag bit practice problems
+* [ ] Why does a fully associative cache have no conflict misses?
+`,
+  },
+  {
+    folder: 'Operating Systems',
+    title: 'CPU scheduling',
+    markdown: `
+# Algorithms
 
-/**
- * Add only the sample folders/notes that are missing. Existing notes are never
- * replaced, so loading samples is safe after the user has written their own.
- */
-export function mergeSampleNotes({ folders = [], notebooks = [], generalNotes = '' }) {
-  const sample = buildSampleNotes();
+1. **FCFS:** run in arrival order. One long job delays everyone (convoy effect).
+2. **SJF:** shortest job first. Best average waiting time, but needs burst estimates.
+3. **Round robin:** each process gets a time slice. Good response time.
+4. **MLFQ:** several queues. Jobs that use their whole slice move down.
 
-  const folderByName = new Map(
-    folders.map((folder) => [folder.name.trim().toLowerCase(), folder])
-  );
-  const folderMap = new Map();
-  const addedFolders = [];
+# Choosing a time slice
 
-  for (const folder of sample.folders) {
-    const key = folder.name.trim().toLowerCase();
-    const existing = folderByName.get(key);
-    if (existing) {
-      folderMap.set(folder.id, existing.id);
-    } else {
-      folderByName.set(key, folder);
-      addedFolders.push(folder);
-      folderMap.set(folder.id, folder.id);
-    }
+- Too short: most time goes to context switches
+- Too long: behaves like FCFS
+
+# Example
+
+Bursts 24, 3, 3 arriving together:
+
+- FCFS waits 0, 24, 27, so the average is 17
+- SJF waits 0, 3, 6, so the average is 3
+`,
+  },
+  {
+    folder: 'Operating Systems',
+    title: 'Deadlock',
+    markdown: `
+All four conditions must hold at once:
+
+- Mutual exclusion
+- Hold and wait
+- No preemption
+- Circular wait
+
+Easiest one to break in practice: **circular wait**. Always take locks in the same order.
+
+\`\`\`c
+// both threads lock a before b
+pthread_mutex_lock(&a);
+pthread_mutex_lock(&b);
+\`\`\`
+`,
+  },
+  {
+    folder: 'Career',
+    title: 'Interview prep',
+    markdown: `
+# Stories to have ready
+
+- A bug that took too long to find, and what I changed afterwards
+- A disagreement on a team project and how we settled it
+- Something I built that people actually used
+
+# Practice this week
+
+* [x] Two sliding window problems
+* [ ] One graph problem (BFS)
+* [ ] Explain a project out loud in two minutes
+
+# Questions to ask them
+
+- What does a first month look like for an intern?
+- How does code get reviewed?
+`,
+  },
+];
+
+const GENERAL = `
+* [ ] Finish the cache simulator write-up
+* [ ] Email project group about meeting time
+* [ ] Update resume with this semester's project
+
+Idea: turn lecture notes into practice questions before the exam.
+`;
+
+/** Write the pack into an empty store, oldest first so the newest lists first. */
+export async function loadSampleNotes(store) {
+  const folderIds = new Map();
+  for (const name of FOLDERS) folderIds.set(name, (await store.createFolder(name)).id);
+  for (const { folder, title, markdown } of [...NOTES].reverse()) {
+    await store.createNote({ title, markdown: markdown.trim(), folderId: folderIds.get(folder) });
+    // Distinct timestamps keep the list order.
+    await new Promise((resolve) => setTimeout(resolve, 2));
   }
-
-  const titles = new Set(
-    notebooks.map((notebook) => (notebook.title || '').trim().toLowerCase())
-  );
-  const addedNotebooks = [];
-
-  for (const notebook of sample.notebooks) {
-    const key = (notebook.title || '').trim().toLowerCase();
-    if (titles.has(key)) continue;
-    titles.add(key);
-    addedNotebooks.push({
-      ...notebook,
-      folderId: folderMap.get(notebook.folderId) || null,
-    });
-  }
-
-  const sampleGeneral = sample.generalNotes.trim();
-  const hasGeneral = generalNotes.includes(sampleGeneral);
-  const nextGeneral = hasGeneral
-    ? generalNotes
-    : [generalNotes.trim(), sampleGeneral].filter(Boolean).join('\n\n');
-
-  return {
-    folders: [...addedFolders, ...folders],
-    notebooks: [...addedNotebooks, ...notebooks],
-    generalNotes: nextGeneral,
-    added: {
-      folders: addedFolders.length,
-      notebooks: addedNotebooks.length,
-      general: !hasGeneral,
-    },
-  };
+  await store.saveGeneralNote(GENERAL.trim());
 }

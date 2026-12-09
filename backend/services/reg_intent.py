@@ -31,8 +31,8 @@ census date). Everything else that matches more than one key is context.
 
 **Measured, then fixed (R7, 2026-10-01).** The first version scored card
 precision 0.70 with 5 policy questions carded, on the 167 labelled questions in
-`bench/router_questions.jsonl` (`bench/router-precision.md`). The fixes below are
-from that measurement and from review:
+`bench/router_questions.jsonl`. The fixes below are from that measurement and
+from review:
 
 - Text a pattern's `.{0,N}` gap swallowed is the user's own wording, so it is
   still checked for abstain words ("drop a class *after* the refund deadline").

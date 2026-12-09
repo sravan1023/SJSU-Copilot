@@ -1,119 +1,46 @@
-import { Check, X } from 'lucide-react';
+﻿import { Bookmark, BookmarkCheck } from 'lucide-react';
 import type { BoardJob } from '../types/jobs';
 import CompanyLogo from './CompanyLogo';
-import { isNewJob, postedText, statusLabel, type TrackRecord } from '../lib/jobDisplay';
 
 interface JobMatchCardProps {
   job: BoardJob;
-  tracked: TrackRecord | null;
-  match: number | null;
+  saved: boolean;
+  tone: 'blue' | 'green' | 'gold';
   onOpen: () => void;
-  onPass: () => void;
-  onApply: () => void;
+  onToggleSaved: () => void;
 }
 
-/** A Tsenta-style top-match card: company, match ring, title, then Pass/Apply. */
-export default function JobMatchCard({
-  job,
-  tracked,
-  match,
-  onOpen,
-  onPass,
-  onApply,
-}: JobMatchCardProps) {
-  const posted = job.posted_date || job.fetched_at;
-  const score = match ?? 0;
-  const ring =
-    score >= 85
-      ? 'text-success'
-      : score >= 72
-        ? 'text-primary'
-        : 'text-sjsu-gold';
+const TONE = {
+  blue: 'bg-primary-soft/60',
+  green: 'bg-success-soft/70',
+  gold: 'bg-gold-soft/45',
+};
 
+export default function JobMatchCard({ job, saved, tone, onOpen, onToggleSaved }: JobMatchCardProps) {
   return (
-    <article className="flex h-full min-h-[202px] flex-col rounded-2xl border border-border-color bg-bg-surface p-4 shadow-sm transition-[box-shadow,border-color] hover:border-text-secondary/30 hover:shadow-md">
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <CompanyLogo company={job.company} size={30} />
-          <div className="min-w-0">
-            <p className="truncate text-[11.5px] font-semibold text-text-primary" title={job.company}>
-              {job.company}
-            </p>
-            <p
-              className="mt-0.5 truncate text-[10px] text-text-secondary"
-              title={job.location || 'Location not listed'}
-            >
-              {job.location || 'Location not listed'}
-            </p>
-          </div>
-        </div>
-        <span
-          className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full"
-          aria-label={match === null ? 'Add a resume for a match score' : `${match}% match`}
-          style={{
-            background: `conic-gradient(currentColor ${score}%, var(--color-bg-hover) ${score}%)`,
-            color: 'var(--color-primary)',
-          }}
-        >
-          <span className="absolute inset-[4px] flex flex-col items-center justify-center rounded-full bg-bg-surface">
-            <span
-              className={`text-[11.5px] font-bold leading-none ${match === null ? 'text-text-secondary' : ring}`}
-            >
-              {match === null ? '—' : `${match}%`}
-            </span>
-            <span className="mt-0.5 text-[6px] font-semibold uppercase tracking-[0.08em] text-text-secondary">
-              Match
-            </span>
-          </span>
-        </span>
-      </div>
-
+    <article className="relative flex min-h-[7rem] min-w-0 overflow-hidden rounded-xl border border-border-color bg-bg-surface hover:border-primary/40">
       <button
         type="button"
+        aria-label={'View ' + job.title + ' at ' + job.company}
         onClick={onOpen}
-        className="mt-3 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        className={'flex min-w-0 flex-1 flex-col items-start px-4 pb-3.5 pt-3.5 pr-14 text-left focus-visible:outline-offset-[-3px] ' + TONE[tone]}
       >
-        <h3 className="line-clamp-4 font-display text-[16px] font-semibold leading-snug tracking-tight text-text-primary transition-colors hover:text-primary">
-          {job.title}
-        </h3>
+        <span className="flex w-full min-w-0 items-center gap-2 text-xs text-text-secondary">
+          <CompanyLogo company={job.company} size={22} />
+          <span className="truncate">{job.company}</span>
+        </span>
+        <span className="mt-2 line-clamp-2 break-words text-[15px] font-semibold leading-snug">{job.title}</span>
+        {job.location && <span className="mt-1 line-clamp-1 w-full text-xs text-text-secondary">{job.location}</span>}
       </button>
-
-      <div className="mt-2 flex flex-wrap items-center gap-1">
-        {isNewJob(job) && (
-          <span className="rounded-sm bg-gold-soft px-1.5 py-px text-[9px] font-semibold uppercase tracking-[0.08em] text-text-primary">
-            New
-          </span>
-        )}
-        {tracked && (
-          <span className="rounded-sm bg-primary-soft px-1.5 py-px text-[9px] font-semibold uppercase tracking-[0.08em] text-primary">
-            {statusLabel(tracked.status)}
-          </span>
-        )}
-      </div>
-
-      <div className="mt-auto flex items-center justify-between gap-2 border-t border-border-color pt-3">
-        <span className="truncate text-[10px] text-text-secondary">
-          {posted ? postedText(posted) : ''}
-        </span>
-        <span className="flex shrink-0 items-center gap-1">
-          <button
-            type="button"
-            onClick={onPass}
-            className="inline-flex h-7 items-center gap-1 rounded-full border border-border-color px-2.5 text-[10.5px] font-medium text-text-secondary transition-colors hover:border-text-secondary hover:text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-          >
-            <X size={10} aria-hidden="true" /> Pass
-          </button>
-          {job.apply_url && (
-            <button
-              type="button"
-              onClick={onApply}
-              className="inline-flex h-7 items-center gap-1 rounded-full bg-brand px-2.5 text-[10.5px] font-medium text-on-brand transition-colors hover:bg-brand-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-            >
-              <Check size={10} aria-hidden="true" /> Apply
-            </button>
-          )}
-        </span>
-      </div>
+      <button
+        type="button"
+        aria-pressed={saved}
+        aria-label={(saved ? 'Remove saved role ' : 'Save ') + job.title}
+        onClick={onToggleSaved}
+        className="absolute right-2 top-2 inline-flex size-10 items-center justify-center rounded-md text-text-secondary hover:bg-bg-surface hover:text-primary aria-pressed:text-primary"
+      >
+        {saved ? <BookmarkCheck size={17} aria-hidden="true" /> : <Bookmark size={17} aria-hidden="true" />}
+      </button>
     </article>
   );
 }

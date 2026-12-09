@@ -264,7 +264,7 @@
   /* Body copy of an answer: comfortable measure and rhythm. */
   .prose-answer {
     font-size: 0.9875rem;
-    line-height: 1.7;
+    line-height: 1.65;
   }
   .prose-answer a {
     color: var(--primary);
@@ -294,6 +294,58 @@
     background: var(--bg-hover);
     padding: 0.1em 0.35em;
     border-radius: 3px;
+  }
+  .prose-answer pre code {
+    background: transparent;
+    padding: 0;
+    font-size: inherit;
+  }
+  .chat-table-scroll {
+    margin-block: 1rem;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    border: 1px solid var(--border-color);
+    border-radius: 0.625rem;
+    background: var(--bg-surface);
+  }
+  .chat-table-scroll:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
+  .chat-table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 0.875rem;
+    line-height: 1.5;
+  }
+  .chat-table :is(th, td) {
+    min-width: 7rem;
+    padding: 0.65rem 0.75rem;
+    vertical-align: top;
+    text-align: left;
+    border-right: 1px solid var(--border-color);
+    border-bottom: 1px solid var(--border-color);
+  }
+  .chat-table :is(th, td):last-child { border-right: 0; }
+  .chat-table tbody tr:last-child td { border-bottom: 0; }
+  .chat-table th {
+    background: var(--bg-hover);
+    font-weight: 600;
+  }
+  .chat-table-courses {
+    min-width: 41rem;
+    table-layout: fixed;
+  }
+  .chat-table-courses :is(th, td):first-child {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+  }
+  .chat-table-courses td:first-child { background: var(--bg-surface); }
+  @media (max-width: 639px) {
+    .chat-table-courses { min-width: 31rem; }
+    .chat-table-courses :is(th, td) { padding-inline: 0.6rem; }
   }
   .prose-answer blockquote {
     border-left: 2px solid var(--sjsu-gold);
@@ -400,14 +452,15 @@ div[data-radix-portal] > * {
 }
 
 /* ── Campus map pins ───────────────────────────────────────────────────────
-   Leaflet places each marker's box at the building; the label is centred on it. */
+   MapLibre centres each marker element on its building and writes its own
+   transform (and opacity) onto that element, so the look lives on the inner
+   span: dimming and the hover and selected scaling are applied there. */
 .campus-pin {
   background: none;
   border: none;
 }
 .campus-pin span {
-  position: absolute;
-  transform: translate(-50%, -50%);
+  display: block;
   padding: 2px 6px;
   border: 1.5px solid #FFFFFF;
   border-radius: 6px;
@@ -417,23 +470,80 @@ div[data-radix-portal] > * {
   white-space: nowrap;
   box-shadow: 0 1px 4px rgba(14, 27, 44, 0.35);
   cursor: pointer;
-  transition: transform 120ms ease, background-color 120ms ease;
+  transition: transform 120ms ease, background-color 120ms ease, opacity 120ms ease;
 }
 .campus-pin.kind-parking span { background: #4F5D6E; }
 .campus-pin.kind-housing span { background: #2E6E9E; }
-.campus-pin:hover span { transform: translate(-50%, -50%) scale(1.08); }
+.campus-pin:hover span { transform: scale(1.08); }
 .campus-pin.is-selected span {
   background: var(--sjsu-gold);
   color: #0B1F3A;
-  transform: translate(-50%, -50%) scale(1.18);
+  transform: scale(1.18);
 }
-.campus-pin.is-dim { opacity: 0.28; }
-.leaflet-container {
+.campus-pin.is-dim span { opacity: 0.28; }
+/* The list's building code, drawn like its pin so the two read as one thing. */
+.code-badge {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--brand);
+  color: #FFFFFF;
+  font: 600 11px/1.45 var(--font-mono);
+}
+.code-badge.kind-parking { background: #4F5D6E; }
+.code-badge.kind-housing { background: #2E6E9E; }
+.code-badge.is-selected { background: var(--sjsu-gold); color: #0B1F3A; }
+/* Food pins: a round dot, so it never reads as a building label. Navy with a
+   white ring; the chosen one turns gold like a chosen building. ::after widens
+   the tap target. */
+.food-pin {
+  background: none;
+  border: none;
+}
+.food-pin span {
+  position: relative;
+  display: block;
+  width: 12px;
+  height: 12px;
+  border: 2px solid #FFFFFF;
+  border-radius: 9999px;
+  background: #0B1F3A;
+  box-shadow: 0 1px 3px rgba(14, 27, 44, 0.45);
+  cursor: pointer;
+  transition: transform 120ms ease, background-color 120ms ease;
+}
+.food-pin span::after {
+  content: '';
+  position: absolute;
+  inset: -8px;
+  border-radius: 9999px;
+}
+.food-pin:hover span { transform: scale(1.25); }
+.food-pin.is-selected span {
+  width: 16px;
+  height: 16px;
+  background: var(--sjsu-gold);
+  border-color: #0B1F3A;
+}
+.food-pin.is-hidden { display: none; }
+/* Scoped so it outranks maplibre-gl.css, which loads later with the map. */
+.campus-map .maplibregl-map {
   font-family: var(--font-sans);
   background: var(--bg-main);
 }
-/* Dark mode: the light map tiles, inverted to sit on navy. */
-.dark .leaflet-tile-pane {
+/* The credit sits on busy photo, so it gets a near-solid light bar in both themes. */
+.campus-map .maplibregl-ctrl-attrib {
+  background: rgba(255, 255, 255, 0.88);
+}
+.campus-map .maplibregl-ctrl-attrib,
+.campus-map .maplibregl-ctrl-attrib a {
+  color: #1f2937;
+}
+
+/* Dark mode: the light basemap, inverted to sit on navy. Markers and controls
+   are separate elements, so they keep their colours. The aerial photo is never
+   inverted. */
+.dark .campus-map:not(.is-aerial) .maplibregl-canvas {
   filter: invert(1) hue-rotate(180deg) brightness(0.92) contrast(0.88);
 }
 

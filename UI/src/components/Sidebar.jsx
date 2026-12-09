@@ -8,7 +8,6 @@ import {
   Briefcase,
   FileUser,
   MapPin,
-  UtensilsCrossed,
   NotebookPen,
   Sun,
   Moon,
@@ -31,7 +30,6 @@ export default function Sidebar({
   onFacultyHoursClick,
   onDegreeProgressClick,
   onCampusMapClick,
-  onNearbyDiningClick,
   onNotesClick,
   onResumeClick,
   onLogout,
@@ -114,9 +112,8 @@ export default function Sidebar({
         >
           <X size={18} />
         </button>
-        <p className="kicker">San José State</p>
-        <h1 className="font-display text-[26px] leading-none font-bold tracking-tight text-sidebar-text-main mt-1.5">
-          Copilot
+        <h1 className="pr-7 font-display text-xl leading-tight font-bold tracking-tight text-sidebar-text-main md:pr-0">
+          SJSU Student Support
         </h1>
       </div>
 
@@ -144,7 +141,7 @@ export default function Sidebar({
         </label>
       </div>
 
-      {(capabilities.degreeProgress || capabilities.registrationInfo || capabilities.facultyHours || capabilities.nearbyDining || capabilities.internAlerts || capabilities.campusMap || capabilities.notes) && (
+      {(capabilities.degreeProgress || capabilities.registrationInfo || capabilities.facultyHours || capabilities.internAlerts || capabilities.campusMap || capabilities.notes) && (
         <nav aria-label="Services" className="px-2 mb-7">
           <h3 className="kicker px-3 mb-2 text-sidebar-text-muted">Services</h3>
           <div className="space-y-0.5">
@@ -186,14 +183,6 @@ export default function Sidebar({
                 label="Campus Map"
                 active={currentPage === 'map'}
                 onClick={onCampusMapClick}
-              />
-            )}
-            {capabilities.nearbyDining && (
-              <SidebarToolItem
-                icon={<UtensilsCrossed size={15} />}
-                label="Nearby Dining"
-                active={currentPage === 'dining'}
-                onClick={onNearbyDiningClick}
               />
             )}
             {capabilities.internAlerts && (

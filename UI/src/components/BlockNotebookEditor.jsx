@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useCreateBlockNote } from '@blocknote/react';
 import { BlockNoteView } from '@blocknote/shadcn';
+import NoteSectionMove from './NoteSectionMove';
 import '@blocknote/shadcn/style.css';
 
 // RAG budget mirrored from services/projectNotesRag.js MAX_NOTES_CHARS.
@@ -35,6 +36,7 @@ export default function BlockNotebookEditor({
   showStatus = true,
   onStatus,
   onEditorReady,
+  sectionMoves = false,
 }) {
   const editor = useCreateBlockNote();
   const [state, setState] = useState('idle'); // idle | saving | saved | error
@@ -42,6 +44,8 @@ export default function BlockNotebookEditor({
   const [chars, setChars] = useState((initial || '').length);
   const saved = useRef((initial || '').trim());
   const timer = useRef(null);
+  const pendingSave = useRef(null);
+  const inFlight = useRef(0);
   const initialized = useRef(false);
   const lastStatus = useRef('idle');
   const [dark, setDark] = useState(
@@ -79,7 +83,26 @@ export default function BlockNotebookEditor({
   }, []);
 
   // Unmount: flush a pending autosave so switching notebooks never drops text.
-  useEffect(() => () => { clearTimeout(timer.current); }, []);
+  useEffect(() => () => {
+    clearTimeout(timer.current);
+    pendingSave.current?.();
+    pendingSave.current = null;
+  }, []);
+
+  // Closing the tab would drop text still waiting for the autosave or on its
+  // way to the server: save it now and ask before leaving.
+  useEffect(() => {
+    const beforeUnload = (event) => {
+      if (!pendingSave.current && !inFlight.current) return;
+      clearTimeout(timer.current);
+      pendingSave.current?.();
+      pendingSave.current = null;
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', beforeUnload);
+    return () => window.removeEventListener('beforeunload', beforeUnload);
+  }, []);
 
   const notify = (next) => {
     if (lastStatus.current === next) return;
@@ -92,16 +115,23 @@ export default function BlockNotebookEditor({
     if (next === saved.current) return;
     setState('saving');
     notify('saving');
+    // Marked before the write: text changed back while it is in flight must
+    // still count as a change.
+    const previous = saved.current;
+    saved.current = next;
+    inFlight.current += 1;
     try {
       await onSave(next);
-      saved.current = next;
       setState('saved');
       setSavedAt(Date.now());
       notify('saved');
     } catch (err) {
       console.warn('Notebook save failed:', err?.message || err);
+      if (saved.current === next) saved.current = previous;
       setState('error');
       notify('error');
+    } finally {
+      inFlight.current -= 1;
     }
   };
 
@@ -116,7 +146,11 @@ export default function BlockNotebookEditor({
     setState((s) => (s === 'saved' || s === 'error' ? 'idle' : s));
     if (lastStatus.current !== 'saving') notify('idle');
     clearTimeout(timer.current);
-    timer.current = setTimeout(() => { commit(md); }, 900);
+    pendingSave.current = () => commit(md);
+    timer.current = setTimeout(() => {
+      pendingSave.current?.();
+      pendingSave.current = null;
+    }, 900);
   };
 
   const overBudget = chars > BLOCK_NOTES_RAG_BUDGET;
@@ -132,7 +166,10 @@ export default function BlockNotebookEditor({
         theme={dark ? 'dark' : 'light'}
         placeholder={placeholder !== undefined ? placeholder : 'Type / for blocks, # for headings…'}
         onChange={handleChange}
-      />
+        formattingToolbar={sectionMoves ? false : undefined}
+      >
+        {sectionMoves && <NoteSectionMove editor={editor} />}
+      </BlockNoteView>
       {showStatus && (
         <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-text-secondary">
           <span aria-live="polite" className={state === 'error' ? 'text-danger' : ''}>{statusLabel}</span>

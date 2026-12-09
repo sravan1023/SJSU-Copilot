@@ -383,7 +383,7 @@ async def chat(
 
             if structured is not None and structured.mode == "card":
                 # Zero provider tokens: the card is the whole answer, so
-                # stream_chat is never reached and no Groq request is made.
+                # stream_chat is never reached and no provider request is made.
                 yield _sse({"token": structured.markdown})
                 done = {
                     "done": True,

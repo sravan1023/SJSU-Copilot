@@ -13,7 +13,7 @@ The chunk size is not a round number picked for looks. `MAX_TOTAL_CHARS` is
 10,000 and `MAX_SOURCES` is 5, so about two chunks per document puts the whole
 retrieved context near 2,000 characters -- roughly 560 tokens, against the
 4,000-5,500 a crawled-page answer costs today. That reduction is the point:
-Groq's free tier is 8,000 tokens a minute for the whole organisation, so smaller
+free-tier providers cap request and token throughput per account, so smaller
 prompts are more answers per minute, not just cheaper ones.
 """
 from __future__ import annotations

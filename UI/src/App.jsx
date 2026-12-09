@@ -1,8 +1,8 @@
 import { useState, useRef, useEffect, useCallback, useMemo, lazy, Suspense } from 'react';
+import { flushSync } from 'react-dom';
 import { Menu, X } from 'lucide-react';
 import Sidebar from './components/Sidebar';
 import MainChat from './components/MainChat';
-import RightPanel from './components/RightPanel';
 import UserProfile from './components/UserProfile';
 import InternJobsAlertsPage from './internAlerts/InternJobsAlertsPage.tsx';
 import RegistrationInfoPage from './registration/RegistrationInfoPage.tsx';
@@ -14,7 +14,6 @@ const NotesHomePage = lazy(() => import('./components/NotesHomePage'));
 // Lazy as well: the map library loads only when the map is opened.
 const CampusMapPage = lazy(() => import('./campusMap/CampusMapPage'));
 const FacultyHoursPage = lazy(() => import('./facultyHours/FacultyHoursPage.tsx'));
-const NearbyDiningPage = lazy(() => import('./dining/NearbyDiningPage.tsx'));
 import Login from './components/Login';
 import Signup from './components/Signup';
 import VerifyEmail from './components/VerifyEmail';
@@ -29,17 +28,8 @@ import { primeAuthToken, clearAuthToken, getAuthToken } from './services/authTok
 // services/persistence.js) rather than at every call site.
 import { createPersistence, clearEphemeralStore } from './services/persistence';
 import { selectNotebookContext, buildNotebookMemoryBlock, NOTEBOOK_RAG_BUDGET } from './services/projectNotesRag';
-import {
-  GENERAL_KEY,
-  createFolder,
-  createStandaloneNotebook,
-  deleteNotebook,
-  loadFolders,
-  loadNotebooks,
-  saveFolders,
-  saveNotebooks,
-  touchNotebookMeta,
-} from './services/notebookStore';
+import { GENERAL_KEY, touchNotebookMeta } from './services/notebookStore';
+import { useNotes } from './services/useNotes';
 import { startGuestSession, endGuestSession } from './services/guestSession';
 import { resolveAudience } from './config/audiences';
 // Account-only surfaces stay direct: a guest never reaches the personalization
@@ -281,8 +271,6 @@ export default function App() {
   const [navOpen, setNavOpen] = useState(false);
   const closingNav = (fn) => (...args) => { setNavOpen(false); return fn?.(...args); };
   const [currentPage, setCurrentPage] = useState('chat');
-  const [rightPanelContent, setRightPanelContent] = useState('empty');
-  const [rightPanelLinks, setRightPanelLinks] = useState([]);
   const [selectedModel, setSelectedModel] = useState(DEFAULT_MODEL_KEY);
 
   const [conversations, setConversations] = useState([]);
@@ -296,7 +284,6 @@ export default function App() {
   const [hasMoreMessages, setHasMoreMessages] = useState(false);
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [hasMoreConversations, setHasMoreConversations] = useState(false);
-  const messagesEndRef = useRef(null);
   const abortRef = useRef(null);
 
   const [projects, setProjects] = useState([]);
@@ -304,16 +291,12 @@ export default function App() {
   const [activeProjectId, setActiveProjectId] = useState(null); // project context for new chats
   const [openProjectId, setOpenProjectId] = useState(null);     // project whose page is showing
   const [mapFocus, setMapFocus] = useState({ code: null, nonce: 0 }); // building to show on the map
-  // General scratchpad: User Layer, localStorage only (no server writes, no
-  // cross-user leakage). Project notes stay in projects.description and are
-  // edited on their project page, not in the Notes tab.
-  const [generalNotes, setGeneralNotes] = useState(() => {
-    try { return localStorage.getItem('copilot-general-notes-v1') || ''; } catch { return ''; }
-  });
-  // Standalone notes and their folders are User Layer too: this browser only.
-  // The Notes tab always opens on its home list, then drills into one document.
-  const [notebooks, setNotebooks] = useState(() => loadNotebooks());
-  const [folders, setFolders] = useState(() => loadFolders());
+  // Notes belong to the principal: an account's rows, or a guest's memory.
+  // Project notes stay in projects.description and are edited on their project
+  // page, not in the Notes tab. The Notes tab always opens on its home list,
+  // then drills into one document.
+  const notes = useNotes(store, reportError);
+  const { generalNotes, notebooks, folders } = notes;
   const [notesView, setNotesView] = useState('home');
   const [notesKey, setNotesKey] = useState(GENERAL_KEY);
 
@@ -605,8 +588,6 @@ export default function App() {
     setActiveProjectId(projectId);
     setCurrentConversationId(null);
     setMessages([]);
-    setRightPanelContent('empty');
-    setRightPanelLinks([]);
     setCurrentPage('chat');
   };
 
@@ -617,17 +598,9 @@ export default function App() {
     setActiveProjectId(projectId);
     setCurrentConversationId(null);
     setMessages([]);
-    setRightPanelLinks([]);
-    setRightPanelContent('empty');
     setCurrentPage('chat');
     const prompt = typeof question === 'string' ? question.trim() : '';
     setInput(prompt || 'Using my project notes, list my open to-dos and deadlines: ');
-  };
-
-  const handleSaveGeneralNotes = async (next) => {
-    setGeneralNotes(next || '');
-    try { localStorage.setItem('copilot-general-notes-v1', next || ''); } catch { /* private mode */ }
-    touchNotebookMeta(GENERAL_KEY, 'edited');
   };
 
   const handleOpenNotebook = useCallback((key) => {
@@ -639,97 +612,18 @@ export default function App() {
 
   const handleNotesBack = useCallback(() => setNotesView('home'), []);
 
-  const handleNewNotebook = useCallback((folderId) => {
-    const targetFolder = typeof folderId === 'string' ? folderId : null;
-    const notebook = createStandaloneNotebook('Untitled', targetFolder);
-    setNotebooks((prev) => {
-      const next = [notebook, ...prev];
-      saveNotebooks(next);
-      return next;
-    });
-    setNotesKey(notebook.id);
-    setNotesView('document');
-    touchNotebookMeta(notebook.id, 'opened');
-  }, []);
+  const handleNewNotebook = async (folderId) => {
+    const notebook = await notes.createNotebook(typeof folderId === 'string' ? folderId : null);
+    if (notebook) handleOpenNotebook(notebook.id);
+  };
 
-  const handleCreateFolder = useCallback((name) => {
-    const folder = createFolder(name);
-    setFolders((prev) => {
-      const next = [folder, ...prev];
-      saveFolders(next);
-      return next;
-    });
-  }, []);
-
-  const handleRenameFolder = useCallback((id, name) => {
-    setFolders((prev) => {
-      const next = prev.map((folder) =>
-        folder.id === id ? { ...folder, name } : folder
-      );
-      saveFolders(next);
-      return next;
-    });
-  }, []);
-
-  const handleDeleteFolder = useCallback((id) => {
-    setFolders((prev) => {
-      const next = prev.filter((folder) => folder.id !== id);
-      saveFolders(next);
-      return next;
-    });
-    setNotebooks((prev) => {
-      const next = prev.map((notebook) =>
-        notebook.folderId === id ? { ...notebook, folderId: null } : notebook
-      );
-      saveNotebooks(next);
-      return next;
-    });
-  }, []);
-
-  const handleMoveNotebook = useCallback((id, folderId) => {
-    setNotebooks((prev) => {
-      const next = prev.map((notebook) =>
-        notebook.id === id ? { ...notebook, folderId: folderId || null } : notebook
-      );
-      saveNotebooks(next);
-      return next;
-    });
-  }, []);
-
-  const handleSaveNotebook = useCallback((id, markdown) => {
-    setNotebooks((prev) => {
-      const next = prev.map((notebook) =>
-        notebook.id === id
-          ? { ...notebook, markdown: markdown || '', updatedAt: new Date().toISOString() }
-          : notebook
-      );
-      saveNotebooks(next);
-      return next;
-    });
-    touchNotebookMeta(id, 'edited');
-  }, []);
-
-  const handleRenameNotebook = useCallback((id, title) => {
-    setNotebooks((prev) => {
-      const next = prev.map((notebook) =>
-        notebook.id === id
-          ? { ...notebook, title, updatedAt: new Date().toISOString() }
-          : notebook
-      );
-      saveNotebooks(next);
-      return next;
-    });
-    touchNotebookMeta(id, 'edited');
-  }, []);
-
-  const handleDeleteNotebook = useCallback((id) => {
-    const next = deleteNotebook(id);
-    setNotebooks(next);
+  const handleDeleteNotebook = (id) => {
+    notes.deleteNotebook(id);
     if (notesKey === id) {
       setNotesKey(GENERAL_KEY);
       setNotesView('home');
     }
-  }, [notesKey]);
+  };
 
   const handleAskGeneralNotes = (question) => {
     setCurrentPage('chat');
@@ -743,61 +637,9 @@ export default function App() {
     setActiveProjectId(null);
     setCurrentConversationId(null);
     setMessages([]);
-    setRightPanelLinks([]);
-    setRightPanelContent('empty');
     setCurrentPage('chat');
     setInput(typeof prompt === 'string' ? prompt : '');
   };
-
-  // Dev-only sample pack for RAG testing. It merges into the browser-local
-  // notes, so existing writing is never replaced.
-  const handleLoadSampleNotes = useCallback(async () => {
-    if (!import.meta.env.DEV) return;
-    // Loaded on demand so the sample text never enters the production bundle.
-    const { mergeSampleNotes } = await import('./services/sampleNotes');
-    let currentGeneral = '';
-    try {
-      currentGeneral = localStorage.getItem('copilot-general-notes-v1') || '';
-    } catch {
-      // private mode — fall back to in-memory state
-      currentGeneral = generalNotes || '';
-    }
-
-    const merged = mergeSampleNotes({
-      folders: loadFolders(),
-      notebooks: loadNotebooks(),
-      generalNotes: currentGeneral,
-    });
-
-    setFolders(merged.folders);
-    saveFolders(merged.folders);
-    setNotebooks(merged.notebooks);
-    saveNotebooks(merged.notebooks);
-    setGeneralNotes(merged.generalNotes);
-    try {
-      localStorage.setItem('copilot-general-notes-v1', merged.generalNotes);
-    } catch {
-      // private mode — state still has the samples for this session
-    }
-    touchNotebookMeta(GENERAL_KEY, 'edited');
-    setNotesView('home');
-    setNotesKey(GENERAL_KEY);
-  }, [generalNotes]);
-
-  // Default sample pack: the first time Notes opens in dev, merge the samples
-  // in. The marker keeps deleted samples from reappearing.
-  const sampleAutoRef = useRef(false);
-  useEffect(() => {
-    if (!import.meta.env.DEV || currentPage !== 'notes' || sampleAutoRef.current) return;
-    sampleAutoRef.current = true;
-    try {
-      if (localStorage.getItem('copilot-sample-notes-auto-v1')) return;
-      localStorage.setItem('copilot-sample-notes-auto-v1', '1');
-    } catch {
-      return;
-    }
-    handleLoadSampleNotes().catch(() => {});
-  }, [currentPage, handleLoadSampleNotes]);
 
   const handleAssignToProject = async (conversationId, projectId) => {
     try {
@@ -835,8 +677,6 @@ export default function App() {
     setMessages([]);
     setCurrentPage('chat');
     setLoadingMessages(true);
-    setRightPanelContent('empty');
-    setRightPanelLinks([]);
 
     try {
       const msgs = await store.listMessages({ conversationId, limit: 30 });
@@ -845,10 +685,10 @@ export default function App() {
         text: m.content,
         sender: m.role === 'user' ? 'user' : 'bot',
         created_at: m.created_at,
+        citations: m.citations,
       }));
       setMessages(mapped);
       setHasMoreMessages(msgs.length === 30);
-      if (mapped.length > 0) setRightPanelContent('empty');
     } catch (err) {
       reportError("Couldn't open that chat.", err);
     } finally {
@@ -869,6 +709,7 @@ export default function App() {
         text: m.content,
         sender: m.role === 'user' ? 'user' : 'bot',
         created_at: m.created_at,
+        citations: m.citations,
       }));
       setMessages(prev => [...mapped, ...prev]);
       setHasMoreMessages(older.length === 30);
@@ -878,14 +719,6 @@ export default function App() {
       setLoadingMessages(false);
     }
   }, [store, currentConversationId, hasMoreMessages, loadingMessages, messages, reportError]);
-
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  };
-
-  useEffect(() => {
-    if (!loadingMessages) scrollToBottom();
-  }, [messages, loadingMessages]);
 
   // The shared tail of every assistant turn. Send, regenerate and
   // edit-and-resubmit differ only in how they prepare the thread, so the
@@ -1008,9 +841,8 @@ export default function App() {
       });
 
       streamFinished = true;
-      const sources = assistantMeta?.sources || [];
-      setRightPanelLinks(sources);
-      setRightPanelContent(sources.length > 0 ? 'links' : 'empty');
+      const citations = Array.isArray(assistantMeta?.sources) ? assistantMeta.sources : [];
+      setMessages(prev => prev.map(m => m.id === tempId ? { ...m, citations } : m));
 
       // Persist the assistant message after the user's (created_at orders the
       // thread). Regenerate has no new user row to wait for.
@@ -1019,6 +851,7 @@ export default function App() {
         conversationId,
         role: 'assistant',
         content: fullResponse,
+        citations,
       });
       turn.mark('assistant_saved');
 
@@ -1042,7 +875,9 @@ export default function App() {
       }
 
       // Replace temp message with persisted one
-      setMessages(prev => prev.map(m => m.id === tempId ? { ...m, id: assistantRow.id, created_at: assistantRow.created_at } : m));
+      setMessages(prev => prev.map(m => m.id === tempId
+        ? { ...m, id: assistantRow.id, viewId: tempId, created_at: assistantRow.created_at }
+        : m));
 
       patchConversation(conversationId, {
         last_message_preview: previewFor(fullResponse),
@@ -1107,8 +942,6 @@ export default function App() {
     setInput('');
     setIsTyping(true);
     setStreamStatus('received');
-    setRightPanelContent('empty');
-    setRightPanelLinks([]);
 
     await runAssistantTurn({
       turn,
@@ -1345,8 +1178,6 @@ export default function App() {
     setCurrentConversationId(null);
     setActiveProjectId(null);
     setMessages([]);
-    setRightPanelContent('empty');
-    setRightPanelLinks([]);
     setCurrentPage('chat');
   };
 
@@ -1382,8 +1213,6 @@ export default function App() {
       if (currentConversationId === convoId) {
         setCurrentConversationId(null);
         setMessages([]);
-        setRightPanelContent('empty');
-        setRightPanelLinks([]);
       }
     } catch (err) {
       reportError("Couldn't delete the chat.", err);
@@ -1416,6 +1245,13 @@ export default function App() {
   };
 
   const handleLogout = async () => {
+    // Close an open note first, which saves what was just typed, and give that
+    // write a moment to finish while the session can still make it.
+    flushSync(() => setCurrentPage('chat'));
+    await Promise.race([
+      store?.flushNotes(),
+      new Promise((resolve) => setTimeout(resolve, 3000)),
+    ]);
     await supabase.auth.signOut();
     // signOut() fires SIGNED_OUT with a null session, which clears this too --
     // but it can fail on a network error while the local state is cleared
@@ -1432,8 +1268,6 @@ export default function App() {
     setMessages([]);
     setConversations([]);
     setCurrentConversationId(null);
-    setRightPanelContent('empty');
-    setRightPanelLinks([]);
     setCurrentPage('chat');
     setProjects([]);
     setProjectConversations({});
@@ -1446,8 +1280,7 @@ export default function App() {
   if (authLoading) {
     return (
       <div role="status" className="min-h-screen flex flex-col items-center justify-center bg-bg-main text-text-primary">
-        <p className="kicker">San José State</p>
-        <p className="mt-1 font-display text-4xl font-semibold tracking-tight">Copilot</p>
+        <p className="px-5 text-center font-display text-3xl font-semibold tracking-tight sm:text-4xl">SJSU Student Support</p>
         <p className="mt-4 font-display italic text-text-secondary">Opening…</p>
       </div>
     );
@@ -1504,7 +1337,7 @@ export default function App() {
   }
 
   return (
-    <div className="relative flex h-screen text-text-primary font-sans overflow-hidden transition-colors duration-300 bg-bg-main">
+    <div className="relative flex h-dvh text-text-primary font-sans overflow-hidden transition-colors duration-300 bg-bg-main">
       {/* Phones: the sidebar is a drawer over a dimmed page. */}
       {navOpen && (
         <div aria-hidden="true" onClick={() => setNavOpen(false)} className="fixed inset-0 z-30 bg-[#0E1B2C]/45 md:hidden" />
@@ -1523,7 +1356,6 @@ export default function App() {
         onFacultyHoursClick={closingNav(() => setCurrentPage('faculty-hours'))}
         onDegreeProgressClick={closingNav(() => setCurrentPage('degree'))}
         onCampusMapClick={closingNav(() => { setMapFocus({ code: null, nonce: Date.now() }); setCurrentPage('map'); })}
-        onNearbyDiningClick={closingNav(() => setCurrentPage('dining'))}
         onLogout={handleLogout}
         user={user}
         capabilities={sidebarCapabilities}
@@ -1555,7 +1387,7 @@ export default function App() {
         >
           <Menu size={20} />
         </button>
-        <span className="font-display text-[17px] font-semibold tracking-tight">Copilot</span>
+        <span className="font-display text-[17px] font-semibold tracking-tight">SJSU Student Support</span>
       </div>
       <div className="relative flex min-h-0 flex-1">
 
@@ -1575,7 +1407,7 @@ export default function App() {
       ) : currentPage === 'intern-alerts' && can.internAlerts ? (
         <InternJobsAlertsPage
           onBack={() => setCurrentPage('chat')}
-          onPrepJob={handlePrepJob}
+          onOpenResume={can.resume ? () => setCurrentPage('resume') : undefined}
           userName={
             principal?.kind === 'guest'
               ? ''
@@ -1596,37 +1428,46 @@ export default function App() {
         </Suspense>
       ) : currentPage === 'registration' && can.registrationInfo ? (
         <RegistrationInfoPage
+          key={user?.id ?? 'guest'}
+          storageOwner={user?.id ?? 'guest'}
           onBack={() => setCurrentPage('chat')}
           onOpenMap={can.campusMap ? (code) => { setMapFocus({ code, nonce: Date.now() }); setCurrentPage('map'); } : undefined}
         />
       ) : currentPage === 'faculty-hours' && can.facultyHours ? (
         <Suspense fallback={<div className="flex-1 bg-bg-main" />}>
           <FacultyHoursPage
-            user={user}
+            canRequestAppointment={principal?.kind === 'user'}
             onBack={() => setCurrentPage('chat')}
             onOpenMap={can.campusMap ? (code) => { setMapFocus({ code, nonce: Date.now() }); setCurrentPage('map'); } : undefined}
           />
         </Suspense>
       ) : currentPage === 'map' && can.campusMap ? (
         <Suspense fallback={<div className="flex-1 bg-bg-main" />}>
-          <CampusMapPage key={mapFocus.nonce} focusCode={mapFocus.code} onBack={() => setCurrentPage('chat')} />
-        </Suspense>
-      ) : currentPage === 'dining' && can.nearbyDining ? (
-        <Suspense fallback={<div className="flex-1 bg-bg-main" />}>
-          <NearbyDiningPage onBack={() => setCurrentPage('chat')} />
+          <CampusMapPage key={mapFocus.nonce} focusCode={mapFocus.code} showFood={Boolean(can.nearbyDining)} onBack={() => setCurrentPage('chat')} />
         </Suspense>
       ) : currentPage === 'notes' && can.notes ? (
         <Suspense fallback={<div className="flex-1 bg-bg-main" />}>
-          {notesView === 'document' ? (
+          {notes.status !== 'ready' ? (
+            <div role="status" className="flex-1 bg-bg-main p-8 text-center text-sm text-text-secondary">
+              {notes.status === 'loading' ? 'Loading notes…' : (
+                <>
+                  Couldn’t load your notes.{' '}
+                  <button type="button" onClick={notes.reload} className="font-medium text-primary hover:underline">
+                    Try again
+                  </button>
+                </>
+              )}
+            </div>
+          ) : notesView === 'document' ? (
             <NotesPage
               key={notesKey}
               initialKey={notesKey}
               notebooks={notebooks}
               folders={folders}
-              onSaveNotebook={handleSaveNotebook}
-              onRenameNotebook={handleRenameNotebook}
+              onSaveNotebook={notes.saveNotebook}
+              onRenameNotebook={notes.renameNotebook}
               generalNotes={generalNotes}
-              onSaveGeneral={handleSaveGeneralNotes}
+              onSaveGeneral={notes.saveGeneral}
               onAskGeneral={handleAskGeneralNotes}
               audience={audience?.id}
               onBack={handleNotesBack}
@@ -1638,13 +1479,14 @@ export default function App() {
               folders={folders}
               onOpenNotebook={handleOpenNotebook}
               onNewNotebook={handleNewNotebook}
-              onRenameNotebook={handleRenameNotebook}
+              onRenameNotebook={notes.renameNotebook}
               onDeleteNotebook={handleDeleteNotebook}
-              onMoveNotebook={handleMoveNotebook}
-              onCreateFolder={handleCreateFolder}
-              onRenameFolder={handleRenameFolder}
-              onDeleteFolder={handleDeleteFolder}
+              onMoveNotebook={notes.moveNotebook}
+              onCreateFolder={notes.createFolder}
+              onRenameFolder={notes.renameFolder}
+              onDeleteFolder={notes.deleteFolder}
               onAskAll={handleAskGeneralNotes}
+              saved={can.savedNotes}
               audience={audience?.id}
             />
           )}
@@ -1693,7 +1535,7 @@ export default function App() {
             handleSend={handleSend}
             isTyping={isTyping}
             streamStatus={streamStatus}
-            messagesEndRef={messagesEndRef}
+            conversationId={currentConversationId}
             selectedModel={selectedModel}
             setSelectedModel={setSelectedModel}
             hasMoreMessages={hasMoreMessages}
@@ -1707,7 +1549,6 @@ export default function App() {
             onOpenProject={openProject}
             firstName={principal?.kind === 'guest' ? '' : (user?.user_metadata?.full_name || user?.user_metadata?.name || '').trim().split(/\s+/)[0]}
           />
-          <RightPanel rightPanelContent={rightPanelContent} links={rightPanelLinks} />
         </>
       )}
       </div>
