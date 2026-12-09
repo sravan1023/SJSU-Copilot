@@ -12,7 +12,7 @@ from logging_config import setup_logging
 setup_logging()
 
 from runtime import lifespan
-from routers import chat, jobs, telemetry, guest, admin_kb, registration, admin_campus, resume, faculty_hours, nearby_dining
+from routers import account, chat, jobs, telemetry, guest, admin_kb, registration, admin_campus, resume, faculty_hours, nearby_dining, memory
 
 app = FastAPI(title="SJSU Student Support API", lifespan=lifespan)
 
@@ -30,9 +30,9 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=allowed_origins,
     allow_credentials=True,
-    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
-    expose_headers=["Retry-After", "X-Request-Id"],
+    expose_headers=["Retry-After", "X-Request-Id", "Content-Disposition"],
 )
 
 app.include_router(chat.router, prefix="/api")
@@ -45,6 +45,8 @@ app.include_router(admin_campus.router, prefix="/api")
 app.include_router(resume.router, prefix="/api")
 app.include_router(faculty_hours.router, prefix="/api")
 app.include_router(nearby_dining.router, prefix="/api")
+app.include_router(account.router, prefix="/api")
+app.include_router(memory.router, prefix="/api")
 
 
 @app.get("/")

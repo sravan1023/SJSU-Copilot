@@ -156,10 +156,19 @@ export async function saveDegreeProgress(userId, report) {
  * the visitor is not re-prompted on every load.
  */
 export async function completeOnboarding(userId, { audience, affiliation, details }) {
-  const profile = await updateProfile(userId, {
-    active_audience: audience,
-    onboarded_at: new Date().toISOString(),
-  });
+  const { data: profile, error } = await supabase
+    .from('profiles')
+    .update({ active_audience: audience, onboarded_at: new Date().toISOString() })
+    .eq('id', userId)
+    .is('onboarded_at', null)
+    .select()
+    .maybeSingle();
+  if (error) throw error;
+  if (!profile) {
+    const { data, error: readError } = await supabase.from('profiles').select('*').eq('id', userId).single();
+    if (readError) throw readError;
+    return data;
+  }
 
   // Best-effort: onboarding has already succeeded from the user's point of
   // view once the profile row is updated, and re-prompting them because a

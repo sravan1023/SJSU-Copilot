@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import { Menu, X } from 'lucide-react';
 import Sidebar from './components/Sidebar';
 import MainChat from './components/MainChat';
-import UserProfile from './components/UserProfile';
+import Settings from './components/Settings';
 import InternJobsAlertsPage from './internAlerts/InternJobsAlertsPage.tsx';
 import RegistrationInfoPage from './registration/RegistrationInfoPage.tsx';
 // Lazy: only students who open it pay for the page and the tag vocabulary.
@@ -15,28 +15,27 @@ const NotesHomePage = lazy(() => import('./components/NotesHomePage'));
 const CampusMapPage = lazy(() => import('./campusMap/CampusMapPage'));
 const FacultyHoursPage = lazy(() => import('./facultyHours/FacultyHoursPage.tsx'));
 import Login from './components/Login';
-import { NON_SJSU_MESSAGE, authRedirectError } from './services/authRedirectError';
-import Signup from './components/Signup';
-import VerifyEmail from './components/VerifyEmail';
+import { authRedirectError } from './services/authRedirectError';
+import { sessionAccessError } from './services/signInPolicy';
 import Onboarding from './components/Onboarding';
-import { supabase } from './supabaseClient';
+import { supabase, supabaseAuthStorageKey } from './supabaseClient';
 import { ensureProfile } from './supabaseHelpers';
-import { sendMessage, generateTitle, DEFAULT_MODEL_KEY } from './services/llamaService';
+import { sendMessage, generateTitle } from './services/llamaService';
+import { changeMemory, loadChatMemory, loadMemories, loadMemoryFeatures } from './services/memoryService';
+import { loadChatPreferences, saveChatPreference } from './services/chatPreferences';
 import { startTurn } from './services/telemetryService';
 import { primeAuthToken, clearAuthToken, getAuthToken } from './services/authToken';
 // Conversations, messages, behaviour overrides, feedback and memory all go
 // through one store, so where they are kept is decided once (see
 // services/persistence.js) rather than at every call site.
-import { createPersistence, clearEphemeralStore } from './services/persistence';
+import { createPersistence, createTemporaryPersistence, clearEphemeralStore } from './services/persistence';
 import { selectNotebookContext, buildNotebookMemoryBlock, NOTEBOOK_RAG_BUDGET } from './services/projectNotesRag';
 import { GENERAL_KEY, touchNotebookMeta } from './services/notebookStore';
+import { ACCOUNT_EVENT_KEY, clearDeletedAccountData, publishAccountEvent, readAccountEvent } from './services/accountStorage';
 import { useNotes } from './services/useNotes';
 import { startGuestSession, endGuestSession } from './services/guestSession';
 import { resolveAudience } from './config/audiences';
-// Account-only surfaces stay direct: a guest never reaches the personalization
-// panel or the projects tree, and an ephemeral stand-in for either would be
-// worse than not offering them.
-import { fetchBehaviorSettings, updateBehaviorSettings, clearBehaviorFields, upsertScopedBehavior, clearScopedBehaviorFields, deleteScopedBehavior } from './services/behaviorService';
+import { upsertScopedBehavior, clearScopedBehaviorFields, deleteScopedBehavior } from './services/behaviorService';
 import ScopedBehaviorPanel from './components/ScopedBehaviorPanel';
 const ProjectPage = lazy(() => import('./components/ProjectPage'));
 const ResumePage = lazy(() => import('./components/ResumePage'));
@@ -58,12 +57,15 @@ const readThemeChoice = () => {
 };
 
 export default function App() {
-  const [authPage, setAuthPage] = useState('login');
   const [user, setUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
   // Seeded with the reason a Google sign-in just failed, if Supabase sent one back.
   const [authError, setAuthError] = useState(authRedirectError);
-  const [unverifiedEmail, setUnverifiedEmail] = useState('');
+  const [authNotice, setAuthNotice] = useState('');
+  const activeAccount = useRef(null);
+  const deletingAccount = useRef(null);
+  const deletedAccounts = useRef(new Set());
+  const signOutPending = useRef(false);
   // A visitor with no account. Held separately from `user` because the two
   // are produced by completely different machinery: one by supabase-js, one
   // by POST /api/guest/session.
@@ -72,140 +74,6 @@ export default function App() {
   // deliberately different from 'loaded and not onboarded' -- see the gate
   // near the bottom of this file.
   const [profile, setProfile] = useState(null);
-
-  useEffect(() => {
-    let alive = true;
-
-    const withTimeout = (promise, label, timeoutMs = 12000) =>
-      Promise.race([
-        promise,
-        new Promise((_, reject) => {
-          setTimeout(() => reject(new Error(`${label} timed out`)), timeoutMs);
-        }),
-      ]);
-
-    const bootstrapAuth = async () => {
-      try {
-        const sessionRes = await withTimeout(supabase.auth.getSession(), 'Auth session check');
-        const session = sessionRes?.data?.session;
-        // The only getSession() call in the app. It used to read .user and drop
-        // the token; the backend needs it on every request now.
-        primeAuthToken(session ?? null);
-
-        if (session?.user) {
-          if (!session.user.email?.endsWith('@sjsu.edu')) {
-            await supabase.auth.signOut();
-            if (alive) {
-              setUser(null);
-              setAuthPage('login');
-              setAuthError(NON_SJSU_MESSAGE);
-            }
-            return;
-          }
-
-          const isOAuth = session.user.app_metadata?.provider !== 'email';
-          if (!isOAuth && !session.user.email_confirmed_at) {
-            if (alive) {
-              setUnverifiedEmail(session.user.email);
-              setAuthPage('verify-email');
-            }
-            return;
-          }
-
-          if (alive) {
-            setUser(session.user);
-            setAuthPage(null);
-            setAuthError('');
-          }
-
-          // The return value used to be discarded. ensureProfile already does
-          // select('*'), so active_audience and onboarded_at arrive here with
-          // no extra round trip -- they were simply being thrown away.
-          withTimeout(ensureProfile(session.user), 'Profile check')
-            .then((row) => { if (alive && row) setProfile(row); })
-            .catch((profileError) => {
-              if (alive) {
-                console.warn('Profile sync warning:', profileError?.message || profileError);
-              }
-            });
-        } else if (alive) {
-          setUser(null);
-          setProfile(null);
-          setAuthPage('login');
-        }
-      } catch (error) {
-        if (alive) {
-          setUser(null);
-          setAuthPage('login');
-          setAuthError(error?.message || 'Failed to initialize authentication.');
-        }
-      } finally {
-        if (alive) setAuthLoading(false);
-      }
-    };
-
-    bootstrapAuth();
-
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange(async (_event, session) => {
-      // First, before any early return below. This callback sees every session
-      // supabase-js produces -- sign-in, sign-out and TOKEN_REFRESHED alike --
-      // which is what keeps the cached token fresh without polling. A sign-out
-      // arrives here with a null session and clears it.
-      primeAuthToken(session ?? null);
-
-      try {
-        if (session?.user) {
-          if (session.user.email && !session.user.email.endsWith('@sjsu.edu')) {
-            await supabase.auth.signOut();
-            if (alive) {
-              setUser(null);
-              setAuthPage('login');
-              setAuthError(NON_SJSU_MESSAGE);
-            }
-            return;
-          }
-
-          const isOAuth = session.user.app_metadata?.provider !== 'email';
-          if (!isOAuth && !session.user.email_confirmed_at) {
-            if (alive) {
-              setUnverifiedEmail(session.user.email);
-              setAuthPage('verify-email');
-            }
-            return;
-          }
-
-          if (alive) {
-            setUser(session.user);
-            setAuthPage(null);
-            setAuthError('');
-          }
-
-          withTimeout(ensureProfile(session.user), 'Profile sync')
-            .then((row) => { if (alive && row) setProfile(row); })
-            .catch((profileError) => {
-              if (alive) {
-                console.warn('Profile sync warning:', profileError?.message || profileError);
-              }
-            });
-        } else if (alive) {
-          setUser(null);
-          setProfile(null);
-          setAuthPage('login');
-        }
-      } catch (error) {
-        if (alive) {
-          setAuthError(error?.message || 'Authentication state update failed.');
-        }
-      }
-    });
-
-    return () => {
-      alive = false;
-      subscription.unsubscribe();
-    };
-  }, []);
 
   // ── Who is acting, and where their data goes ────────────────────────────────
 
@@ -225,7 +93,32 @@ export default function App() {
   const store = useMemo(() => createPersistence(principal), [principal]);
 
   // What the UI may offer. Read by JSX; never branched on `principal.kind`.
-  const can = store?.capabilities ?? {};
+  const [memoryAvailability, setMemoryAvailability] = useState(null);
+  const [temporaryStore, setTemporaryStore] = useState(null);
+  const [chatMemory, setChatMemory] = useState(null);
+  const [memoryOffer, setMemoryOffer] = useState(null);
+  const [memoryTabRequest, setMemoryTabRequest] = useState(false);
+  const [forgetChat, setForgetChat] = useState(null);
+  const memoryFeatures = memoryAvailability?.owner === user?.id ? memoryAvailability?.features : null;
+  const can = { ...store?.capabilities, memory: !!store?.capabilities.memory && !!memoryFeatures?.enabled };
+
+  useEffect(() => {
+    if (!user?.id) return;
+    const controller = new AbortController();
+    loadMemoryFeatures(controller.signal).then(features => setMemoryAvailability({ owner: user.id, features })).catch(() => {});
+    return () => controller.abort();
+  }, [user?.id]);
+
+  useEffect(() => {
+    if (!memoryFeatures?.enabled || !memoryFeatures.learning) return;
+    const controller = new AbortController();
+    loadMemories(controller.signal).then(({ settings }) => {
+      let dismissed = false;
+      try { dismissed = Boolean(localStorage.getItem('memory-offer:' + user.id)); } catch { /* optional cache */ }
+      if (!dismissed && !settings.offer_dismissed_at && !settings.learn_from_chats) setMemoryOffer(user.id);
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [memoryFeatures, user?.id]);
 
   // Which experience this person gets: their saved choice, or 'guest' for a
   // visitor, who has no profile row to have chosen in. resolveAudience falls
@@ -235,6 +128,7 @@ export default function App() {
     () => resolveAudience(principal?.kind === 'guest' ? 'guest' : profile?.active_audience),
     [principal?.kind, profile?.active_audience]
   );
+  const appRole = profile?.active_audience ? audience.label : 'Unavailable';
 
   // Degree Progress is a student page: an account is needed to save it, and an
   // alum or faculty member has no remaining requirements to record.
@@ -275,10 +169,42 @@ export default function App() {
   const [navOpen, setNavOpen] = useState(false);
   const closingNav = (fn) => (...args) => { setNavOpen(false); return fn?.(...args); };
   const [currentPage, setCurrentPage] = useState('chat');
-  const [selectedModel, setSelectedModel] = useState(DEFAULT_MODEL_KEY);
+  const [preferenceState, setPreferenceState] = useState(null);
+  const savedPreferences = useMemo(() => loadChatPreferences(user?.id), [user?.id]);
+  const chatPreferences = preferenceState?.store === store ? preferenceState.value : savedPreferences;
+  const changeChatPreference = (field, value) => {
+    saveChatPreference(user?.id, field, value);
+    setPreferenceState(previous => ({
+      store,
+      value: { ...(previous?.store === store ? previous.value : savedPreferences), [field]: value },
+    }));
+  };
 
   const [conversations, setConversations] = useState([]);
   const [currentConversationId, setCurrentConversationId] = useState(null);
+  useEffect(() => {
+    if (!can.memory || !currentConversationId || temporaryStore) return;
+    let active = true;
+    loadChatMemory(currentConversationId).then(data => {
+      if (active) setChatMemory({ id: currentConversationId, enabled: data.memory_enabled });
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [can.memory, currentConversationId, temporaryStore]);
+
+  useEffect(() => {
+    if (!can.memory || !currentConversationId || temporaryStore || !memoryFeatures?.learning) return;
+    return () => { void changeMemory('flush', { conversation_id: currentConversationId }).catch(() => {}); };
+  }, [can.memory, currentConversationId, temporaryStore, memoryFeatures?.learning]);
+
+  const [chatModes, setChatModes] = useState(() => new Map());
+  const selectedModel = chatModes.get(currentConversationId) ?? chatPreferences.mode;
+  const selectChatMode = (mode) => setChatModes(previous => new Map(previous).set(currentConversationId, mode));
+  const forgetChatMode = (id) => setChatModes(previous => {
+    if (!previous.has(id)) return previous;
+    const next = new Map(previous);
+    next.delete(id);
+    return next;
+  });
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
   const [isTyping, setIsTyping] = useState(false);
@@ -289,6 +215,9 @@ export default function App() {
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [hasMoreConversations, setHasMoreConversations] = useState(false);
   const abortRef = useRef(null);
+  const pendingChatCreation = useRef(null);
+  const chatRevision = useRef(0);
+  const chatPaused = useRef(false);
 
   const [projects, setProjects] = useState([]);
   const [projectConversations, setProjectConversations] = useState({});
@@ -305,7 +234,9 @@ export default function App() {
   const [notesKey, setNotesKey] = useState(GENERAL_KEY);
 
   // Behavior settings
-  const [behaviorSettings, setBehaviorSettings] = useState(null);
+  const [behaviorState, setBehaviorState] = useState(null);
+  const behaviorOwner = useRef(null);
+  const behaviorSettings = behaviorState?.store === store ? behaviorState.value : null;
 
   // Scoped behavior panel state
   const [scopedPanel, setScopedPanel] = useState({
@@ -365,8 +296,10 @@ export default function App() {
 
   const loadConversations = useCallback(async (cursor = null) => {
     if (!store) return;
+    const revision = chatRevision.current;
     try {
       const data = await store.listConversations({ limit: 20, cursor });
+      if (revision !== chatRevision.current) return;
       if (cursor) {
         setConversations(prev => [...prev, ...data]);
       } else {
@@ -432,31 +365,35 @@ export default function App() {
     loadProjects();
   }, [loadProjects]);
 
-  // ── Load behavior settings when user logs in ────────────
   useEffect(() => {
-    if (!can.profile || !user?.id) return;
-    fetchBehaviorSettings(user.id)
-      .then(setBehaviorSettings)
+    behaviorOwner.current = store;
+    if (!store?.capabilities.personalization) return;
+    const load = store.loadBehaviorSettings();
+    load.then(value => {
+      if (behaviorOwner.current === store) setBehaviorState(current => current?.store === store ? current : { store, value });
+    })
       .catch(err => {
         console.warn('Failed to load behavior settings, using empty overrides:', err.message);
-        setBehaviorSettings({});
+        if (behaviorOwner.current === store) setBehaviorState(current => current?.store === store ? current : { store, value: {} });
       });
-  }, [can.profile, user?.id]);
+    return () => { behaviorOwner.current = null; };
+  }, [store]);
 
   const handleUpdateBehavior = async (updates) => {
-    if (!can.profile || !user?.id) return;
+    if (!can.personalization || !store) return;
     try {
-      const updated = await updateBehaviorSettings(user.id, updates);
-      setBehaviorSettings(updated);
+      const value = await store.saveBehaviorSettings(updates);
+      if (behaviorOwner.current === store) setBehaviorState({ store, value });
     } catch (err) {
       reportError("Couldn't save that setting.", err);
     }
   };
 
   const handleClearBehavior = async (fields) => {
-    if (!can.profile || !user?.id) return;
+    if (!can.personalization || !store) return;
     try {
-      setBehaviorSettings(await clearBehaviorFields(user.id, fields));
+      const value = await store.clearBehaviorSettings(fields);
+      if (behaviorOwner.current === store) setBehaviorState({ store, value });
     } catch (err) {
       reportError("Couldn't reset that setting.", err);
     }
@@ -522,8 +459,10 @@ export default function App() {
   };
 
   const loadProjectConvos = useCallback(async (projectId) => {
+    const revision = chatRevision.current;
     try {
       const convos = await fetchProjectConversations(projectId);
+      if (revision !== chatRevision.current) return;
       setProjectConversations(prev => ({ ...prev, [projectId]: convos }));
     } catch (err) {
       reportError("Couldn't load this project's chats.", err);
@@ -589,6 +528,7 @@ export default function App() {
   );
 
   const handleNewChatInProject = (projectId) => {
+    forgetChatMode(null);
     setActiveProjectId(projectId);
     setCurrentConversationId(null);
     setMessages([]);
@@ -596,9 +536,10 @@ export default function App() {
   };
 
   // Notebook → chat: Task 1 RAG-lite already injects top slices via
-  // memory_prompt, so this just lands the user in project context with a
+  // notes_context, so this just lands the user in project context with a
   // starter prompt.
   const handleAskProjectNotes = (projectId, question) => {
+    forgetChatMode(null);
     setActiveProjectId(projectId);
     setCurrentConversationId(null);
     setMessages([]);
@@ -638,6 +579,7 @@ export default function App() {
   // Job board → chat: start a fresh thread with the role brief already in the
   // composer. The student can edit it before sending; nothing is auto-sent.
   const handlePrepJob = (prompt) => {
+    forgetChatMode(null);
     setActiveProjectId(null);
     setCurrentConversationId(null);
     setMessages([]);
@@ -676,6 +618,12 @@ export default function App() {
   // Sidebar chats are standalone; the project page passes its own id.
   const openConversation = useCallback(async (conversationId, projectId = null) => {
     if (!store) return;
+    abortRef.current?.abort();
+    abortRef.current = null;
+    const revision = ++chatRevision.current;
+    setIsTyping(false);
+    setStreamStatus(null);
+    setTemporaryStore(null);
     setCurrentConversationId(conversationId);
     setActiveProjectId(projectId);
     setMessages([]);
@@ -684,6 +632,7 @@ export default function App() {
 
     try {
       const msgs = await store.listMessages({ conversationId, limit: 30 });
+      if (revision !== chatRevision.current) return;
       const mapped = msgs.map(m => ({
         id: m.id,
         text: m.content,
@@ -696,18 +645,20 @@ export default function App() {
     } catch (err) {
       reportError("Couldn't open that chat.", err);
     } finally {
-      setLoadingMessages(false);
+      if (revision === chatRevision.current) setLoadingMessages(false);
     }
   }, [store, reportError]);
 
   const loadOlderMessages = useCallback(async () => {
     if (!store || !currentConversationId || !hasMoreMessages || loadingMessages) return;
+    const revision = chatRevision.current;
     setLoadingMessages(true);
 
     try {
       const oldest = messages[0];
       const cursor = oldest?.created_at || null;
       const older = await store.listMessages({ conversationId: currentConversationId, limit: 30, cursor });
+      if (revision !== chatRevision.current) return;
       const mapped = older.map(m => ({
         id: m.id,
         text: m.content,
@@ -720,7 +671,7 @@ export default function App() {
     } catch (err) {
       reportError("Couldn't load earlier messages.", err);
     } finally {
-      setLoadingMessages(false);
+      if (revision === chatRevision.current) setLoadingMessages(false);
     }
   }, [store, currentConversationId, hasMoreMessages, loadingMessages, messages, reportError]);
 
@@ -738,6 +689,9 @@ export default function App() {
   // of them recovered when the placeholder row was gone, and they marked
   // 'assistant_saved' at different points. Both are reconciled below.
   const runAssistantTurn = async ({ turn, prepare }) => {
+    const chatStore = temporaryStore || store;
+    if (chatPaused.current) return;
+    const revision = chatRevision.current;
     // Hoisted so the catch knows whether the answer finished streaming (a save
     // failure) or was cut off (a stream failure).
     let streamFinished = false;
@@ -746,27 +700,24 @@ export default function App() {
         conversationId,
         context,
         tempId,
-        sourceText,
         userSave = null,
       } = await prepare();
+      if (revision !== chatRevision.current || chatPaused.current) return;
 
       if (abortRef.current) abortRef.current.abort();
       const controller = new AbortController();
       abortRef.current = controller;
 
-      // Resolve manual overrides + memory in parallel
-      const [manualBehavior, edgeMemory] = await Promise.all([
-        store.resolveBehavior(activeProjectId, conversationId).catch(() => null),
-        store.retrieveMemory(conversationId).catch(() => ''),
-      ]);
+      const manualBehavior = await chatStore.resolveBehavior(activeProjectId, conversationId).catch(() => null);
+      if (controller.signal.aborted || revision !== chatRevision.current) return;
       // Task 1/4 Notebook RAG-lite: notes are User Layer (read-only,
       // client-side only — no embeddings, no server writes).
       // General first, then the active project, then standalone notes (most
       // recently edited first), then the remaining projects, sharing
-      // NOTEBOOK_RAG_BUDGET. Selected slices travel via memory_prompt so
+      // NOTEBOOK_RAG_BUDGET. Selected slices travel via notes_context so
       // token_budget trims them last.
-      let memoryPrompt = edgeMemory || '';
-      try {
+      let notesContext = '';
+      if (!temporaryStore) try {
         const lastUser = [...context].reverse().find((m) => m?.role === 'user')?.content || '';
         const PER_NOTEBOOK_CAP = 1500;
         const MIN_SLICE = 200;
@@ -822,7 +773,7 @@ export default function App() {
             used += sel.text.length;
           }
         }
-        if (blocks.length) memoryPrompt = [memoryPrompt, ...blocks].filter(Boolean).join('\n\n');
+        if (blocks.length) notesContext = blocks.join('\n\n');
       } catch { /* notebook is best-effort; never fail the turn */ }
       turn.mark('context_ready');
       let fullResponse = '';
@@ -831,37 +782,46 @@ export default function App() {
         model: selectedModel,
         signal: controller.signal,
         behavior: manualBehavior,
-        memoryPrompt,
+        notesContext,
+        memoryMode: temporaryStore ? 'temporary' : chatMemory?.id === conversationId && !chatMemory.enabled ? 'off' : 'on',
+        conversationId: can.memory && !temporaryStore ? conversationId : undefined,
+        projectId: can.memory && !temporaryStore ? activeProjectId : undefined,
+        memoryOperationId: can.memory && !temporaryStore && userSave ? crypto.randomUUID() : undefined,
         audience: audience.id,
-        onStatus: setStreamStatus,
+        onStatus: (status) => {
+          if (revision === chatRevision.current) setStreamStatus(status);
+        },
         onChunk: (chunk) => {
+          if (revision !== chatRevision.current) return;
           fullResponse += chunk;
           setMessages(prev => prev.map(m => m.id === tempId ? { ...m, text: m.text + chunk } : m));
         },
         onReplace: (text) => {
+          if (revision !== chatRevision.current) return;
           fullResponse = text;
           setMessages(prev => prev.map(m => m.id === tempId ? { ...m, text } : m));
         },
       });
 
+      if (controller.signal.aborted || revision !== chatRevision.current) return;
       streamFinished = true;
       const citations = Array.isArray(assistantMeta?.sources) ? assistantMeta.sources : [];
       setMessages(prev => prev.map(m => m.id === tempId ? { ...m, citations } : m));
 
       // Persist the assistant message after the user's (created_at orders the
       // thread). Regenerate has no new user row to wait for.
-      if (userSave) await userSave;
-      const assistantRow = await store.insertMessage({
+      const savedUser = userSave ? await userSave : null;
+      if (controller.signal.aborted || revision !== chatRevision.current) return;
+      const assistantRow = await chatStore.insertMessage({
         conversationId,
         role: 'assistant',
         content: fullResponse,
         citations,
       });
+      if (controller.signal.aborted || revision !== chatRevision.current) return;
       turn.mark('assistant_saved');
 
-      // Fire-and-forget: feedback log + memory extraction. Both are no-ops for
-      // a guest -- neither has a user id to attribute a row to.
-      store.logFeedback({
+      chatStore.logFeedback({
         responseId:       assistantRow.id,
         conversationId,
         behaviorSnapshot: manualBehavior,
@@ -871,19 +831,19 @@ export default function App() {
         modelUsed:        selectedModel,
       }).catch(() => {});
 
-      // A crisis or basic-needs turn is never sent for memory extraction: what a
-      // student wrote in that moment must not be stored about them.
-      const sensitiveTurn = ['crisis', 'basic_needs'].includes(assistantMeta?.card?.kind);
-      if (!sensitiveTurn) {
-        store.extractMemory(conversationId, assistantRow.id, sourceText, fullResponse).catch(() => {});
+      if (assistantMeta?.memoryReceipt && savedUser) {
+        void changeMemory('register', {
+          conversation_id: conversationId, message_id: savedUser.id, assistant_message_id: assistantRow.id,
+          receipt: assistantMeta.memoryReceipt,
+        }).catch(() => {});
       }
 
       // Replace temp message with persisted one
       setMessages(prev => prev.map(m => m.id === tempId
-        ? { ...m, id: assistantRow.id, viewId: tempId, created_at: assistantRow.created_at }
+        ? { ...m, id: assistantRow.id, viewId: tempId, created_at: assistantRow.created_at, memoryAction: assistantMeta?.memoryAction }
         : m));
 
-      patchConversation(conversationId, {
+      if (!temporaryStore) patchConversation(conversationId, {
         last_message_preview: previewFor(fullResponse),
         updated_at: assistantRow.created_at,
       });
@@ -900,7 +860,7 @@ export default function App() {
         model: selectedModel,
         stream: err.timings,
       });
-      if (err.name === 'AbortError') return;
+      if (err.name === 'AbortError' || revision !== chatRevision.current) return;
 
       // Patch the placeholder while it is still the last message; append a
       // fresh row if it never got pushed or has already been replaced.
@@ -931,14 +891,18 @@ export default function App() {
         ];
       });
     } finally {
-      setIsTyping(false);
-      setStreamStatus(null);
-      abortRef.current = null;
+      if (revision === chatRevision.current) {
+        setIsTyping(false);
+        setStreamStatus(null);
+        abortRef.current = null;
+      }
     }
   };
 
   const handleSend = async () => {
-    if (!input.trim() || !store) return;
+    const turnStore = temporaryStore || store;
+    if (!input.trim() || !store || chatPaused.current) return;
+    const revision = chatRevision.current;
     const turn = startTurn('send');
 
     const userText = input.trim();
@@ -967,16 +931,30 @@ export default function App() {
         let convoId = currentConversationId;
 
         if (!convoId) {
-          const convo = await store.createConversation(null, activeProjectId, audience.id);
+          const creation = turnStore.createConversation(null, activeProjectId, audience.id);
+          pendingChatCreation.current = creation;
+          let convo;
+          try {
+            convo = await creation;
+          } finally {
+            if (pendingChatCreation.current === creation) pendingChatCreation.current = null;
+          }
+          if (revision !== chatRevision.current || chatPaused.current) throw new DOMException('Chat paused', 'AbortError');
           convoId = convo.id;
+          setChatModes(previous => {
+            if (!previous.has(null)) return previous;
+            const next = new Map(previous).set(convo.id, previous.get(null));
+            next.delete(null);
+            return next;
+          });
           setCurrentConversationId(convoId);
 
-          if (activeProjectId) {
+          if (!temporaryStore && activeProjectId) {
             setProjectConversations(prev => ({
               ...prev,
               [activeProjectId]: [convo, ...(prev[activeProjectId] || [])],
             }));
-          } else {
+          } else if (!temporaryStore) {
             setConversations(prev => [convo, ...prev]);
           }
         }
@@ -985,7 +963,7 @@ export default function App() {
         // it: the model doesn't need the saved row, and awaiting it here added
         // 200-600 ms to every answer. It is awaited before the assistant's row
         // is inserted, so the two still land in order.
-        const userSave = store.insertMessage({
+        const userSave = turnStore.insertMessage({
           conversationId: convoId,
           role: 'user',
           content: userText,
@@ -1000,12 +978,12 @@ export default function App() {
                 : m
             )
           );
-          patchConversation(convoId, {
+          if (!temporaryStore) patchConversation(convoId, {
             last_message_preview: previewFor(userText),
             updated_at: userRow.created_at,
           });
 
-          store.autoTitle(convoId, userText, generateTitle)
+          if (!temporaryStore) store.autoTitle(convoId, userText, generateTitle)
             .then(title => {
               if (title) patchConversation(convoId, { title });
             })
@@ -1026,13 +1004,14 @@ export default function App() {
         const tempId = `temp-${Date.now()}`;
         setMessages(prev => [...prev, { id: tempId, text: '', sender: 'bot' }]);
 
-        return { conversationId: convoId, context, tempId, sourceText: userText, userSave };
+        return { conversationId: convoId, context, tempId, userSave };
       },
     });
   };
 
   const handleRegenerate = async () => {
-    if (!currentConversationId || !store || isTyping) return;
+    const turnStore = temporaryStore || store;
+    if (!currentConversationId || !store || isTyping || chatPaused.current) return;
 
     const lastBotIdx = [...messages].reverse().findIndex(m => m.sender === 'bot');
     if (lastBotIdx === -1) return;
@@ -1056,7 +1035,7 @@ export default function App() {
       !String(botMsg.id).startsWith('err-')
     ) {
       try {
-        await store.deleteMessage(botMsg.id);
+        await turnStore.deleteMessage(botMsg.id);
       } catch {
         // best-effort delete; continue regenerating even if the row is gone
       }
@@ -1087,14 +1066,14 @@ export default function App() {
           conversationId: currentConversationId,
           context,
           tempId,
-          sourceText: userMsg.text,
         };
       },
     });
   };
 
   const handleEditAndResubmit = async (msgId, newText) => {
-    if (!currentConversationId || !store || isTyping) return;
+    const turnStore = temporaryStore || store;
+    if (!currentConversationId || !store || isTyping || chatPaused.current) return;
 
     const msgIdx = messages.findIndex(m => m.id === msgId);
     if (msgIdx === -1) return;
@@ -1123,7 +1102,7 @@ export default function App() {
         // original's.
         if (originalMsg.created_at) {
           try {
-            await store.deleteMessagesAfter(currentConversationId, originalMsg.created_at);
+            await turnStore.deleteMessagesAfter(currentConversationId, originalMsg.created_at);
           } catch {
             // best-effort cleanup; local state is the source of truth here
           }
@@ -1131,7 +1110,7 @@ export default function App() {
 
         // As in handleSend: saved alongside the chat request, awaited before
         // the assistant's row.
-        const userSave = store.insertMessage({
+        const userSave = turnStore.insertMessage({
           conversationId: currentConversationId,
           role: 'user',
           content: newText,
@@ -1160,7 +1139,6 @@ export default function App() {
           conversationId: currentConversationId,
           context,
           tempId,
-          sourceText: newText,
           userSave,
         };
       },
@@ -1173,12 +1151,21 @@ export default function App() {
 
   // ── Feedback vote (thumbs-up / thumbs-down on bot messages) ──────────────
   const handleFeedback = useCallback((msgId, type) => {
-    if (!store || !type) return;
+    if (!store || !type || temporaryStore) return;
     store.voteFeedback(msgId, type).catch(() => {});
-  }, [store]);
+  }, [store, temporaryStore]);
 
   // ── New chat ──────────────────────────────────────────────
   const startNewChat = () => {
+    if (temporaryStore) {
+      abortRef.current?.abort();
+      chatRevision.current += 1;
+      setIsTyping(false);
+      setStreamStatus(null);
+      setInput('');
+    }
+    setTemporaryStore(null);
+    forgetChatMode(null);
     setCurrentConversationId(null);
     setActiveProjectId(null);
     setMessages([]);
@@ -1203,9 +1190,23 @@ export default function App() {
     }
   };
 
-  const handleDeleteConversation = async (convoId) => {
+  const handleDeleteConversation = async (convoId, forget = null) => {
+    if (can.memory && memoryFeatures.recall && forget === null) {
+      try {
+        const { learned_count } = await loadChatMemory(convoId);
+        if (learned_count > 0) {
+          setForgetChat({ id: convoId, count: learned_count });
+          return;
+        }
+      } catch (err) {
+        reportError("Couldn't check memory for this chat.", err);
+        return;
+      }
+    }
     try {
-      await store.deleteConversation(convoId);
+      if (can.memory) await changeMemory('delete_chat', { conversation_id: convoId, forget: Boolean(forget) });
+      else await store.deleteConversation(convoId);
+      forgetChatMode(convoId);
       setConversations(prev => prev.filter(c => c.id !== convoId));
       setProjectConversations(prev => {
         const next = {};
@@ -1223,16 +1224,6 @@ export default function App() {
     }
   };
 
-  const handleLogin = (user) => {
-    setUser(user);
-    setAuthPage(null);
-  };
-
-  const handleSignup = (user) => {
-    setUser(user);
-    setAuthPage(null);
-  };
-
   /**
    * Start a guest session.
    *
@@ -1242,44 +1233,245 @@ export default function App() {
    */
   const handleContinueAsGuest = async () => {
     setAuthError('');
+    setAuthNotice('');
     const session = await startGuestSession();
     clearEphemeralStore();
     setGuest({ id: session.guestId });
-    setAuthPage(null);
   };
 
-  const handleLogout = async () => {
-    // Close an open note first, which saves what was just typed, and give that
-    // write a moment to finish while the session can still make it.
-    flushSync(() => setCurrentPage('chat'));
-    await Promise.race([
-      store?.flushNotes(),
-      new Promise((resolve) => setTimeout(resolve, 3000)),
-    ]);
-    await supabase.auth.signOut();
-    // signOut() fires SIGNED_OUT with a null session, which clears this too --
-    // but it can fail on a network error while the local state is cleared
-    // regardless, and a stale token must not outlive the session.
-    clearAuthToken();
-    // A guest's conversation lives in a module-level Map, so it outlives this
-    // component and would otherwise be visible to whoever signs in next.
-    clearEphemeralStore();
-    endGuestSession();
-    setGuest(null);
-    setUser(null);
-    setProfile(null);
-    setAuthPage('login');
+  const resetChatState = useCallback((deletedChatId = null) => {
+    setTemporaryStore(null);
+    setChatMemory(null);
+    setMemoryOffer(null);
+    setMemoryTabRequest(false);
+    setForgetChat(null);
+    chatRevision.current += 1;
+    abortRef.current?.abort();
+    abortRef.current = null;
     setMessages([]);
     setConversations([]);
     setCurrentConversationId(null);
+    setChatModes(previous => {
+      if (!deletedChatId) return new Map();
+      const remaining = new Map(previous);
+      remaining.delete(deletedChatId);
+      remaining.delete(null);
+      return remaining;
+    });
+    setProjectConversations({});
+    setHasMoreMessages(false);
+    setHasMoreConversations(false);
+    setLoadingMessages(false);
+    setIsTyping(false);
+    setStreamStatus(null);
+    setInput('');
+    setScopedPanel({ open: false, scope: null, scopeId: null, scopeLabel: '' });
+    setScopedBehavior(null);
+  }, []);
+
+  const resetSignedOut = useCallback(() => {
+    activeAccount.current = null;
+    clearAuthToken();
+    clearEphemeralStore();
+    endGuestSession();
+    chatPaused.current = false;
+    resetChatState();
+    setGuest(null);
+    setUser(null);
+    setProfile(null);
     setCurrentPage('chat');
     setProjects([]);
-    setProjectConversations({});
+    behaviorOwner.current = null;
+    setBehaviorState(null);
+    setPreferenceState(null);
     setOpenProjectId(null);
     setActiveProjectId(null);
     setNotesView('home');
     setNotesKey(GENERAL_KEY);
+  }, [resetChatState]);
+
+  useEffect(() => {
+    let alive = true;
+    let deferredWork;
+    const startupTimeout = setTimeout(() => {
+      setAuthLoading(false);
+      setAuthError(error => error || 'Sign-in took too long to load. Try again.');
+    }, 12000);
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!alive) return;
+      clearTimeout(startupTimeout);
+      setAuthLoading(false);
+      const nextUser = session?.user;
+      if (!nextUser) {
+        if (activeAccount.current) resetSignedOut();
+        return;
+      }
+
+      const userId = nextUser.id;
+      if (deletedAccounts.current.has(userId) || deletingAccount.current === userId) return;
+      const accessError = sessionAccessError(nextUser);
+      if (accessError) {
+        resetSignedOut();
+        setAuthNotice('');
+        setAuthError(accessError);
+        clearTimeout(deferredWork);
+        // Supabase may hold its session lock while emitting auth events.
+        deferredWork = setTimeout(() => {
+          if (alive && !activeAccount.current) void supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+        }, 0);
+        return;
+      }
+
+      const changedAccount = activeAccount.current !== userId;
+      if (changedAccount) {
+        resetSignedOut();
+        activeAccount.current = userId;
+      }
+      primeAuthToken(session);
+      if (!changedAccount && event !== 'USER_UPDATED') return;
+      setUser(nextUser);
+      setAuthError('');
+      setAuthNotice('');
+      clearTimeout(deferredWork);
+      deferredWork = setTimeout(() => {
+        if (!alive || activeAccount.current !== userId || deletingAccount.current === userId) return;
+        ensureProfile(nextUser)
+          .then((row) => {
+            if (alive && row && activeAccount.current === userId && deletingAccount.current !== userId) setProfile(row);
+          })
+          .catch((error) => { if (alive) console.warn('Profile sync warning:', error?.message || error); });
+      }, 0);
+    });
+
+    return () => {
+      alive = false;
+      clearTimeout(startupTimeout);
+      clearTimeout(deferredWork);
+      subscription.unsubscribe();
+    };
+  }, [resetSignedOut]);
+
+  const signOut = async (scope) => {
+    if (signOutPending.current) throw new Error('Sign-out is already in progress.');
+    signOutPending.current = true;
+    try {
+      const userId = activeAccount.current;
+      if (!userId && scope === 'global') throw new Error('An active account is required.');
+      if (currentPage === 'notes') flushSync(() => setCurrentPage('chat'));
+      await Promise.race([store?.flushNotes(), new Promise((resolve) => setTimeout(resolve, 3000))]);
+      if (userId) {
+        if (activeAccount.current !== userId) throw new Error('The active account changed.');
+        const { error } = await supabase.auth.signOut({ scope });
+        if (error) {
+          if (!activeAccount.current) setAuthError('There was a problem ending your session on the server.');
+          throw error;
+        }
+      }
+      resetSignedOut();
+      setAuthError('');
+      setAuthNotice(scope === 'global' ? 'Signed out on all devices.' : '');
+    } finally {
+      signOutPending.current = false;
+    }
   };
+
+  const handleLogout = () => signOut('local').catch(error => {
+    if (activeAccount.current) reportError('Couldn’t sign out. Try again.', error);
+  });
+
+  const finishDeletedAccount = useCallback(async (userId, broadcast = false) => {
+    deletedAccounts.current.add(userId);
+    const cleaned = clearDeletedAccountData(userId);
+    if (broadcast) publishAccountEvent('account_deleted', userId);
+    if (activeAccount.current && activeAccount.current !== userId) return;
+    resetSignedOut();
+    setAuthError('');
+    setAuthNotice('Your account was deleted.');
+    try {
+      const { error } = await supabase.auth.signOut({ scope: 'local' });
+      if (error) throw error;
+      if (!cleaned) setAuthError('Some browser data could not be cleared.');
+    } catch {
+      let clearedAuth = false;
+      try {
+        if (!activeAccount.current && supabaseAuthStorageKey) {
+          for (const suffix of ['', '-code-verifier', '-user']) localStorage.removeItem(supabaseAuthStorageKey + suffix);
+          clearedAuth = true;
+        }
+      } catch { /* Report storage failure below. */ }
+      if (!cleaned || !clearedAuth) setAuthError('Some browser data could not be cleared.');
+    }
+  }, [resetSignedOut]);
+
+  useEffect(() => {
+    if (temporaryStore && currentPage !== 'chat') {
+      // Normal page navigation must not carry a temporary transcript along.
+      abortRef.current?.abort();
+      chatRevision.current += 1;
+      queueMicrotask(() => {
+        setTemporaryStore(null);
+        setCurrentConversationId(null);
+        setMessages([]);
+        setInput('');
+        setIsTyping(false);
+        setStreamStatus(null);
+      });
+    }
+  }, [temporaryStore, currentPage]);
+
+  const onAccountMutationStart = async (kind, userId) => {
+    chatPaused.current = true;
+    abortRef.current?.abort();
+    if (kind === 'account') deletingAccount.current = userId;
+    await pendingChatCreation.current?.catch(() => {});
+  };
+
+  const onAccountMutationEnd = async (kind, userId, { confirmed, uncertain }) => {
+    if (kind === 'account') {
+      if (confirmed) await finishDeletedAccount(userId, true);
+      deletingAccount.current = null;
+    } else if (activeAccount.current === userId && (confirmed || uncertain)) {
+      resetChatState();
+      if (confirmed) publishAccountEvent('chats_deleted', userId);
+      void loadConversations();
+      if (openProjectId) void loadProjectConvos(openProjectId);
+    }
+    chatPaused.current = false;
+  };
+
+  useEffect(() => {
+    const syncAccount = (event) => {
+      const change = event.key === ACCOUNT_EVENT_KEY && readAccountEvent(event.newValue);
+      if (!change || change.userId !== user?.id) return;
+      if (change.kind === 'account_deleted') void finishDeletedAccount(change.userId);
+      if (change.kind === 'chats_deleted') {
+        resetChatState();
+        void loadConversations();
+        if (openProjectId) void loadProjectConvos(openProjectId);
+      }
+    };
+    window.addEventListener('storage', syncAccount);
+    return () => window.removeEventListener('storage', syncAccount);
+  }, [user?.id, openProjectId, finishDeletedAccount, loadConversations, loadProjectConvos, resetChatState, temporaryStore]);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    const reconcileChats = async () => {
+      if (chatPaused.current || activeAccount.current !== user.id) return;
+      const revision = chatRevision.current;
+      if (currentConversationId && !temporaryStore) {
+        const { data, error } = await supabase.from('conversations').select('id')
+          .eq('id', currentConversationId).maybeSingle();
+        if (revision !== chatRevision.current || activeAccount.current !== user.id) return;
+        if (!error && !data) resetChatState(currentConversationId);
+      }
+      void loadConversations();
+      if (openProjectId) void loadProjectConvos(openProjectId);
+    };
+    window.addEventListener('focus', reconcileChats);
+    return () => window.removeEventListener('focus', reconcileChats);
+  }, [user?.id, currentConversationId, openProjectId, loadConversations, loadProjectConvos, resetChatState, temporaryStore]);
 
   if (authLoading) {
     return (
@@ -1290,69 +1482,41 @@ export default function App() {
     );
   }
 
-  // Derived from `principal`, not from authPage alone. onAuthStateChange
-  // (:110) calls setAuthPage('login') on every session event supabase-js
-  // produces -- including the null session a guest's tab reports -- so a gate
-  // that only read authPage would throw a guest back to the login screen
-  // mid-conversation. A guest has a principal, so these three are skipped.
-  if (!principal && authPage === 'login') {
+  if (!principal) {
     return (
       <Login
-        onLogin={handleLogin}
         onContinueAsGuest={handleContinueAsGuest}
-        onSwitchToSignup={() => setAuthPage('signup')}
         authError={authError}
+        authNotice={authNotice}
       />
     );
   }
 
-  if (!principal && authPage === 'signup') {
-    return (
-      <Signup
-        onSignup={handleSignup}
-        onSwitchToLogin={() => setAuthPage('login')}
-      />
-    );
-  }
-
-  if (!principal && authPage === 'verify-email') {
-    return (
-      <VerifyEmail
-        email={unverifiedEmail}
-        onBackToLogin={() => setAuthPage('login')}
-      />
-    );
-  }
-
-  // Onboarding, gated on profile state rather than on authPage.
-  //
-  // Three properties this shape buys, all of which the authPage machine would
-  // have cost:
-  //   - It cannot be stomped. onAuthStateChange sets authPage(null) on every
-  //     session event; this only ever *reads* authPage.
-  //   - `profile === null` means "not loaded yet" and falls through to the app,
-  //     so a slow or failed profile fetch degrades to today's behaviour instead
-  //     of trapping someone on a blank gate. ensureProfile is fire-and-forget
-  //     behind a 12s timeout whose catch only warns, so that path is real.
-  //   - A guest has no `user`, so the gate is invisible to them by
-  //     construction, with no extra condition.
+  // The account's profile decides whether to show onboarding.
   if (user && profile && !profile.onboarded_at) {
     return <Onboarding user={user} profile={profile} onDone={setProfile} />;
   }
 
+  const manageMemory = () => {
+    setMemoryTabRequest(true);
+    setCurrentPage('settings');
+  };
+  const showSettings = currentPage === 'settings' && can.settings;
+
   return (
     <div className="relative flex h-dvh text-text-primary font-sans overflow-hidden transition-colors duration-300 bg-bg-main">
       {/* Phones: the sidebar is a drawer over a dimmed page. */}
-      {navOpen && (
+      {navOpen && !showSettings && (
         <div aria-hidden="true" onClick={() => setNavOpen(false)} className="fixed inset-0 z-30 bg-[#0E1B2C]/45 md:hidden" />
       )}
+      <div className={showSettings ? 'hidden' : 'contents'}>
       <Sidebar
         open={navOpen}
         onClose={() => setNavOpen(false)}
         startNewChat={closingNav(startNewChat)}
         isDarkMode={isDarkMode}
         setIsDarkMode={chooseDarkMode}
-        onProfileClick={closingNav(() => setCurrentPage('profile'))}
+        onSettingsClick={closingNav(() => { setMemoryTabRequest(false); setCurrentPage('settings'); })}
         onInternAlertsClick={closingNav(() => setCurrentPage('intern-alerts'))}
         onResumeClick={closingNav(() => setCurrentPage('resume'))}
         onNotesClick={closingNav(() => { setNotesView('home'); setCurrentPage('notes'); })}
@@ -1378,10 +1542,11 @@ export default function App() {
         currentProjectId={currentPage === 'project' ? openProjectId : currentPage === 'chat' ? activeProjectId : null}
         onAssignToProject={handleAssignToProject}
       />
+      </div>
 
       <div className="flex min-w-0 flex-1 flex-col">
       {/* Phones only: the way into the sidebar. */}
-      <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border-color bg-bg-main px-2 md:hidden">
+      {!showSettings && <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border-color bg-bg-main px-2 md:hidden">
         <button
           type="button"
           onClick={() => setNavOpen(true)}
@@ -1392,21 +1557,36 @@ export default function App() {
           <Menu size={20} />
         </button>
         <span className="font-display text-[17px] font-semibold tracking-tight">SJSU Student Support</span>
-      </div>
+      </div>}
       <div className="relative flex min-h-0 flex-1">
 
       {/* Capability-checked as well as hidden in the sidebar: the entry points
           are gone for a guest, but currentPage is state that survives a
           principal change, so the page itself must refuse too. */}
-      {currentPage === 'profile' && can.profile ? (
-        <UserProfile
+      {showSettings ? (
+        <Settings
+          key={principal.id}
           onBack={() => setCurrentPage('chat')}
+          capabilities={can}
+          memoryFeatures={memoryFeatures}
+          initialSection={memoryTabRequest ? 'memory' : null}
+          projects={projects}
+          onOpenMemorySource={(id, projectId) => { void openConversation(id, projectId); }}
           user={user}
           audience={audience}
+          appRole={appRole}
           onProfileChange={setProfile}
           behaviorSettings={behaviorSettings}
           onUpdateBehavior={handleUpdateBehavior}
           onClearBehavior={handleClearBehavior}
+          chatPreferences={chatPreferences}
+          onChatPreference={changeChatPreference}
+          onSignOut={signOut}
+          dataControls={can.accountDeletion ? {
+            onSignOut: handleLogout,
+            onMutationStart: onAccountMutationStart,
+            onMutationEnd: onAccountMutationEnd,
+          } : null}
         />
       ) : currentPage === 'intern-alerts' && can.internAlerts ? (
         <InternJobsAlertsPage
@@ -1512,6 +1692,10 @@ export default function App() {
             onRenameChat={handleRenameConversation}
             onRemoveChat={handleRemoveFromProject}
             onDeleteChat={handleDeleteConversation}
+            onProjectMemory={can.memory && memoryFeatures.summaries ? async enabled => {
+              await changeMemory('project_mode', { project_id: openProjectId, enabled });
+              setProjects(items => items.map(item => item.id === openProjectId ? { ...item, use_account_memory: enabled } : item));
+            } : undefined}
             onEditStyle={() => {
               const p = projects.find(x => x.id === openProjectId);
               handleOpenProjectBehavior(openProjectId, p?.name || 'Project');
@@ -1526,7 +1710,7 @@ export default function App() {
             onBack={() => setCurrentPage('chat')}
             user={user}
             profile={profile}
-            onOpenSettings={can.profile ? () => setCurrentPage('profile') : undefined}
+            onOpenSettings={can.settings ? () => setCurrentPage('settings') : undefined}
           />
         </Suspense>
       ) : (
@@ -1541,7 +1725,9 @@ export default function App() {
             streamStatus={streamStatus}
             conversationId={currentConversationId}
             selectedModel={selectedModel}
-            setSelectedModel={setSelectedModel}
+            setSelectedModel={selectChatMode}
+            enterToSend={chatPreferences.enterToSend}
+            showSuggestions={chatPreferences.showSuggestions}
             hasMoreMessages={hasMoreMessages}
             loadingMessages={loadingMessages}
             onLoadOlderMessages={loadOlderMessages}
@@ -1549,6 +1735,38 @@ export default function App() {
             onEditAndResubmit={handleEditAndResubmit}
             onSuggestionClick={handleSuggestionClick}
             onFeedback={handleFeedback}
+            temporary={Boolean(temporaryStore)}
+            onTemporary={can.memory && !activeProjectId && (!currentConversationId || temporaryStore) ? () => {
+              startNewChat();
+              if (!temporaryStore) setTemporaryStore(createTemporaryPersistence());
+            } : undefined}
+            memoryEnabled={chatMemory?.id === currentConversationId ? chatMemory.enabled : true}
+            onChatMemory={can.memory && !temporaryStore && currentConversationId ? async enabled => {
+              try {
+                await changeMemory('chat_mode', { conversation_id: currentConversationId, enabled });
+                setChatMemory({ id: currentConversationId, enabled });
+              } catch (err) { reportError("Couldn't change memory for this chat.", err); }
+            } : undefined}
+            onSaveMemory={can.memory && !temporaryStore && currentConversationId && (chatMemory?.id !== currentConversationId || chatMemory.enabled) ? async (msg, text, operationId) => {
+              const updated = await changeMemory('save_message', {
+                conversation_id: currentConversationId, message_id: msg.id, text, operation_id: operationId,
+              });
+              setMessages(items => items.map(item => item.id === msg.id ? { ...item, memoryAction: updated } : item));
+            } : undefined}
+            onUndoMemory={can.memory ? async msg => {
+              try {
+                await changeMemory('undo', { operation_id: msg.memoryAction.operation_id });
+                setMessages(items => items.map(item => item.id === msg.id ? { ...item, memoryAction: null } : item));
+              } catch (err) { reportError("Couldn't undo the memory change.", err); }
+            } : undefined}
+            onManageMemory={can.memory ? manageMemory : undefined}
+            onMemoryOffer={can.memory && memoryOffer === user?.id && !temporaryStore && !currentConversationId ? async accept => {
+              try {
+                await changeMemory('settings', { ...(accept ? { learn_from_chats: true } : {}), dismiss_offer: true });
+                setMemoryOffer(null);
+                try { localStorage.setItem('memory-offer:' + user.id, 'true'); } catch { /* persisted server-side */ }
+              } catch (err) { reportError("Couldn't update memory preferences.", err); }
+            } : undefined}
             project={activeProjectId ? projects.find(p => p.id === activeProjectId) : null}
             onOpenProject={openProject}
             firstName={principal?.kind === 'guest' ? '' : (user?.user_metadata?.full_name || user?.user_metadata?.name || '').trim().split(/\s+/)[0]}
@@ -1558,6 +1776,29 @@ export default function App() {
       </div>
       </div>
 
+      {forgetChat && (
+        <dialog aria-labelledby="forget-chat-title" onCancel={() => setForgetChat(null)}
+          ref={node => { if (node && !node.open) node.showModal(); }}
+          className="m-auto w-[calc(100%-2rem)] max-w-md rounded-xl border border-border-color bg-bg-surface p-5 text-text-primary backdrop:bg-black/45">
+          <form className="space-y-4"
+            onSubmit={event => {
+              event.preventDefault();
+              const forget = new FormData(event.currentTarget).get('forget') === 'on';
+              const id = forgetChat.id;
+              setForgetChat(null);
+              void handleDeleteConversation(id, forget);
+            }}>
+            <h2 id="forget-chat-title" className="text-lg font-semibold">Delete chat?</h2>
+            <label className="flex items-start gap-2 text-sm">
+              <input type="checkbox" name="forget" /> Also forget what was learned from this chat ({forgetChat.count})
+            </label>
+            <div className="flex justify-end gap-2">
+              <button type="button" autoFocus className="rounded border border-border-color px-3 py-2 text-sm" onClick={() => setForgetChat(null)}>Cancel</button>
+              <button type="submit" className="rounded bg-danger px-3 py-2 text-sm text-bg-surface">Delete chat</button>
+            </div>
+          </form>
+        </dialog>
+      )}
       {notice && (
         <div
           key={notice.id}

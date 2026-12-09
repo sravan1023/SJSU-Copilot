@@ -13,7 +13,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 
-from auth import require_user
+from services.account_auth import require_live_user
 from services.resume_latex import (
     LatexCompileError,
     LatexUnavailable,
@@ -103,7 +103,7 @@ class ResumeExportRequest(BaseModel):
 
 
 @router.post("/resume/export")
-async def export_resume(payload: ResumeExportRequest, _principal=Depends(require_user)):
+async def export_resume(payload: ResumeExportRequest, _principal=Depends(require_live_user)):
     data = payload.model_dump(exclude={"format"})
     tex = build_jake_tex(data)
     if len(tex) > 250_000:

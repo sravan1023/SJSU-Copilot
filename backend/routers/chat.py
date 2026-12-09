@@ -1,13 +1,15 @@
 import asyncio
 import json
 import logging
+import math
+import os
 import re
 import uuid
 import weakref
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
 import observability
@@ -15,7 +17,7 @@ import audiences
 import ratelimit
 from auth import Principal
 from ratelimit import rate_limited
-from services import structured_answers
+from services import crisis_card, memory, structured_answers
 from services import student_context as student_ctx
 from services.llm import stream_chat, generate_title
 from services.token_budget import count_tokens
@@ -39,6 +41,15 @@ KEEPALIVE_SECONDS = 10
 # retrieval does. A router that cannot answer in a second is skipped: the turn
 # is better served by search than by waiting.
 STRUCTURED_TIMEOUT_SECONDS = 1.0
+DEFAULT_MEMORY_READ_TIMEOUT = 1.5
+
+
+def _memory_read_timeout() -> float:
+    try:
+        timeout = float(os.getenv("MEMORY_READ_TIMEOUT_S", str(DEFAULT_MEMORY_READ_TIMEOUT)))
+    except ValueError:
+        return DEFAULT_MEMORY_READ_TIMEOUT
+    return timeout if math.isfinite(timeout) and timeout > 0 else DEFAULT_MEMORY_READ_TIMEOUT
 
 # Request bounds. These endpoints were previously unbounded: an unauthenticated
 # caller could post an arbitrarily large body and burn provider tokens. The
@@ -74,6 +85,11 @@ class ChatRequest(BaseModel):
     model: str = Field(default="8b", max_length=64)
     behavior: dict | None = None
     memory_prompt: str | None = Field(default=None, max_length=MAX_MEMORY_PROMPT_CHARS)
+    notes_context: str | None = Field(default=None, max_length=MAX_MEMORY_PROMPT_CHARS)
+    conversation_id: uuid.UUID | None = None
+    project_id: uuid.UUID | None = None
+    memory_operation_id: uuid.UUID | None = None
+    memory_mode: Literal["on", "off", "temporary"] = "on"
     # Which experience to render the answer for.
     #
     # **The server must not trust this for anything authorization-shaped.** It
@@ -243,6 +259,7 @@ async def _retrieve_with_keepalive(
     request_id: str,
     audience: str | None = None,
     principal_kind: str = "guest",
+    user_id: str | None = None,
 ):
     """Run retrieval, emitting SSE comments while it works.
 
@@ -253,7 +270,7 @@ async def _retrieve_with_keepalive(
     # principal_kind defaults to the least-privileged value everywhere it is
     # threaded, so a call site that forgets it under-shares rather than leaks.
     task = asyncio.create_task(
-        build_rag_prompt(messages, audience, principal_kind=principal_kind)
+        build_rag_prompt(messages, audience, principal_kind=principal_kind, user_id=user_id)
     )
     try:
         while True:
@@ -349,10 +366,33 @@ async def chat(
         prefix_text, streamed, structured = "", "", None
         retrieval_sources: list[dict] = []
         student_context_prompt = None
+        memory_task = None
+        turn_text = next((message["content"] for message in reversed(messages) if message["role"] == "user"), "")
+        owner = principal.user_id
+        thread = str(req.conversation_id) if req.conversation_id else None
+        memory_data = None
+        memory_prompt = None
+        memory_ids: list[str] = []
+        memory_timeout = _memory_read_timeout()
+
+        async def read_memory():
+            try:
+                with observability.stage("memory"):
+                    data = await asyncio.wait_for(
+                        memory.context(owner, thread, str(req.project_id) if req.project_id else None, turn_text),
+                        timeout=memory_timeout,
+                    )
+                    return data, False
+            except TimeoutError:
+                observability.record("memory_read", "timeout")
+                return None, True
+            except HTTPException:
+                return None, False
+
         try:
             # Decided once, here, and kept out of `messages` and out of every call
             # retrieval makes: the digest may only ever reach the generation prompt.
-            if req.student_context is None:
+            if req.student_context is None or req.memory_mode == "temporary":
                 observability.record("student_context", "none")
             elif principal.kind != "user":
                 observability.record("student_context", "dropped_guest")
@@ -380,6 +420,41 @@ async def chat(
             structured = await _structured_answer(
                 messages, audience, principal.kind, request_id
             )
+            has_memory_input = req.memory_mode != "temporary" and (
+                req.notes_context or req.memory_prompt or (owner and thread and memory.enabled())
+            )
+            safe_turn = bool(has_memory_input and turn_text) and not crisis_card.classify(turn_text)
+            if owner and principal.kind == "user" and thread and req.memory_mode == "on" and safe_turn and memory.enabled():
+                memory_task = asyncio.create_task(read_memory())
+                intent = memory.explicit_intent(turn_text) if req.memory_operation_id else None
+                if intent:
+                    memory_data, timed_out = await memory_task
+                    if timed_out:
+                        verb = "save" if intent[0] == "save" else "forget"
+                        reply = f"I couldn't {verb} that right now. Try again in a moment."
+                        yield _sse({"token": reply})
+                        yield _sse({"done": True, "full_response": reply, "request_id": request_id})
+                        return
+                    if memory_data and memory_data["saved"]:
+                        try:
+                            updated = await memory.run_explicit(
+                                owner, thread, memory_data, turn_text, str(req.memory_operation_id)
+                            )
+                        except HTTPException:
+                            updated = {"action": "unconfirmed"}
+                        if updated:
+                            reply = {
+                                "saved": "Got it, I’ll remember that.",
+                                "forgotten": "I forgot that memory.",
+                            }.get(updated["action"], "I couldn’t confirm that change. You can manage memories in Settings.")
+                            if updated.get("id"):
+                                yield _sse({"memory": updated})
+                            yield _sse({"token": reply})
+                            event = {"done": True, "full_response": reply, "request_id": request_id}
+                            if updated["action"] == "saved":
+                                event["memory_receipt"] = memory.issue_receipt(owner, thread, turn_text, str(req.memory_operation_id))
+                            yield _sse(event)
+                            return
 
             if structured is not None and structured.mode == "card":
                 # Zero provider tokens: the card is the whole answer, so
@@ -423,13 +498,20 @@ async def chat(
             else:
                 with observability.stage("rag.total"):
                     async for item in _retrieve_with_keepalive(
-                        messages, request_id, audience, principal.kind
+                        messages, request_id, audience, principal.kind, principal.user_id
                     ):
                         if isinstance(item, tuple):
                             rag_prompt, sources = item[1]
                         else:
                             yield item
             retrieval_sources = sources
+            if memory_task:
+                memory_data, _ = await memory_task
+                if memory_data:
+                    memory_prompt, memory_ids = memory.prompt_context(memory_data)
+                    observability.record("mem_loaded", len(memory_ids))
+                    observability.record("mem_tokens", count_tokens(memory_prompt))
+                    observability.record("recall_hits", len(memory_data["recall"]))
 
             # Retrieval can take seconds; don't pay for generation if the user
             # already navigated away or hit stop.
@@ -448,7 +530,10 @@ async def chat(
                 messages=messages,
                 model=req.model,
                 behavior=behavior,
-                memory_prompt=req.memory_prompt,
+                memory_prompt=req.memory_prompt if safe_turn and req.memory_mode != "temporary"
+                and not memory.enabled("MEMORY_IGNORE_LEGACY_PROMPT") else None,
+                notes_context=req.notes_context if safe_turn and req.memory_mode != "temporary" else None,
+                account_memory=memory_prompt,
                 rag_prompt=rag_prompt,
                 sources=sources,
                 request_id=request_id,
@@ -470,6 +555,23 @@ async def chat(
                         except json.JSONDecodeError:
                             pass
                     frame = _prepend_to_full_text(frame, prefix_text, structured)
+                if frame.startswith('data: {"done"') and memory_data:
+                    done_frame = json.loads(frame[6:])
+                    if req.memory_operation_id and memory.usable(turn_text, limit=8000) and (
+                        memory.enabled("MEMORY_LEARNING_ENABLED") or memory.enabled("MEMORY_RECALL_ENABLED")
+                    ):
+                        done_frame["memory_receipt"] = memory.issue_receipt(
+                            owner, thread, turn_text, str(req.memory_operation_id), done_frame.get("full_response") or ""
+                        )
+                    if done_frame.pop("memory_context_used", False) and memory_ids:
+                        try:
+                            await asyncio.wait_for(
+                                memory.rpc("memory_note_usage", p_user=owner, p_ids=memory_ids),
+                                timeout=memory_timeout,
+                            )
+                        except (TimeoutError, HTTPException):
+                            pass
+                    frame = _sse(done_frame)
                 yield frame
 
         except asyncio.CancelledError:
@@ -495,6 +597,8 @@ async def chat(
             else:
                 yield _sse({"error": "Something went wrong generating this answer."})
         finally:
+            if memory_task and not memory_task.done():
+                memory_task.cancel()
             # The stream is over here and only here; releasing at handler
             # return would under-count every streaming turn.
             release_once()
@@ -505,7 +609,7 @@ async def chat(
             event_stream(),
             media_type="text/event-stream",
             headers={
-                "Cache-Control": "no-cache",
+                "Cache-Control": "private, no-store",
                 "X-Accel-Buffering": "no",
                 "X-Request-Id": request_id,
             },

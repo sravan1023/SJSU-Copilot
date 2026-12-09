@@ -20,6 +20,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
+from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -327,6 +328,32 @@ def test_request_bounds():
             _check(f"{label} -> 422", res.status_code == 422, f"got {res.status_code}")
 
     _check("MAX_TOTAL_CHARS is below the model's practical limit", MAX_TOTAL_CHARS <= 48_000)
+
+
+def test_explicit_remember_reports_memory_read_timeout(monkeypatch):
+    from routers import chat
+
+    monkeypatch.setenv("MEMORY_ENABLED", "true")
+    monkeypatch.setenv("MEMORY_READ_TIMEOUT_S", "0.01")
+
+    async def stalled_memory(*_args):
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(chat.memory, "context", stalled_memory)
+    with patch.object(chat, "build_rag_prompt") as retrieve, patch.object(chat.memory, "run_explicit") as save:
+        _, stream = _collect(TestClient(main.app), {
+            "messages": [{"role": "user", "content": "Remember that I prefer evening classes."}],
+            "conversation_id": str(uuid4()),
+            "memory_operation_id": str(uuid4()),
+        })
+    reply = "I couldn't save that right now. Try again in a moment."
+    frames = [frame for _, frame in stream if isinstance(frame, dict)]
+    assert [frame["token"] for frame in frames if "token" in frame] == [reply]
+    assert frames[-1]["done"] is True
+    assert frames[-1]["full_response"] == reply
+    assert not any("memory" in frame for frame in frames)
+    retrieve.assert_not_called()
+    save.assert_not_called()
 
 
 def run():

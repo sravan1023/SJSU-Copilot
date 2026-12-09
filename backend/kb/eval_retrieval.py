@@ -127,7 +127,7 @@ async def evaluate(
         text = question_text(row)
         started = time.perf_counter()
         chunks = await kb_retrieval.search_kb(
-            text, row.get("audience"), include_authenticated=False, k=k
+            text, row.get("audience"), k=k
         )
         elapsed_ms = (time.perf_counter() - started) * 1000
 

@@ -1,42 +1,43 @@
-// When a Google sign-in fails on Supabase's side, Supabase sends the browser
-// back with the reason in the URL (?error_description=... or #error_description=...).
-// The usual cause here is the database's @sjsu.edu rule refusing a non-SJSU
-// Google account, which Supabase reports as "Database error saving new user".
-// Without this the login page came back blank and the user never learned why.
-//
-// Imported by supabaseClient.js before createClient(), so the URL is read
-// before supabase-js parses or clears it.
-
-export const NON_SJSU_MESSAGE =
-  'Only @sjsu.edu accounts can sign in. Use your SJSU Google account, or continue as a guest.';
+// Read failed redirects before the Supabase client parses the browser URL.
+import { NON_SJSU_MESSAGE } from './signInPolicy.js';
 
 const AUTH_PARAMS = ['error', 'error_code', 'error_description'];
+const RETRY_MESSAGE = 'Google sign-in couldn’t be completed. Try again or continue as a guest.';
 
-export function messageFor(description) {
-  if (/database error saving new user|sjsu\.edu/i.test(description)) return NON_SJSU_MESSAGE;
-  return `Sign-in failed: ${description}`;
+export function messageFor(description, code = '') {
+  if (/^database error saving new user[.!]?$|only @sjsu\.edu/i.test(description.trim())) return NON_SJSU_MESSAGE;
+  if (code === 'access_denied' || description === 'access_denied') {
+    return 'Google sign-in was cancelled or denied. Try again or continue as a guest.';
+  }
+  return RETRY_MESSAGE;
+}
+
+export function authRedirectResult(href) {
+  const url = new URL(href);
+  const hash = new URLSearchParams(url.hash.slice(1));
+  const param = (name) => url.searchParams.get(name) || hash.get(name);
+  const code = param('error_code') || param('error') || '';
+  const description = param('error_description') || '';
+  if (!code && !description) return null;
+  for (const name of AUTH_PARAMS) {
+    url.searchParams.delete(name);
+    if (hash.has(name)) {
+      hash.delete(name);
+      url.hash = hash.toString();
+    }
+  }
+  return { url: url.href, message: messageFor(description, code) };
 }
 
 function readAuthRedirectError() {
   if (typeof window === 'undefined') return '';
   try {
-    const url = new URL(window.location.href);
-    const hash = new URLSearchParams(url.hash.replace(/^#/, ''));
-    const raw =
-      url.searchParams.get('error_description') || hash.get('error_description') ||
-      url.searchParams.get('error') || hash.get('error');
-    if (!raw) return '';
-    // Take the reason out of the address bar so a reload doesn't show it again.
-    for (const p of AUTH_PARAMS) {
-      url.searchParams.delete(p);
-      hash.delete(p);
-    }
-    const rest = hash.toString();
-    url.hash = rest ? `#${rest}` : '';
-    window.history.replaceState(window.history.state, '', url.toString());
-    return messageFor(raw.replace(/\+/g, ' '));
+    const result = authRedirectResult(window.location.href);
+    if (!result) return '';
+    window.history.replaceState(window.history.state, '', result.url);
+    return result.message;
   } catch {
-    return '';
+    return RETRY_MESSAGE;
   }
 }
 

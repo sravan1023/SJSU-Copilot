@@ -24,16 +24,20 @@ export type TokenKind = 'user' | 'guest';
 let cachedToken: string | null = null;
 let cachedExpiresAt: number | null = null; // unix seconds
 let cachedKind: TokenKind | null = null;
+let cachedUserId: string | null = null;
 let inflight: Promise<string | null> | null = null;
+let tokenRevision = 0;
 
 /**
  * Adopt the token from a Supabase session. Safe to call with null (sign-out)
  * and safe to call repeatedly with the same session.
  */
 export function primeAuthToken(session: Session | null): void {
+  tokenRevision += 1;
   cachedToken = session?.access_token ?? null;
   cachedExpiresAt = session?.expires_at ?? null;
   cachedKind = session?.access_token ? 'user' : null;
+  cachedUserId = session?.user.id ?? null;
 }
 
 /**
@@ -45,15 +49,19 @@ export function primeAuthToken(session: Session | null): void {
  * be silently signed out mid-conversation.
  */
 export function primeGuestToken(token: string, expiresInSeconds: number): void {
+  tokenRevision += 1;
   cachedToken = token;
   cachedExpiresAt = Math.floor(Date.now() / 1000) + expiresInSeconds;
   cachedKind = 'guest';
+  cachedUserId = null;
 }
 
 export function clearAuthToken(): void {
+  tokenRevision += 1;
   cachedToken = null;
   cachedExpiresAt = null;
   cachedKind = null;
+  cachedUserId = null;
   inflight = null;
 }
 
@@ -81,22 +89,28 @@ export async function getAuthToken(): Promise<string | null> {
   if (cachedKind === 'guest') return cachedToken;
 
   if (!inflight) {
-    inflight = (async () => {
+    const revision = tokenRevision;
+    const refresh = (async () => {
       try {
         const { data } = await supabase.auth.getSession();
-        primeAuthToken(data.session);
+        if (revision === tokenRevision) primeAuthToken(data.session);
         return cachedToken;
       } catch {
         // Signed out, offline, or storage unavailable. The caller sends no
         // header and the backend decides -- better than failing the send here.
         return null;
-      } finally {
-        inflight = null;
       }
     })();
+    inflight = refresh;
+    void refresh.finally(() => { if (inflight === refresh) inflight = null; });
   }
 
   return inflight;
+}
+
+export async function getAuthTokenForUser(userId: string): Promise<string | null> {
+  const token = await getAuthToken();
+  return cachedUserId === userId && cachedToken === token ? token : null;
 }
 
 /**

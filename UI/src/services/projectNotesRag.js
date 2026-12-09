@@ -223,7 +223,7 @@ export function selectNotebookContext(question, notesText, maxChars = MAX_NOTES_
   return { text: bodies.join(SEP), chunksUsed: bodies.length, matched: true };
 }
 
-/** Wrap selected slices as a memory_prompt block with provenance (no fake citations). */
+/** Wrap selected slices as a notes_context block with provenance (no fake citations). */
 export function buildNotebookMemoryBlock(
   projectName,
   notebookText,
@@ -241,5 +241,5 @@ export function buildNotebookMemoryBlock(
 
 export const __internal = { isConversational, isMetaRequest, MAX_NOTES_CHARS, MAX_CHUNKS };
 
-/** Total budget shared by all notebooks on one turn (memory_prompt channel). */
+/** Total budget shared by all notebooks on one turn (notes_context channel). */
 export const NOTEBOOK_RAG_BUDGET = MAX_NOTES_CHARS;

@@ -228,9 +228,14 @@ async def lifespan(app):
         },
     )
 
+    from services import memory
+    worker = asyncio.create_task(memory.worker()) if memory.enabled() and memory.enabled("MEMORY_WORKER_ENABLED") else None
     try:
         yield
     finally:
+        if worker:
+            worker.cancel()
+            await asyncio.gather(worker, return_exceptions=True)
         await _provider_client.aclose()
         await _crawl_client.aclose()
         await _supabase_client.aclose()

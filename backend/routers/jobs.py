@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from auth import Principal, require_capability, require_user
 from ratelimit import rate_limited, rate_limited_scope
 from services import job_description, job_fit
+from services.account_auth import require_live_user
 from services.intern_jobs_pipeline import execute_intern_jobs_pipeline
 from services.intern_jobs_refresh import refresh as refresh_intern_feed
 from services.job_fetcher import run_job_fetch_cycle
@@ -65,11 +66,10 @@ async def job_description_for_url(
 @router.post("/jobs/fit")
 async def fit_job(
     req: JobFitRequest,
-    principal: Principal = Depends(rate_limited),
+    _limit=Depends(rate_limited),
+    _principal=Depends(require_live_user),
 ):
     """Small, on-demand fit read from the saved resume and role metadata."""
-    if principal.kind != "user":
-        raise HTTPException(status_code=403, detail="sign in to use AI fit analysis")
     result = await job_fit.analyze_fit(
         title=req.title,
         company=req.company,
@@ -150,7 +150,7 @@ async def _run_intern_refresh() -> None:
 
 
 @router.post("/intern-jobs/refresh")
-async def refresh_intern_jobs(_principal=Depends(require_user)):
+async def refresh_intern_jobs(_principal=Depends(require_live_user)):
     """Start a background check of public employer boards.
 
     Returns immediately; the client polls /intern-jobs/status and reloads the

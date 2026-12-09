@@ -21,7 +21,7 @@ export const DEFAULT_BEHAVIOR = {
   response_tone: 'friendly',
   response_length: 'balanced',
   response_format: 'markdown',
-  emoji_usage: 'occasional',
+  emoji_usage: 'none',
   priority_stack: DEFAULT_PRIORITY_STACK,
 };
 

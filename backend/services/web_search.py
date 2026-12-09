@@ -704,6 +704,7 @@ async def build_rag_prompt(
     audience: str | None = None,
     *,
     principal_kind: str = "guest",
+    user_id: str | None = None,
 ) -> tuple[str | None, list[dict]]:
     with observability.stage("rag.prepare"):
         question = prepare_rag_query(messages)
@@ -732,7 +733,7 @@ async def build_rag_prompt(
                 chunks = await kb_retrieval.search_kb(
                     question,
                     audience,
-                    include_authenticated=(principal_kind == "user"),
+                    user_id=user_id if principal_kind == "user" else None,
                 )
             observability.record("kb_hits", len(chunks))
             if chunks:

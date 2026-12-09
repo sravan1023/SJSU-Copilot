@@ -522,14 +522,14 @@ async def _fetch_grants(user_id: str) -> frozenset[str]:
     return _active(rows)
 
 
-async def get_capabilities(user_id: str) -> frozenset[str]:
+async def get_capabilities(user_id: str, *, fresh: bool = False) -> frozenset[str]:
     """This user's active capabilities, cached for 60s.
 
     Grants are seeded by hand, so a change takes up to a minute to take effect.
     """
     cached = _grant_cache.get(user_id)
     now = time.monotonic()
-    if cached is not None and cached[0] > now:
+    if not fresh and cached is not None and cached[0] > now:
         return cached[1]
 
     capabilities = await _fetch_grants(user_id)
@@ -552,7 +552,10 @@ def require_capability(capability: str) -> Callable[..., Awaitable[Principal]]:
     503 rather than 403 so an outage is distinguishable from a missing grant.
     """
 
-    async def dependency(principal: Principal = Depends(get_principal)) -> Principal:
+    async def dependency(
+        principal: Principal = Depends(get_principal),
+        credentials: HTTPAuthorizationCredentials = Security(_bearer),
+    ) -> Principal:
         # A guest has no user_id to look a grant up against, and never will --
         # grants are seeded by hand against an account. Same 403 as
         # require_user, for the same reason: they are authenticated, just not
@@ -568,6 +571,9 @@ def require_capability(capability: str) -> Callable[..., Awaitable[Principal]]:
                 extra={"sub": principal.user_id, "capability": capability},
             )
             raise HTTPException(status_code=403, detail=f"missing capability: {capability}")
+        # A cached grant cannot authorize a deleted account or revoked session.
+        from services.account_auth import account_id, live_auth_user
+        await live_auth_user(account_id(principal), credentials.credentials, principal)
         return principal
 
     return dependency

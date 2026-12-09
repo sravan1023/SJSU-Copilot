@@ -1,4 +1,4 @@
-// Shared pieces of the sign-in screens (Login, Signup, VerifyEmail), in the
+// Shared pieces of the sign-in screen, in the
 // campus editorial style: a masthead on the left, the form on a sheet of paper
 // on the right, thin rules instead of boxes.
 
@@ -111,26 +111,33 @@ function Masthead() {
   );
 }
 
-export default function AuthLayout({ kicker, title, subtitle, children, narrow = false }) {
+export default function AuthLayout({ kicker, title, subtitle, children, footer, narrow = false }) {
   return (
-    <div className="min-h-screen bg-bg-main text-text-primary flex">
+    <div className={`flex bg-bg-main text-text-primary ${footer ? 'h-dvh' : 'min-h-screen'}`}>
       {!narrow && <Masthead />}
-      <main className="flex flex-1 items-center justify-center px-6 py-12">
-        <div className="w-full max-w-[400px]">
-          {/* On small screens, and on the narrow pages, the masthead shrinks to a nameplate. */}
-          <div className={`mb-10 flex items-center gap-2.5 ${narrow ? '' : 'lg:hidden'}`}>
-            <img src="/spartan.svg" alt="" className="size-7 shrink-0" />
-            <span className="font-display text-xl font-semibold tracking-tight">SJSU Student Support</span>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <main className="flex min-h-0 flex-1 justify-center overflow-y-auto px-6 py-12">
+          <div className="my-auto w-full max-w-[400px]">
+            {/* On small screens, and on the narrow pages, the masthead shrinks to a nameplate. */}
+            <div className={`mb-10 flex items-center gap-2.5 ${narrow ? '' : 'lg:hidden'}`}>
+              <img src="/spartan.svg" alt="" className="size-7 shrink-0" />
+              <span className="font-display text-xl font-semibold tracking-tight">SJSU Student Support</span>
+            </div>
+
+            {kicker && <p className="kicker mb-2">{kicker}</p>}
+            <h1 className="font-display text-[34px] font-semibold leading-tight text-text-primary">{title}</h1>
+            {subtitle && <p className="mt-2 mb-8 text-[15px] leading-relaxed text-text-secondary">{subtitle}</p>}
+            {!subtitle && <div className="mb-8" />}
+
+            {children}
           </div>
-
-          {kicker && <p className="kicker mb-2">{kicker}</p>}
-          <h1 className="font-display text-[34px] font-semibold leading-tight text-text-primary">{title}</h1>
-          {subtitle && <p className="mt-2 mb-8 text-[15px] leading-relaxed text-text-secondary">{subtitle}</p>}
-          {!subtitle && <div className="mb-8" />}
-
-          {children}
-        </div>
-      </main>
+        </main>
+        {footer && (
+          <footer className="shrink-0 bg-bg-main px-6 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-right text-xs text-text-secondary">
+            {footer}
+          </footer>
+        )}
+      </div>
     </div>
   );
 }

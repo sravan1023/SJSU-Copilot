@@ -254,11 +254,12 @@ export interface JobFitInput {
 }
 
 /** On-demand AI fit read; the endpoint is account-only and rate-limited. */
-export async function fetchJobFit(input: JobFitInput): Promise<JobFitResult> {
+export async function fetchJobFit(input: JobFitInput, signal?: AbortSignal): Promise<JobFitResult> {
   const response = await fetch(`${API_BASE}/api/jobs/fit`, {
     method: 'POST',
     headers: await authedJsonHeaders(),
     body: JSON.stringify(input),
+    signal,
   });
   if (!response.ok) {
     let detail = `AI fit request failed (${response.status})`;

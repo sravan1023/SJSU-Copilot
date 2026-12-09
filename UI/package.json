@@ -12,6 +12,9 @@
     "test:planner": "node --test src/registration/planner/schedule.test.ts",
     "test:planner:browser": "node scripts/test-planner.mjs",
     "test:degree-progress:browser": "node scripts/test-degree-progress.mjs",
+    "test:account-controls:browser": "node scripts/test-account-controls.mjs",
+    "test:sign-in": "node --test src/services/signInPolicy.test.js",
+    "test:settings": "node --test src/services/chatPreferences.test.js",
     "test:parsers": "node --test \"src/degreeProgress/**/*.test.ts\" \"src/config/*.test.ts\" \"src/campusMap/*.test.ts\""
   },
   "dependencies": {

@@ -18,6 +18,7 @@ from services.token_budget import (  # noqa: E402
     clamp_completion_tokens,
     count_tokens,
     fit_prompt,
+    frame_context,
 )
 
 PASS = 0
@@ -186,7 +187,8 @@ def test_student_context_none_is_byte_identical():
         _check("flag stays false", not with_none.report.student_context_dropped)
     _check(
         "exact legacy assembly",
-        fit_prompt("P", "M", "R", _msgs("q"), BudgetLimits(4000, 1500)).system_prompt == "P\n\nM\n\nR",
+        fit_prompt("P", "M", "R", _msgs("q"), BudgetLimits(4000, 1500)).system_prompt
+        == "P\n\n" + frame_context("M", "user_supplied_context") + "\n\nR",
     )
 
 
@@ -196,7 +198,7 @@ def test_student_context_slot_position():
         "POLICY", "MEMORY", "RAG", _msgs("q"), BudgetLimits(4000, 1500), student_context="STUDENT"
     )
     p = fitted.system_prompt
-    _check("exact assembly", p == "POLICY\n\nSTUDENT\n\nMEMORY\n\nRAG", repr(p))
+    _check("exact assembly", p == "POLICY\n\nSTUDENT\n\n" + frame_context("MEMORY", "user_supplied_context") + "\n\nRAG", repr(p))
     _check("not reported dropped", not fitted.report.student_context_dropped)
 
 

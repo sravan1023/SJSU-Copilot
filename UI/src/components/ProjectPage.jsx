@@ -188,6 +188,7 @@ export default function ProjectPage({
   onRenameChat,
   onRemoveChat,
   onDeleteChat,
+  onProjectMemory,
   onEditStyle,
   loadStyle,
   styleVersion,
@@ -196,6 +197,8 @@ export default function ProjectPage({
   const [name, setName] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [style, setStyle] = useState(undefined); // undefined = loading, null = none
+  const [memoryError, setMemoryError] = useState('');
+  const [savingMemory, setSavingMemory] = useState(false);
 
   const projectId = project?.id;
   useEffect(() => {
@@ -282,6 +285,19 @@ export default function ProjectPage({
                 {' · '}started {fmtDate(project.created_at, { month: 'short', day: 'numeric', year: 'numeric' })}
                 {list.length > 0 && <> · active {ago(lastActive)}</>}
               </p>
+              {onProjectMemory && <div className="mt-3">
+                <label className="inline-flex items-center gap-2 text-sm">
+                  <input type="checkbox" role="switch" checked={project.use_account_memory ?? true} disabled={savingMemory}
+                    onChange={async event => {
+                      setSavingMemory(true);
+                      setMemoryError('');
+                      try { await onProjectMemory(event.target.checked); }
+                      catch { setMemoryError('Couldn’t update project memory.'); }
+                      finally { setSavingMemory(false); }
+                    }} /> Use account memory
+                </label>
+                {memoryError && <p role="alert" className="text-sm text-danger">{memoryError}</p>}
+              </div>}
             </div>
             <button
               type="button"
@@ -351,7 +367,7 @@ export default function ProjectPage({
 
             <section aria-labelledby="pj-style">
               <div className="flex items-baseline justify-between border-b border-border-color pb-2">
-                <h3 id="pj-style" className="kicker">Answer style</h3>
+                <h3 id="pj-style" className="kicker">Personalization</h3>
                 <button type="button" onClick={onEditStyle} className="text-[13px] font-medium text-primary hover:underline">
                   Change
                 </button>

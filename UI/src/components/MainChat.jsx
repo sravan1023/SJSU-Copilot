@@ -14,10 +14,14 @@ import {
   ChevronLeft,
   ChevronRight,
   Folder,
+  Bookmark,
+  Ellipsis,
+  Ghost,
 } from 'lucide-react';
 import { SuggestionCard } from './Common';
 import RightPanel from './RightPanel';
 import { answerWithSources, rehypeCitations } from '../services/chatSources';
+import { CHAT_MODES, isChatSubmitShortcut } from '../services/chatPreferences';
 
 // ── CodeBlock — rendered inside markdown for fenced code ─────
 function CodeBlock({ language, children }) {
@@ -217,6 +221,8 @@ export default function MainChat({
   conversationId,
   selectedModel,
   setSelectedModel,
+  enterToSend = true,
+  showSuggestions = true,
   hasMoreMessages,
   loadingMessages,
   onLoadOlderMessages,
@@ -227,6 +233,14 @@ export default function MainChat({
   firstName,
   project,
   onOpenProject,
+  temporary,
+  onTemporary,
+  memoryEnabled,
+  onChatMemory,
+  onSaveMemory,
+  onUndoMemory,
+  onManageMemory,
+  onMemoryOffer,
 }) {
   const chatContainerRef = useRef(null);
   const followingLatest = useRef(true);
@@ -234,6 +248,31 @@ export default function MainChat({
   const historyAnchor = useRef(null);
   const sourcesTrigger = useRef(null);
   const [sourceSelection, setSourceSelection] = useState(null);
+  const memoryDialog = useRef(null);
+  const [memoryDraft, setMemoryDraft] = useState(null);
+  const [memoryError, setMemoryError] = useState('');
+  const [savingMemory, setSavingMemory] = useState(false);
+
+  const saveButton = msg => onSaveMemory && !msg.id.startsWith('temp-') && (
+    <button type="button" className={quietButton} title="Save to memory" aria-label="Save to memory"
+      onClick={() => {
+        const selected = window.getSelection()?.toString().trim();
+        setMemoryDraft({ msg, text: (selected && msg.text.includes(selected) ? selected : msg.text).slice(0, 300),
+          operationId: crypto.randomUUID() });
+        setMemoryError('');
+        memoryDialog.current.showModal();
+      }}>
+      <Bookmark size={14} aria-hidden="true" />
+    </button>
+  );
+
+  const chip = msg => msg.memoryAction?.id && onManageMemory && (
+    <div className="mt-2 inline-flex flex-wrap items-center gap-2 rounded-md border border-border-color px-2 py-1 text-xs text-text-secondary">
+      <span role="status">Memory updated</span>
+      <button type="button" className="text-primary hover:underline" onClick={() => onUndoMemory(msg)}>Undo</button>
+      <button type="button" className="text-primary hover:underline" onClick={onManageMemory}>Manage</button>
+    </div>
+  );
 
   const sourceMessage = sourceSelection && sourceSelection.conversationId === conversationId
     ? messages.find((message) => (message.viewId ?? message.id) === sourceSelection.messageId)
@@ -391,7 +430,7 @@ export default function MainChat({
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+            if (isChatSubmitShortcut(e, enterToSend)) {
               e.preventDefault();
               send();
             }
@@ -403,7 +442,7 @@ export default function MainChat({
         <div className="flex items-center justify-between gap-3 px-2.5 pb-2.5 pt-1">
           <div className="flex items-center gap-2">
             <div role="radiogroup" aria-label="Model" className="flex rounded-full border border-border-color p-0.5 text-xs">
-              {[['fast', 'Fast'], ['quality', 'Thorough']].map(([value, label]) => (
+              {Object.entries(CHAT_MODES).map(([value, label]) => (
                 <button
                   key={value}
                   role="radio"
@@ -432,6 +471,19 @@ export default function MainChat({
       <p className="mt-2 text-center text-[11px] text-text-secondary">
         Answers can be wrong. Check MySJSU for your own records.
       </p>
+      {(onTemporary || onChatMemory) && <div className="mt-2 flex justify-center gap-3 text-xs text-text-secondary">
+        {onTemporary && <button type="button" aria-pressed={temporary} onClick={onTemporary}
+          className="inline-flex items-center gap-1 rounded px-2 py-1 hover:bg-bg-hover">
+          <Ghost size={13} aria-hidden="true" /> Temporary chat
+        </button>}
+        {temporary && <span className="py-1">Not saved, no memory</span>}
+        {onChatMemory && <details className="relative">
+          <summary aria-label="Chat options" className="cursor-pointer list-none rounded px-2 py-1 hover:bg-bg-hover"><Ellipsis size={16} /></summary>
+          <label className="absolute bottom-full left-1/2 z-10 mb-1 flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-md border border-border-color bg-bg-surface p-3 shadow">
+            <input type="checkbox" role="switch" checked={memoryEnabled} onChange={event => onChatMemory(event.target.checked)} /> Memory for this chat
+          </label>
+        </details>}
+      </div>}
     </>
   );
 
@@ -456,9 +508,16 @@ export default function MainChat({
               {audience?.welcomeHeadline || 'What can I help you find?'}
             </p>
 
+            {onMemoryOffer && <div className="mt-4 rounded-lg border border-border-color bg-bg-surface p-3 text-sm">
+              <p>SJSU Student Support can learn from your chats. You can see, edit, or delete anything it learns.</p>
+              <div className="mt-2 flex gap-3">
+                <button type="button" className="font-medium text-primary" onClick={() => onMemoryOffer(true)}>Turn on</button>
+                <button type="button" className="text-text-secondary" onClick={() => onMemoryOffer(false)}>Not now</button>
+              </div>
+            </div>}
             <div className="mt-8">{composer}</div>
 
-            {(audience?.suggestions || []).length > 0 && (
+            {showSuggestions && (audience?.suggestions || []).length > 0 && (
               <section className="mt-12" aria-labelledby="suggestions-heading">
                 <h2 id="suggestions-heading" className="kicker border-b border-border-color pb-2">Or try one of these</h2>
                 <div className="grid grid-cols-1 md:grid-cols-2 md:gap-x-10">
@@ -504,7 +563,7 @@ export default function MainChat({
                           value={editText}
                           onChange={(e) => setEditText(e.target.value)}
                           onKeyDown={(e) => {
-                            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submitEdit(); }
+                            if (isChatSubmitShortcut(e, enterToSend)) { e.preventDefault(); submitEdit(); }
                             if (e.key === 'Escape') cancelEditing();
                           }}
                           className="min-h-15 w-full resize-none bg-transparent px-2 py-1.5 text-[15px] leading-relaxed text-text-primary focus:outline-none"
@@ -533,6 +592,8 @@ export default function MainChat({
                         </p>
                       </div>
                     )}
+                    {saveButton(msg)}
+                    {chip(msg)}
                     <VersionNav msg={msg} />
                   </div>
                 ) : (
@@ -554,6 +615,7 @@ export default function MainChat({
                         <button onClick={() => copyResponse(msg.id, msg.text)} className={quietButton} title="Copy answer" aria-label="Copy answer">
                           {copiedMsgId === msg.id ? <Check size={14} className="text-success" /> : <Copy size={14} />}
                         </button>
+                        {saveButton(msg)}
 
                         {isLastBot(msg) && !msg.text.startsWith('**Error:**') && (
                           <button onClick={() => onRegenerate?.()} className={quietButton} title="Write a new answer" aria-label="Write a new answer">
@@ -601,6 +663,7 @@ export default function MainChat({
                         )}
                       </div>
                     )}
+                    {chip(msg)}
                     <VersionNav msg={msg} />
                   </div>
                 )}
@@ -623,6 +686,35 @@ export default function MainChat({
         </div>
       )}
     </main>
+    <dialog ref={memoryDialog} aria-labelledby="save-memory-title"
+      className="m-auto w-[calc(100%-2rem)] max-w-md rounded-xl border border-border-color bg-bg-surface p-5 text-text-primary backdrop:bg-black/45">
+      {memoryDraft && <form className="space-y-3" onSubmit={async event => {
+        event.preventDefault();
+        if (savingMemory || !onSaveMemory) return;
+        setSavingMemory(true);
+        setMemoryError('');
+        try {
+          await onSaveMemory(memoryDraft.msg, memoryDraft.text, memoryDraft.operationId);
+          memoryDialog.current?.close();
+        } catch (err) {
+          setMemoryError(err.message);
+        } finally {
+          setSavingMemory(false);
+        }
+      }}>
+        <h2 id="save-memory-title" className="font-semibold">Save to memory</h2>
+        <label className="block text-sm" htmlFor="memory-excerpt">Choose an excerpt from the message</label>
+        <textarea id="memory-excerpt" rows={4} maxLength={300} required value={memoryDraft.text}
+          className="w-full rounded-md border border-border-color bg-bg-input p-2 text-sm"
+          onChange={event => setMemoryDraft(previous => ({ ...previous, text: event.target.value }))} />
+        {memoryError && <p role="alert" className="text-sm text-danger">{memoryError}</p>}
+        <div className="flex justify-end gap-2">
+          <button type="button" className="rounded border border-border-color px-3 py-2 text-sm"
+            onClick={() => memoryDialog.current.close()}>Cancel</button>
+          <button disabled={savingMemory} className="rounded bg-brand px-3 py-2 text-sm text-on-brand">Save</button>
+        </div>
+      </form>}
+    </dialog>
     {sourcesOpen && (
       <RightPanel sources={selectedSources} activeNumber={sourceSelection.number} onClose={closeSources} />
     )}

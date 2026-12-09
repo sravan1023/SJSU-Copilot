@@ -5,20 +5,8 @@ import { completeOnboarding } from '../services/profileService';
 /**
  * Shown once, after sign-in, when `profiles.onboarded_at` is null.
  *
- * Two things worth knowing about how this is wired:
- *
- * 1. **The gate that shows this is derived from profile state, not set
- *    imperatively.** App.jsx's `onAuthStateChange` calls `setAuthPage(null)`
- *    on every session event supabase-js produces -- sign-in, sign-out and the
- *    hourly TOKEN_REFRESHED alike -- so adding an `'onboarding'` value to that
- *    state machine would have it cleared out from under the user at an
- *    arbitrary moment. The gate reads `profile.onboarded_at` instead.
- *
- * 2. **Skipping still writes `onboarded_at`.** Otherwise "skip" would mean
- *    "ask me again on every single load", which is not what the button says.
- *
- * Styled like the sign-in screens: a nameplate, a large question, and the
- * choices set as a ruled list rather than a grid of cards.
+ * The app reads `profile.onboarded_at` after authentication. Skipping writes
+ * that timestamp so the prompt stays dismissed on later sign-ins.
  */
 export default function Onboarding({ user, profile, onDone }) {
   const [audience, setAudience] = useState(profile?.active_audience || 'student');

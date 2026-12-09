@@ -701,11 +701,10 @@ select pg_temp.expect('anon executes generate_job_dedupe_hash',
   $q$select public.generate_job_dedupe_hash('t', 'c')$q$,
   true, 'anon');
 
--- Kept, because the memory edge function forwards the user's JWT and so runs
--- as authenticated.
+-- The server-owned memory migration retires browser access to the old RPC.
 select pg_temp.expect('alice executes get_memory_context',
   $q$select public.get_memory_context('11111111-1111-1111-1111-111111111111'::uuid, null::uuid)$q$,
-  false, 'authenticated', '11111111-1111-1111-1111-111111111111');
+  true, 'authenticated', '11111111-1111-1111-1111-111111111111');
 select pg_temp.expect('alice executes has_grant',
   $q$select public.has_grant('run_jobs')$q$,
   false, 'authenticated', '11111111-1111-1111-1111-111111111111');
@@ -731,16 +730,16 @@ END $$;
 DO $$
 DECLARE leftover text;
 BEGIN
-  -- Same for authenticated, minus the three granted back by name.
+  -- Same for authenticated, minus the functions granted by name.
   SELECT string_agg(DISTINCT p.proname, ', ') INTO leftover
     FROM pg_proc p
     JOIN pg_namespace n ON n.oid = p.pronamespace
    WHERE n.nspname = 'public'
      AND has_function_privilege('authenticated', p.oid, 'EXECUTE')
      AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e')
-     AND p.proname NOT IN ('has_grant', 'get_memory_context', 'promote_memory_to_project');
+     AND p.proname NOT IN ('has_grant', 'get_memory_context', 'promote_memory_to_project', 'write_chat_project_summary');
   IF leftover IS NULL THEN
-    RAISE NOTICE '  ok   authenticated executes only the three functions granted by name';
+    RAISE NOTICE '  ok   authenticated executes only the functions granted by name';
   ELSE RAISE NOTICE '  FAIL authenticated can also execute: %', leftover; END IF;
 END $$;
 
@@ -1613,3 +1612,220 @@ BEGIN
   IF bad IS NULL THEN RAISE NOTICE '  ok   resumes grants nothing beyond authenticated CRUD';
   ELSE RAISE NOTICE '  FAIL extra privileges on resumes: %', bad; END IF;
 END $$;
+
+\echo ''
+\echo '=== 27. Account data controls ==='
+insert into auth.users(id, email) values
+  ('55555555-5555-4555-8555-555555555555', 'purge-fixture@sjsu.edu'),
+  ('66666666-6666-4666-8666-666666666666', 'retained-fixture@sjsu.edu');
+insert into public.projects(id, user_id, name, description) values
+  ('71000000-0000-4000-8000-000000000001', '55555555-5555-4555-8555-555555555555', 'Plan', 'Personal notes'),
+  ('71000000-0000-4000-8000-000000000002', '66666666-6666-4666-8666-666666666666', 'Plan', 'Second user');
+insert into public.conversations(id, user_id, project_id, title, audience) values
+  ('72000000-0000-4000-8000-000000000001', '55555555-5555-4555-8555-555555555555', '71000000-0000-4000-8000-000000000001', 'Plan', 'student'),
+  ('72000000-0000-4000-8000-000000000002', '55555555-5555-4555-8555-555555555555', null, 'Plan', 'alumni'),
+  ('72000000-0000-4000-8000-000000000003', '66666666-6666-4666-8666-666666666666', '71000000-0000-4000-8000-000000000002', 'Plan', 'student');
+insert into public.saved_conversations(user_id) values ('55555555-5555-4555-8555-555555555555');
+insert into public.messages(id, conversation_id, role, content)
+  values ('73000000-0000-4000-8000-000000000001', '72000000-0000-4000-8000-000000000001', 'assistant', 'a reply');
+insert into public.conversation_summaries(conversation_id, summary)
+  values ('72000000-0000-4000-8000-000000000001', 'a summary');
+insert into public.notes(user_id, title) values ('55555555-5555-4555-8555-555555555555', 'Keep this note');
+insert into public.resumes(user_id) values ('55555555-5555-4555-8555-555555555555');
+insert into public.behavior_settings(user_id, conversation_id)
+  values ('55555555-5555-4555-8555-555555555555', '72000000-0000-4000-8000-000000000001');
+insert into public.behavior_feedback_log(user_id, response_id, conversation_id)
+  values ('55555555-5555-4555-8555-555555555555', '73000000-0000-4000-8000-000000000001', '72000000-0000-4000-8000-000000000001');
+insert into public.memories(user_id, scope, project_id, conversation_id, category, content, source_conversation_id) values
+  ('55555555-5555-4555-8555-555555555555', 'global', null, null, 'preference', 'Chat memory', '72000000-0000-4000-8000-000000000001'),
+  ('55555555-5555-4555-8555-555555555555', 'project', '71000000-0000-4000-8000-000000000001', null, 'preference', 'Saved project memory', '72000000-0000-4000-8000-000000000001');
+select pg_temp.expect('a browser cannot invoke the service-role purge',
+  $q$select public.purge_chat_history('55555555-5555-4555-8555-555555555555', gen_random_uuid())$q$,
+  true, 'authenticated', '55555555-5555-4555-8555-555555555555');
+select pg_temp.expect('another user cannot attach a memory to a chat they do not own',
+  $q$insert into public.memories(user_id, scope, conversation_id, category, content)
+    values ('66666666-6666-4666-8666-666666666666', 'conversation', '72000000-0000-4000-8000-000000000001', 'preference', 'wrong owner')$q$,
+  true, 'authenticated', '66666666-6666-4666-8666-666666666666');
+insert into public.project_summaries(project_id,summary)
+  values ('71000000-0000-4000-8000-000000000001','Legacy automatic summary');
+select pg_temp.expect('a browser cannot update a legacy project summary',
+  $q$select public.write_chat_project_summary('72000000-0000-4000-8000-000000000001', '71000000-0000-4000-8000-000000000001', 'Automatic summary')$q$,
+  true, 'authenticated', '55555555-5555-4555-8555-555555555555');
+select pg_temp.expect_rows('service role purges two live chats and one legacy chat',
+  $q$select 1 where public.purge_chat_history('55555555-5555-4555-8555-555555555555', '74000000-0000-4000-8000-000000000001')->>'deleted_chat_count' = '3'$q$,
+  1, 'service_role', '55555555-5555-4555-8555-555555555555');
+select pg_temp.expect('a deleted chat cannot repopulate a project summary',
+  $q$select public.write_chat_project_summary('72000000-0000-4000-8000-000000000001', '71000000-0000-4000-8000-000000000001', 'Late result')$q$,
+  true, 'authenticated', '55555555-5555-4555-8555-555555555555');
+do $$
+declare
+  owner uuid := '55555555-5555-4555-8555-555555555555';
+  chat uuid := '72000000-0000-4000-8000-000000000001';
+  project uuid := '71000000-0000-4000-8000-000000000001';
+  operation uuid := '74000000-0000-4000-8000-000000000001';
+begin
+  if exists (select 1 from public.conversations where user_id = owner)
+    or exists (select 1 from public.saved_conversations where user_id = owner)
+    or exists (select 1 from public.behavior_feedback_log where user_id = owner)
+    or exists (select 1 from public.conversation_summaries where conversation_id = chat)
+    or exists (select 1 from public.project_summaries where project_id = project)
+    or exists (select 1 from public.messages where conversation_id = chat)
+    or exists (select 1 from public.behavior_settings where conversation_id = chat)
+    or exists (select 1 from public.memories where user_id = owner and scope = 'conversation') then
+    raise exception 'purge left chat records';
+  end if;
+  if not exists (select 1 from public.conversations where id = '72000000-0000-4000-8000-000000000003')
+    or not exists (select 1 from public.projects where id = project and description = 'Personal notes')
+    or not exists (select 1 from public.memories where user_id = owner and scope = 'project' and source_conversation_id is null)
+    or not exists (select 1 from public.memories where user_id = owner and scope = 'global' and source_conversation_id is null)
+    or not exists (select 1 from public.behavior_settings where user_id = owner and conversation_id is null)
+    or not exists (select 1 from public.notes where user_id = owner)
+    or not exists (select 1 from public.resumes where user_id = owner) then
+    raise exception 'purge removed data outside chat history';
+  end if;
+  insert into public.conversations(user_id, project_id) values (owner, project);
+  if public.purge_chat_history(owner, operation)->>'deleted_chat_count' <> '3'
+    or (select count(*) from public.conversations where user_id = owner) <> 1 then
+    raise exception 'replaying receipt deleted a new chat';
+  end if;
+  delete from auth.users where id = owner;
+  if exists (select 1 from public.profiles where id = owner)
+    or exists (select 1 from public.chat_history_purge_receipts where user_id = owner)
+    or exists (select 1 from public.memories where user_id = owner)
+    or exists (select 1 from public.memory_summaries where user_id = owner)
+    or exists (select 1 from public.projects where id = project)
+    or exists (select 1 from public.notes where user_id = owner)
+    or exists (select 1 from public.resumes where user_id = owner) then
+    raise exception 'account cascade left account rows';
+  end if;
+  if exists (select 1 from public.match_kb_hybrid_for_account('shuttle', null, 'student', owner, 10)
+      where url = 'https://example.invalid/kbvis/auth')
+    or (select count(*) from public.match_kb_hybrid_for_account(
+      'shuttle', null, 'student', '66666666-6666-4666-8666-666666666666', 10
+    ) where url = 'https://example.invalid/kbvis/auth') <> 1 then
+    raise exception 'knowledge-base ownership guard gave stale or missing access';
+  end if;
+  raise notice '  ok   account controls isolate ownership and preserve chats created after the purge';
+exception when others then raise notice '  FAIL account controls: %', sqlerrm;
+end $$;
+select pg_temp.expect_rows('a deleted account cannot directly read authenticated KB chunks',
+  $q$select 1 from public.document_chunks c join public.documents d on d.id = c.document_id
+    where d.url = 'https://example.invalid/kbvis/auth'$q$,
+  0, 'authenticated', '55555555-5555-4555-8555-555555555555');
+
+\echo ''
+\echo '=== 28. App role is fixed after onboarding ==='
+insert into auth.users(id, email) values
+  ('77777777-7777-4777-8777-777777777777', 'settings-onboarding@sjsu.edu'),
+  ('88888888-8888-4888-8888-888888888888', 'settings-skip@sjsu.edu');
+select pg_temp.expect_rows('an owner can choose an app role on first completion',
+  $q$update public.profiles set active_audience = 'faculty', onboarded_at = now()
+    where id = '77777777-7777-4777-8777-777777777777' and onboarded_at is null$q$,
+  1, 'authenticated', '77777777-7777-4777-8777-777777777777');
+select pg_temp.expect_rows('repeated onboarding with the null precondition updates no row',
+  $q$update public.profiles set active_audience = 'alumni', onboarded_at = now()
+    where id = '77777777-7777-4777-8777-777777777777' and onboarded_at is null$q$,
+  0, 'authenticated', '77777777-7777-4777-8777-777777777777');
+select pg_temp.expect('direct app role changes after onboarding are refused',
+  $q$update public.profiles set active_audience = 'student'
+    where id = '77777777-7777-4777-8777-777777777777'$q$,
+  true, 'authenticated', '77777777-7777-4777-8777-777777777777');
+select pg_temp.expect('a caller cannot reset the completion flag while switching roles',
+  $q$update public.profiles set onboarded_at = null, active_audience = 'student'
+    where id = '77777777-7777-4777-8777-777777777777'$q$,
+  true, 'authenticated', '77777777-7777-4777-8777-777777777777');
+select pg_temp.expect_rows('ordinary edits and unchanged role fields remain writable',
+  $q$update public.profiles set phone = '555-0100', active_audience = active_audience
+    where id = '77777777-7777-4777-8777-777777777777'$q$,
+  1, 'authenticated', '77777777-7777-4777-8777-777777777777');
+select pg_temp.expect_rows('skipping onboarding can finalize the default audience',
+  $q$update public.profiles set onboarded_at = now()
+    where id = '88888888-8888-4888-8888-888888888888'$q$,
+  1, 'authenticated', '88888888-8888-4888-8888-888888888888');
+select pg_temp.expect('the skipped account cannot clear onboarding',
+  $q$update public.profiles set onboarded_at = null
+    where id = '88888888-8888-4888-8888-888888888888'$q$,
+  true, 'authenticated', '88888888-8888-4888-8888-888888888888');
+select pg_temp.expect_rows('another account cannot change the role',
+  $q$update public.profiles set active_audience = 'alumni'
+    where id = '77777777-7777-4777-8777-777777777777'$q$,
+  0, 'authenticated', '88888888-8888-4888-8888-888888888888');
+select pg_temp.expect_rows('the service role can correct an app role',
+  $q$update public.profiles set active_audience = 'alumni'
+    where id = '77777777-7777-4777-8777-777777777777'$q$,
+  1, 'service_role');
+
+\echo '=== 29. Server-owned memory ==='
+select pg_temp.expect('browser cannot invoke memory writes',
+  $q$select public.memory_write(auth.uid(), 'clear', '{}'::jsonb)$q$,
+  true, 'authenticated', '77777777-7777-4777-8777-777777777777');
+select pg_temp.expect('guest cannot invoke memory reads',
+  $q$select public.memory_context(null,null,null,'question',true,true,true)$q$, true, 'anon');
+select pg_temp.expect('browser cannot write private worker state',
+  $q$insert into public.memory_settings(user_id,learn_from_chats) values (auth.uid(),true)$q$,
+  true, 'authenticated', '77777777-7777-4777-8777-777777777777');
+
+do $$
+declare
+  owner uuid := '77777777-7777-4777-8777-777777777777';
+  other uuid := '88888888-8888-4888-8888-888888888888';
+  thread uuid := gen_random_uuid();
+  next_thread uuid := gen_random_uuid();
+  operation uuid := gen_random_uuid();
+  message uuid;
+  result jsonb;
+  job jsonb;
+  source_ids uuid[] := '{}';
+  contents text;
+  n integer;
+begin
+  insert into public.conversations(id,user_id) values(thread,owner),(next_thread,owner);
+  result := public.memory_write(owner,'save', jsonb_build_object(
+    'conversation_id',thread, 'operation_id',operation, 'text','Prefers evening classes', 'category','preference'));
+  if result->>'action' is distinct from 'saved' then raise exception 'save failed'; end if;
+  if public.memory_context(other,thread,null,'classes',false,false,false) is not null then
+    raise exception 'cross-owner memory context';
+  end if;
+  result := public.memory_context(owner,thread,null,'classes',false,false,false);
+  if jsonb_array_length(result->'items') <> 1 then raise exception 'saved item absent'; end if;
+  perform public.memory_note_usage(owner,array[(result->'items'->0->>'id')::uuid]);
+  if public.memory_write(owner,'undo',jsonb_build_object('operation_id',operation)) is null then
+    raise exception 'ordinary usage blocked undo';
+  end if;
+  perform public.memory_write(owner,'settings','{"learn_from_chats":true}'::jsonb);
+  for n in 1..6 loop
+    message := gen_random_uuid();
+    contents := 'Working on the graduation petition ' || n;
+    insert into public.messages(id,conversation_id,role,content) values(message,thread,'user',contents);
+    source_ids := array_append(source_ids,message);
+    perform public.memory_write(owner,'register',jsonb_build_object('conversation_id',thread,'message_id',message,
+      'digest',encode(sha256(convert_to(contents,'UTF8')),'hex'),'operation_id',gen_random_uuid()));
+    if n < 6 and exists (select 1 from public.memory_jobs where conversation_id = thread) then
+      raise exception 'learned before threshold';
+    end if;
+  end loop;
+  job := public.memory_claim();
+  if job->>'conversation' is distinct from thread::text then raise exception 'six-turn job missing'; end if;
+  if not public.memory_finish(owner, thread, (job->>'token')::uuid, (job->>'version')::bigint, null, source_ids,
+    jsonb_build_array(jsonb_build_object('action','create','message_id',source_ids[1],
+      'text','Preparing a graduation petition','category','goal'))) then
+    raise exception 'could not commit the learning pass';
+  end if;
+  result := public.memory_context(owner,next_thread,null,'petition',true,true,true);
+  if jsonb_array_length(result->'items') <> 1 or jsonb_array_length(result->'recall') <> 3 then
+    raise exception 'history and learned context did not load';
+  end if;
+  perform public.memory_write(owner,'chat_mode',jsonb_build_object('conversation_id',thread,'enabled',false));
+  result := public.memory_context(owner,next_thread,null,'petition',true,true,true);
+  if jsonb_array_length(result->'recall') <> 0 then raise exception 'recalled disabled chat'; end if;
+  perform public.memory_write(owner,'delete_chat',jsonb_build_object('conversation_id',thread,'forget',true));
+  if exists (select 1 from public.memories where user_id=owner and content='Preparing a graduation petition') then
+    raise exception 'delete with forget left a learned record';
+  end if;
+  perform public.memory_write(owner,'clear','{}'::jsonb);
+  if exists (select 1 from public.memory_summaries where user_id=owner) then raise exception 'clear left a summary'; end if;
+  raise notice '  ok   saved memory, leases, recall, undo and delete converge';
+end $$;
+select pg_temp.expect_rows('another account cannot read memory settings',
+  $q$select 1 from public.memory_settings where user_id='77777777-7777-4777-8777-777777777777'$q$,
+  0, 'authenticated', '88888888-8888-4888-8888-888888888888');

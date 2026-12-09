@@ -410,7 +410,8 @@ def _grants_route(mock, rows, status=200):
 
 def _jobs(token, jwks, mock_rows=None, status=200):
     with respx.mock(assert_all_called=False) as mock, \
-         patch("routers.jobs.run_job_fetch_cycle", _fake_job_cycle):
+         patch("routers.jobs.run_job_fetch_cycle", _fake_job_cycle), \
+         patch("services.account_auth.live_auth_user"):
         route = _grants_route(mock, mock_rows if mock_rows is not None else [], status)
         res = _request("POST", "/api/jobs/fetch", token=token, jwks=jwks, json={})
         return res, route
@@ -480,7 +481,8 @@ def test_postgrest_failure_fails_closed_and_is_not_cached():
             headers = {"Authorization": f"Bearer {token}"}
             async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
                 first = await go(c, headers)
-                with patch("routers.jobs.run_job_fetch_cycle", _fake_job_cycle):
+                with patch("routers.jobs.run_job_fetch_cycle", _fake_job_cycle), \
+                     patch("services.account_auth.live_auth_user"):
                     second = await go(c, headers)
                 return first, second
 

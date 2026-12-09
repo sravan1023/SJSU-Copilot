@@ -9,12 +9,10 @@ A KB outage must not be a chat outage.
 **Why the backend reads with the service key.** `match_kb_hybrid` and
 `search_kb_chunks` are granted to `service_role` alone -- 20260918000100 revoked
 the rest, and 20260930000100 does not grant them back. That means the database
-cannot see who is asking, so visibility is passed in as a parameter the backend
-controls: `p_include_authenticated`, set from `principal.kind == "user"` and
-defaulting to false. The RLS policies on `documents` enforce the same rule
-independently for anything reading through PostgREST as a user, but they are not
-what protects a guest here, because service_role bypasses RLS. Both exist; §22 of
-verify_policies.sql tests both.
+cannot see who is asking. Signed-in searches supply the verified user ID to
+`match_kb_hybrid_for_account`, which checks that the account still exists.
+Guest searches explicitly request public results. RLS independently protects
+direct PostgREST reads of the documents and chunks.
 """
 from __future__ import annotations
 
@@ -197,13 +195,14 @@ def _headers() -> dict[str, str] | None:
     }
 
 
-async def _rpc(body: dict, *, timeout: float) -> list[dict]:
+async def _rpc(body: dict, *, timeout: float, account_scoped: bool = False) -> list[dict]:
     url = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
     headers = _headers()
     if not url or not headers:
         raise RuntimeError("SUPABASE_URL or SUPABASE_SERVICE_KEY is not set")
 
-    endpoint = f"{url}/rest/v1/rpc/match_kb_hybrid"
+    rpc = "match_kb_hybrid_for_account" if account_scoped else "match_kb_hybrid"
+    endpoint = f"{url}/rest/v1/rpc/{rpc}"
     shared = runtime.get_supabase_client()
     if shared is not None:
         # The shared client's read timeout is 3s, which is too long for this
@@ -223,7 +222,7 @@ async def _rpc(body: dict, *, timeout: float) -> list[dict]:
 
 
 async def _search(
-    question: str, audience: str | None, *, include_authenticated: bool, k: int
+    question: str, audience: str | None, *, user_id: str | None, k: int
 ) -> list[KbChunk]:
     # The embedding is optional. Without it the vector arm of the fusion is empty
     # and match_kb_hybrid degrades to keyword-only, which is a worse search but
@@ -243,10 +242,11 @@ async def _search(
             "query_text": fts_query(question),
             "query_embedding": to_pgvector(embedding),
             "p_audience": audience,
-            "p_include_authenticated": include_authenticated,
+            **({"p_user_id": user_id} if user_id else {"p_include_authenticated": False}),
             "match_count": k,
         },
         timeout=timeout_s(),
+        account_scoped=bool(user_id),
     )
     return [KbChunk.from_row(r) for r in rows]
 
@@ -255,7 +255,7 @@ async def search_kb(
     question: str,
     audience: str | None,
     *,
-    include_authenticated: bool,
+    user_id: str | None = None,
     k: int | None = None,
 ) -> list[KbChunk]:
     """Hybrid keyword + vector search. Returns [] rather than raising, ever.
@@ -272,7 +272,7 @@ async def search_kb(
             _search(
                 question,
                 audience,
-                include_authenticated=include_authenticated,
+                user_id=user_id,
                 k=k or max_chunks(),
             ),
             timeout=timeout_s(),

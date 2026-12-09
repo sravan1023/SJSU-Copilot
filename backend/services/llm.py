@@ -514,6 +514,8 @@ async def stream_chat(
     model: str = "8b",
     behavior: dict | None = None,
     memory_prompt: str | None = None,
+    notes_context: str | None = None,
+    account_memory: str | None = None,
     rag_prompt: str | None = None,
     sources: list[dict] | None = None,
     request_id: str | None = None,
@@ -539,6 +541,8 @@ async def stream_chat(
     fitted = fit_prompt(
         policy_prompt=policy_prompt,
         memory_prompt=memory_prompt,
+        notes_context=notes_context,
+        account_memory=account_memory,
         rag_prompt=rag_prompt,
         messages=messages,
         limits=limits_from_env(),
@@ -689,6 +693,8 @@ async def stream_chat(
     }
     if sources:
         done_payload["sources"] = sources
+    if account_memory:
+        done_payload["memory_context_used"] = not fitted.report.memory_dropped
     if request_id:
         done_payload["request_id"] = request_id
     yield f"data: {json.dumps(done_payload)}\n\n"

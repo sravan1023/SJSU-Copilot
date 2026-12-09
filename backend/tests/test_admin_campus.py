@@ -32,7 +32,7 @@ REST = f"{SUPABASE_URL}/rest/v1"
 def _grants(stub):
     auth._grant_cache.clear()
     try:
-        with patch("auth._fetch_grants", stub):
+        with patch("auth._fetch_grants", stub), patch("services.account_auth.live_auth_user"):
             yield
     finally:
         auth._grant_cache.clear()
