@@ -1,37 +1,46 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { AUDIENCES, ONBOARDING_ORDER } from '../config/audiences';
 import { completeOnboarding } from '../services/profileService';
+import { SUPPORT_URL } from '../services/buildInfo';
 
 /**
  * Shown once, after sign-in, when `profiles.onboarded_at` is null.
  *
- * The app reads `profile.onboarded_at` after authentication. Skipping writes
- * that timestamp so the prompt stays dismissed on later sign-ins.
+ * The role chosen here is fixed: the database refuses any change to
+ * `active_audience` after `onboarded_at` is set (20261209000200). So there is
+ * no skip, nothing is preselected, and Continue asks for confirmation first.
  */
+const AS_PHRASE = { student: 'a student', faculty: 'faculty or staff' };
+
 export default function Onboarding({ user, profile, onDone }) {
-  const [audience, setAudience] = useState(profile?.active_audience || 'student');
+  const initial = ONBOARDING_ORDER.includes(profile?.active_audience) ? profile.active_audience : null;
+  const [audience, setAudience] = useState(initial);
   const [declare, setDeclare] = useState(true);
   const [details, setDetails] = useState({});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const confirmDialog = useRef(null);
 
-  const selected = AUDIENCES[audience];
+  const selected = audience ? AUDIENCES[audience] : null;
+  const phrase = AS_PHRASE[audience] || selected?.label.toLowerCase();
   // Fields with no `column` have no home in `profiles` and go to
   // profile_audience_details.details as jsonb.
   const extraFields = (selected?.profileFields || []).filter(f => !f.column);
 
-  const finish = async ({ skip = false } = {}) => {
+  const finish = async () => {
     setSaving(true);
     setError('');
     try {
       const updated = await completeOnboarding(user.id, {
-        audience: skip ? (profile?.active_audience || 'student') : audience,
-        affiliation: skip || !declare ? null : selected?.declaresAffiliation,
-        details: skip ? null : details,
+        audience,
+        affiliation: declare ? selected?.declaresAffiliation : null,
+        details,
       });
+      confirmDialog.current?.close();
       onDone(updated);
     } catch (err) {
-      setError(err?.message || 'Could not save your choices.');
+      confirmDialog.current?.close();
+      setError(err?.message || 'Could not save your choice.');
       setSaving(false);
     }
   };
@@ -49,8 +58,11 @@ export default function Onboarding({ user, profile, onDone }) {
           Which best <span className="mark">describes you</span>?
         </h1>
         <p className="mt-3 mb-8 max-w-xl text-[15px] leading-relaxed text-text-secondary">
-          This changes the suggestions you see and how answers are written. You can change it later
-          in your profile.
+          This sets which tools you see and how answers are written. It can&apos;t be changed later.
+          {' '}If you pick the wrong one,{' '}
+          {SUPPORT_URL
+            ? <a href={SUPPORT_URL} className="underline underline-offset-4 hover:text-text-primary">contact us</a>
+            : 'contact the team'}.
         </p>
 
         {error && (
@@ -103,7 +115,7 @@ export default function Onboarding({ user, profile, onDone }) {
               className="mt-0.5 h-4 w-4 rounded border-border-color accent-primary"
             />
             <span className="text-sm text-text-primary">
-              Record that I said I am {selected.label.toLowerCase()}.
+              Record that I said I am {phrase}.
               <span className="mt-0.5 block text-xs text-text-secondary">
                 Saved as something you told us, not as something we checked.
               </span>
@@ -136,25 +148,48 @@ export default function Onboarding({ user, profile, onDone }) {
           </div>
         )}
 
-        <div className="flex items-center gap-4">
+        <button
+          type="button"
+          disabled={saving || !selected}
+          onClick={() => { setError(''); confirmDialog.current?.showModal(); }}
+          className="rounded-md bg-brand px-8 py-2.5 text-[15px] font-semibold text-on-brand transition-colors hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-45"
+        >
+          Continue
+        </button>
+      </div>
+
+      <dialog
+        ref={confirmDialog}
+        aria-labelledby="role-confirm-title"
+        aria-describedby="role-confirm-description"
+        className="m-auto w-[calc(100%-2rem)] max-w-md rounded-lg border border-border-color bg-bg-surface p-6 text-text-primary shadow-xl backdrop:bg-black/55"
+        onCancel={(event) => { if (saving) event.preventDefault(); }}
+      >
+        <h2 id="role-confirm-title" className="font-display text-2xl font-semibold">
+          Join as {selected?.label}?
+        </h2>
+        <p id="role-confirm-description" className="mt-2 text-sm leading-relaxed text-text-secondary">
+          You&apos;re joining as {phrase}. This can&apos;t be changed later.
+        </p>
+        <div className="mt-6 flex justify-end gap-3">
           <button
             type="button"
             disabled={saving}
-            onClick={() => finish()}
-            className="rounded-md bg-brand px-8 py-2.5 text-[15px] font-semibold text-on-brand transition-colors hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-45"
+            onClick={() => confirmDialog.current?.close()}
+            className="rounded-md border border-border-color px-4 py-2 text-sm font-medium transition-colors hover:bg-bg-hover disabled:opacity-50"
           >
-            {saving ? 'Saving…' : 'Continue'}
+            Go back
           </button>
           <button
             type="button"
             disabled={saving}
-            onClick={() => finish({ skip: true })}
-            className="text-sm text-text-secondary underline decoration-border-color underline-offset-4 transition-colors hover:text-text-primary disabled:opacity-50"
+            onClick={finish}
+            className="rounded-md bg-brand px-4 py-2 text-sm font-semibold text-on-brand transition-colors hover:bg-brand-hover disabled:opacity-45"
           >
-            Skip for now
+            {saving ? 'Saving…' : 'Confirm'}
           </button>
         </div>
-      </div>
+      </dialog>
     </div>
   );
 }

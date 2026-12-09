@@ -152,8 +152,8 @@ export async function saveDegreeProgress(userId, report) {
  * Finish onboarding: pick an audience, optionally declare an affiliation, and
  * store any audience-specific fields.
  *
- * `onboarded_at` is always set, including on a skip, so a skip is durable and
- * the visitor is not re-prompted on every load.
+ * Setting `onboarded_at` locks `active_audience` (the database refuses later
+ * changes), so both are written in this one update.
  */
 export async function completeOnboarding(userId, { audience, affiliation, details }) {
   const { data: profile, error } = await supabase

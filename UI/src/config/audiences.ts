@@ -96,7 +96,8 @@ export function resolveAudience(id: string | null | undefined): Audience {
 
 /**
  * The audiences a person may pick during onboarding, in display order.
- * Guest is included: someone may sign up and still only want public
- * information.
+ * Only SJSU accounts can sign in, and the choice is locked once made, so only
+ * the two roles with their own features are offered. Alumni and guest stay
+ * defined (guests use "Continue as guest"; alumni may return later).
  */
-export const ONBOARDING_ORDER: AudienceId[] = ['student', 'alumni', 'faculty', 'guest'];
+export const ONBOARDING_ORDER: AudienceId[] = ['student', 'faculty'];
