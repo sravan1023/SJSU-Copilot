@@ -38,7 +38,7 @@ def _priority_text(key: str, rank: int) -> str | None:
             if rank <= 2 else "Be mindful of user safety."
         ),
         "accuracy": (
-            "When making factual claims, ALWAYS include a source or say \"I believe\" if unsourced. Never sacrifice accuracy for brevity."
+            "Ground campus-specific claims in the supplied sources. Use generic examples when a local detail is unverified."
             if rank <= 2 else "Try to be accurate."
         ),
         "task_completion": (
@@ -54,7 +54,7 @@ def _priority_text(key: str, rank: int) -> str | None:
             if rank <= 2 else "Be reasonably concise."
         ),
         "warmth": (
-            "Be warm and supportive. Acknowledge the user's situation before diving into the answer."
+            "Be warm and supportive. Acknowledge frustration or worry when the user expresses it."
             if rank <= 3 else "Be supportive."
         ),
         "creativity": (
@@ -72,36 +72,29 @@ def _priority_text(key: str, rank: int) -> str | None:
 
 STYLE_INSTRUCTIONS = {
     # Tone
-    "professional": ("Use a professional and polished tone. Be formal and precise.", "tone:professional"),
-    "friendly": ("Be friendly and approachable. Use a warm, conversational tone.", "tone:friendly"),
+    "professional": "Use clear, precise professional language.",
+    "friendly": "Use a warm, conversational tone.",
     # Tone-neutral: "like a fellow student would" is a persona, not a
     # register, and it is wrong for three of the four audiences.
-    "casual": ("Be casual and relaxed. Keep it conversational and plain-spoken.", "tone:casual"),
-    "academic": ("Use an academic and scholarly tone. Be thorough and cite reasoning.", "tone:academic"),
+    "casual": "Keep it conversational and plain-spoken.",
+    "academic": "Use an academic tone and explain the reasoning behind your conclusions.",
     # Length
-    "concise": ("Keep responses short and to the point. Avoid unnecessary elaboration.", "length:concise"),
-    "balanced": ("Provide balanced responses — enough detail to be helpful without being verbose.", "length:balanced"),
-    "detailed": ("Give thorough, detailed responses with explanations and examples.", "length:detailed"),
+    "concise": "Keep the answer short and include any condition that changes it.",
+    "balanced": "Match the depth to the question. Stop once the user has what they need.",
+    "detailed": "Explain the reasoning, steps, or examples the user needs to understand and use the answer.",
     # Format
-    "plain": ("Use plain text. Minimize markdown formatting.", None),
-    "markdown": ("Use markdown formatting when helpful (bold, bullet points, numbered lists, headers).", None),
-    "bullet-heavy": ("Heavily use bullet points and lists to organize information. Prefer structured output.", None),
+    "plain": "Use plain text. Minimize markdown formatting.",
+    "markdown": "Use Markdown where it improves readability. Reserve headings for distinct sections.",
+    "bullet-heavy": "Use bullets for distinct items and numbered lists for steps in order.",
     # Emoji
-    "none": ("Do not use any emojis.", None),
-    "occasional": ("Use emojis sparingly for emphasis.", None),
-    "frequent": ("Use emojis generously to make responses lively and engaging.", None),
+    "none": "Do not use any emojis.",
+    "occasional": "Use emojis sparingly for emphasis.",
+    "frequent": "Use emojis generously to make responses lively and engaging.",
 }
 
 
-def _detect_conflicts(behavior: dict, priority_keys: list[str]) -> list[dict]:
+def _detect_conflicts(priority_keys: list[str]) -> list[dict]:
     conflicts = []
-
-    if behavior.get("response_length") == "detailed":
-        conflicts.append({
-            "description": '"detailed" length vs. boundary rule "Do not overexplain when a simple answer is enough"',
-            "winner": "hard",
-            "suppressed": "length:detailed",
-        })
 
     speed_rank = priority_keys.index("speed") if "speed" in priority_keys else -1
     accuracy_rank = priority_keys.index("accuracy") if "accuracy" in priority_keys else -1
@@ -112,25 +105,6 @@ def _detect_conflicts(behavior: dict, priority_keys: list[str]) -> list[dict]:
                 "winner": "medium",
                 "suppressed": "priority:speed_short_answer",
             })
-
-    if behavior.get("response_tone") == "casual" and "accuracy" in priority_keys:
-        rank = priority_keys.index("accuracy")
-        if rank < 3:
-            conflicts.append({
-                "description": '"casual" tone vs. "accuracy" priority in top 3 — accuracy wins, tone softened',
-                "winner": "medium",
-                "suppressed": "tone:casual",
-            })
-
-    if behavior.get("response_length") == "concise":
-        for p in ("accuracy", "task_completion"):
-            if p in priority_keys and priority_keys.index(p) < 2:
-                conflicts.append({
-                    "description": f'"concise" length conflicts with high-ranked "{p}" — length relaxed to balanced',
-                    "winner": "medium",
-                    "suppressed": "length:concise",
-                })
-                break
 
     return conflicts
 
@@ -145,7 +119,7 @@ def compile_policy(base_identity: str, behavior: dict | None) -> dict:
 
     priority_keys = behavior.get("priority_stack") or []
 
-    conflicts = _detect_conflicts(behavior, priority_keys)
+    conflicts = _detect_conflicts(priority_keys)
     suppressed = {c["suppressed"] for c in conflicts}
 
     # -- Soft instructions (style) ---
@@ -153,9 +127,7 @@ def compile_policy(base_identity: str, behavior: dict | None) -> dict:
     for field in ("response_tone", "response_length", "response_format", "emoji_usage"):
         key = behavior.get(field)
         if key and key in STYLE_INSTRUCTIONS:
-            text, conflict_key = STYLE_INSTRUCTIONS[key]
-            if not conflict_key or conflict_key not in suppressed:
-                soft.append(text)
+            soft.append(STYLE_INSTRUCTIONS[key])
 
     # -- Medium instructions (priorities) ---
     medium = []

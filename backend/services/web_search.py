@@ -690,10 +690,11 @@ def assemble_context(items: list[dict]) -> tuple[list[str], list[dict], int]:
 def build_rag_prompt_text(context_blocks: list[str]) -> str:
     """The instruction wrapper around retrieved context, shared by both paths."""
     return (
-        "Answer the question using the context below. If a requested fact is missing, explicitly say what the context could not confirm. "
-        "For a simple campus fact question, answer in a few sentences and cite only evidence applicable to the question. "
+        "Use the context below for factual claims it supports. Leave unrelated excerpts out of the reply. "
+        "If a requested campus fact is missing, say which detail you could not confirm. "
+        "For a simple campus fact question, answer in a few sentences. "
         "If the user needs to verify a missing detail, name the relevant official page or office. "
-        "Keep any next step to one sentence. Place numbered citations like [1] immediately after the claims they support. "
+        "Place numbered citations like [1] immediately after the claims they support. "
         "The app lists sources separately, so omit a References or Sources section.\n\n"
         "Context:\n" + "\n\n".join(context_blocks)
     )
