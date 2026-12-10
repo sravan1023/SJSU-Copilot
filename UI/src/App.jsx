@@ -264,6 +264,30 @@ export default function App() {
   // Backend progress key ('received' | 'searching' | 'generating') shown while
   // waiting for the first answer token. MainChat maps it to display text.
   const [streamStatus, setStreamStatus] = useState(null);
+  // Set by a quota 429. The backend remains the authority, but the composer
+  // should stop inviting requests the user cannot make until reset_at.
+  const [quotaBlocked, setQuotaBlocked] = useState(null);
+  useEffect(() => {
+    if (!quotaBlocked?.resetAt) return;
+    const reset = Date.parse(quotaBlocked.resetAt);
+    if (Number.isNaN(reset)) return;
+    const delay = reset - Date.now();
+    if (delay <= 0) {
+      setQuotaBlocked(null);
+      return;
+    }
+    // Leave a second of slack so the next attempt is not still inside the
+    // server's window because of clock skew.
+    const timer = setTimeout(
+      () => setQuotaBlocked(null),
+      Math.min(delay + 1000, 2_147_000_000),
+    );
+    return () => clearTimeout(timer);
+  }, [quotaBlocked]);
+
+  useEffect(() => {
+    setQuotaBlocked(null);
+  }, [principal?.kind, principal?.id]);
   const [hasMoreMessages, setHasMoreMessages] = useState(false);
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [hasMoreConversations, setHasMoreConversations] = useState(false);
@@ -743,7 +767,7 @@ export default function App() {
   // 'assistant_saved' at different points. Both are reconciled below.
   const runAssistantTurn = async ({ turn, prepare }) => {
     const chatStore = temporaryStore || store;
-    if (chatPaused.current) return;
+    if (chatPaused.current || quotaBlocked) return;
     const revision = chatRevision.current;
     // Hoisted so the catch knows whether the answer finished streaming (a save
     // failure) or was cut off (a stream failure).
@@ -915,6 +939,21 @@ export default function App() {
       });
       if (err.name === 'AbortError' || revision !== chatRevision.current) return;
 
+      if (err.code === 'quota') {
+        setQuotaBlocked({
+          message: err.message,
+          limit: err.limit ?? null,
+          resetAt: err.resetAt || null,
+        });
+        // The locked composer carries the message. Drop the empty assistant
+        // placeholder rather than repeating the same quota text in the thread.
+        setMessages(prev => {
+          const last = prev[prev.length - 1];
+          return last?.sender === 'bot' && !last.text?.trim() ? prev.slice(0, -1) : prev;
+        });
+        return;
+      }
+
       // Patch the placeholder while it is still the last message; append a
       // fresh row if it never got pushed or has already been replaced.
       // Regenerate used to only patch by id, so an error that arrived after the
@@ -954,7 +993,7 @@ export default function App() {
 
   const handleSend = async () => {
     const turnStore = temporaryStore || store;
-    if (!input.trim() || !store || chatPaused.current) return;
+    if (!input.trim() || !store || chatPaused.current || quotaBlocked) return;
     const revision = chatRevision.current;
     const turn = startTurn('send');
 
@@ -1808,6 +1847,7 @@ export default function App() {
             handleSend={handleSend}
             isTyping={isTyping}
             streamStatus={streamStatus}
+            quotaBlocked={quotaBlocked}
             conversationId={currentConversationId}
             selectedModel={selectedModel}
             setSelectedModel={selectChatMode}

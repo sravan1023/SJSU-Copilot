@@ -347,3 +347,20 @@ def concurrency_error() -> HTTPException:
         detail="too many concurrent requests",
         headers={"Retry-After": "5"},
     )
+
+
+# ── Long-window quota ─────────────────────────────────────────────────────────
+
+# The durable cap lives in chat_quota.py because it talks to Supabase and has
+# its own failure policy. Re-exported here so callers that already import this
+# module for rate limiting can reach the related control without a second
+# import path. These names are not used by the limiter itself.
+from chat_quota import (  # noqa: E402,F401
+    QuotaExceeded,
+    QuotaReservation,
+    QuotaResult,
+    chat_quota,
+    consume_chat_quota,
+    refund_chat_quota,
+    subject_for,
+)

@@ -1844,3 +1844,111 @@ end $$;
 select pg_temp.expect_rows('another account cannot read memory settings',
   $q$select 1 from public.memory_settings where user_id='77777777-7777-4777-8777-777777777777'$q$,
   0, 'authenticated', '88888888-8888-4888-8888-888888888888');
+
+\echo '=== 30. Chat quota is service_role-only and behaves atomically (20261209000800, 20261209000900) ==='
+-- The table has RLS enabled with no policies and no grants, so neither browser
+-- role can read or write a subject even if it knows one.
+select pg_temp.expect('anon reads chat_usage',
+  $q$select 1 from public.chat_usage$q$,
+  true, 'anon');
+select pg_temp.expect('alice reads chat_usage',
+  $q$select 1 from public.chat_usage$q$,
+  true, 'authenticated', '11111111-1111-1111-1111-111111111111');
+select pg_temp.expect('anon inserts chat_usage',
+  $q$insert into public.chat_usage (subject) values ('user:forged')$q$,
+  true, 'anon');
+select pg_temp.expect('alice deletes chat_usage',
+  $q$delete from public.chat_usage$q$,
+  true, 'authenticated', '11111111-1111-1111-1111-111111111111');
+
+-- EXECUTE is checked per role for both functions: PUBLIC's default grant is
+-- removed, so anon and authenticated are refused, and only service_role runs.
+select pg_temp.expect('anon executes consume_chat_quota',
+  $q$select * from public.consume_chat_quota('quota:role-check', 1, interval '5 hours')$q$,
+  true, 'anon');
+select pg_temp.expect('alice executes consume_chat_quota',
+  $q$select * from public.consume_chat_quota('quota:role-check', 1, interval '5 hours')$q$,
+  true, 'authenticated', '11111111-1111-1111-1111-111111111111');
+select pg_temp.expect('service_role executes consume_chat_quota',
+  $q$select * from public.consume_chat_quota('quota:role-check', 1, interval '5 hours')$q$,
+  false, 'service_role');
+select pg_temp.expect('anon executes refund_chat_quota',
+  $q$select public.refund_chat_quota('quota:role-check')$q$,
+  true, 'anon');
+select pg_temp.expect('alice executes refund_chat_quota',
+  $q$select public.refund_chat_quota('quota:role-check')$q$,
+  true, 'authenticated', '11111111-1111-1111-1111-111111111111');
+select pg_temp.expect('service_role executes refund_chat_quota',
+  $q$select public.refund_chat_quota('quota:role-check')$q$,
+  false, 'service_role');
+
+-- Count, cap, reset_at and refund all at once. The subject is unique to this
+-- section so the assertions do not depend on earlier fixtures.
+DO $$
+DECLARE r record; n int;
+BEGIN
+  DELETE FROM public.chat_usage
+   WHERE subject IN ('quota:verify', 'quota:verify-old', 'quota:verify-other',
+                     'quota:verify-long', 'quota:role-check');
+
+  PERFORM set_config('role', 'service_role', true);
+  SELECT * INTO r FROM public.consume_chat_quota('quota:verify', 2, interval '5 hours');
+  IF r.allowed AND r.used = 1 AND r.reset_at IS NOT NULL THEN
+    RAISE NOTICE '  ok   first reservation is allowed (used 1)';
+  ELSE
+    RAISE NOTICE '  FAIL first reservation: allowed=%, used=%, reset=%', r.allowed, r.used, r.reset_at;
+  END IF;
+
+  SELECT * INTO r FROM public.consume_chat_quota('quota:verify', 2, interval '5 hours');
+  IF r.allowed AND r.used = 2 AND r.reset_at IS NOT NULL THEN
+    RAISE NOTICE '  ok   second reservation is allowed (used 2)';
+  ELSE
+    RAISE NOTICE '  FAIL second reservation: allowed=%, used=%, reset=%', r.allowed, r.used, r.reset_at;
+  END IF;
+
+  SELECT * INTO r FROM public.consume_chat_quota('quota:verify', 2, interval '5 hours');
+  IF NOT r.allowed AND r.used = 2 AND r.reset_at IS NOT NULL THEN
+    RAISE NOTICE '  ok   the third reservation is refused at the cap';
+  ELSE
+    RAISE NOTICE '  FAIL cap: allowed=%, used=%, reset=%', r.allowed, r.used, r.reset_at;
+  END IF;
+
+  PERFORM public.refund_chat_quota('quota:verify');
+  SELECT count(*) INTO n FROM public.chat_usage WHERE subject = 'quota:verify';
+  IF n = 1 THEN RAISE NOTICE '  ok   refund removes exactly the newest row';
+  ELSE RAISE NOTICE '  FAIL refund left % rows, expected 1', n; END IF;
+
+  SELECT * INTO r FROM public.consume_chat_quota('quota:verify', 2, interval '5 hours');
+  IF r.allowed AND r.used = 2 THEN
+    RAISE NOTICE '  ok   a refunded answer can be spent again';
+  ELSE
+    RAISE NOTICE '  FAIL reservation after refund: allowed=%, used=%', r.allowed, r.used;
+  END IF;
+
+  PERFORM set_config('role', 'postgres', true);
+  INSERT INTO public.chat_usage (subject, created_at)
+    VALUES ('quota:verify-old', now() - interval '25 hours');
+  PERFORM public.consume_chat_quota('quota:verify-other', 1, interval '5 hours');
+  SELECT count(*) INTO n FROM public.chat_usage WHERE subject = 'quota:verify-old';
+  IF n = 0 THEN RAISE NOTICE '  ok   consume_chat_quota deletes rows older than 24 hours';
+  ELSE RAISE NOTICE '  FAIL % stale rows survived cleanup', n; END IF;
+
+  -- A window longer than the cleanup floor must still see its older rows.
+  INSERT INTO public.chat_usage (subject, created_at)
+    VALUES ('quota:verify-long', now() - interval '30 hours');
+  SELECT * INTO r FROM public.consume_chat_quota('quota:verify-long', 2, interval '48 hours');
+  SELECT count(*) INTO n FROM public.chat_usage
+   WHERE subject = 'quota:verify-long' AND created_at < now() - interval '24 hours';
+  IF r.allowed AND r.used = 2 AND n = 1 THEN
+    RAISE NOTICE '  ok   a 48-hour window keeps rows older than 24 hours';
+  ELSE
+    RAISE NOTICE '  FAIL long window: allowed=%, used=%, old rows=%', r.allowed, r.used, n;
+  END IF;
+
+  DELETE FROM public.chat_usage
+   WHERE subject IN ('quota:verify', 'quota:verify-old', 'quota:verify-other',
+                     'quota:verify-long', 'quota:role-check');
+EXCEPTION WHEN others THEN
+  PERFORM set_config('role', 'postgres', true);
+  RAISE NOTICE '  FAIL chat quota behaviour: %', substr(sqlerrm, 1, 75);
+END $$;

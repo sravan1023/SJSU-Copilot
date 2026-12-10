@@ -5,7 +5,7 @@
  * post-generation validation, and repair rewrites.
  */
 
-import { authedJsonHeaders } from './authToken';
+import { authedJsonHeaders, getTokenKind } from './authToken';
 import { DEFAULT_MODEL_KEY } from './chatPreferences';
 
 const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8000';
@@ -42,8 +42,9 @@ async function describeHttpError(res) {
   }
 
   let detail = raw.slice(0, 300);
+  let body = null;
   try {
-    const body = JSON.parse(raw);
+    body = JSON.parse(raw);
     if (typeof body?.detail === 'string') {
       detail = body.detail;
     } else if (Array.isArray(body?.detail)) {
@@ -55,31 +56,54 @@ async function describeHttpError(res) {
   }
 
   if (res.status === 401) {
-    return 'Your session has expired. Reload the page to continue.';
+    return { message: 'Your session has expired. Reload the page to continue.' };
   }
   if (res.status === 403) {
-    return 'Sign in with an SJSU account to use this.';
+    return { message: 'Sign in with an SJSU account to use this.' };
   }
   if (res.status === 429) {
+    if (body?.code === 'quota') {
+      // The backend sends reset_at in the body because the current CORS policy
+      // does not let the browser read Retry-After. Do not auto-retry: the cap
+      // only clears when the window rolls forward.
+      const limit = Number(body.limit) || 50;
+      const reset = body.reset_at ? new Date(body.reset_at) : null;
+      const validReset = reset && !Number.isNaN(reset.getTime());
+      const when = validReset
+        ? reset.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+        : 'the time shown for your next window';
+      let message = `You've used your ${limit} answers for now. You can ask again at ${when}.`;
+      if (getTokenKind() === 'guest') message += ' Sign in for more answers.';
+      return {
+        message,
+        code: 'quota',
+        limit,
+        resetAt: validReset ? body.reset_at : null,
+      };
+    }
+
     const retry = Number(res.headers.get('Retry-After') || 0);
     const wait = retry > 60 ? `${Math.ceil(retry / 60)} minutes` : `${retry || 30} seconds`;
-    return `You're sending messages faster than the assistant can keep up. Try again in ${wait}.`;
+    return {
+      message: `You're sending messages faster than the assistant can keep up. Try again in ${wait}.`,
+    };
   }
 
-  return `Backend error (${res.status})${detail ? `: ${detail}` : ''}`;
+  return { message: `Backend error (${res.status})${detail ? `: ${detail}` : ''}` };
 }
 
 /**
  * An Error that keeps the stream's timings and request id, so a failed turn is
  * still measurable (telemetryService) and can be matched to the server's log.
  */
-function streamFailure(message, timings, requestId, status = null) {
+function streamFailure(message, timings, requestId, status = null, extra = {}) {
   const error = new Error(message);
   error.timings = timings;
   error.requestId = requestId;
   // The status is carried so a caller can branch on it -- offering a sign-in
   // for 403, say -- rather than matching on the message text.
   error.status = status;
+  Object.assign(error, extra);
   return error;
 }
 
@@ -140,7 +164,12 @@ export async function sendMessage({ messages, model = DEFAULT_MODEL_KEY, onChunk
   timings.headers = performance.now();
 
   if (!res.ok) {
-    throw streamFailure(await describeHttpError(res), timings, null, res.status);
+    const failure = await describeHttpError(res);
+    throw streamFailure(failure.message, timings, null, res.status, {
+      code: failure.code || null,
+      limit: failure.limit ?? null,
+      resetAt: failure.resetAt || null,
+    });
   }
 
   const reader = res.body.getReader();
