@@ -65,6 +65,11 @@ export function clearAuthToken(): void {
   inflight = null;
 }
 
+/** Whether the cached token belongs to an account or a guest session. */
+export function getTokenKind(): TokenKind | null {
+  return cachedKind;
+}
+
 function stillFresh(): boolean {
   if (!cachedToken || !cachedExpiresAt) return false;
   return cachedExpiresAt - Date.now() / 1000 > REFRESH_WINDOW_S;

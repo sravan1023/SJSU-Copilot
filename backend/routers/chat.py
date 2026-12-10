@@ -14,6 +14,7 @@ from fastapi.responses import StreamingResponse
 
 import observability
 import audiences
+import chat_quota
 import ratelimit
 from auth import Principal
 from ratelimit import rate_limited
@@ -315,6 +316,7 @@ async def chat(
     req: ChatRequest,
     request: Request,
     principal: Principal = Depends(rate_limited),
+    quota: chat_quota.QuotaReservation = Depends(chat_quota.chat_quota),
 ):
     messages = [m.model_dump() for m in req.messages]
     request_id = _request_id(request)
@@ -359,11 +361,38 @@ async def chat(
         observability.record("principal", principal.kind)
         observability.record("audience", audience)
         observability.record("history_messages", len(messages))
+        if getattr(request.state, "chat_quota_unavailable", False):
+            # The dependency recorded this before the trace existed; the real
+            # counter can only be emitted once the stream has started.
+            observability.incr("chat_quota_unavailable")
         outcome = "ok"
         # Set before anything can raise, so the failure paths can tell whether a
         # prefix card is already on the client's screen. `streamed` is the model
         # text sent after it.
         prefix_text, streamed, structured = "", "", None
+        # Quota is refunded only if the turn fails before any text reaches the
+        # client. A partial answer was still an answer.
+        text_streamed = False
+        quota_refunded = False
+
+        async def refund_quota_once() -> None:
+            nonlocal quota_refunded
+            if (
+                quota_refunded
+                or text_streamed
+                or not getattr(quota, "counted", False)
+            ):
+                return
+            quota_refunded = True
+            try:
+                await chat_quota.refund(quota)
+            except Exception:
+                logger.warning(
+                    "chat quota refund failed",
+                    extra={"request_id": request_id},
+                    exc_info=True,
+                )
+
         retrieval_sources: list[dict] = []
         student_context_prompt = None
         memory_task = None
@@ -459,6 +488,7 @@ async def chat(
             if structured is not None and structured.mode == "card":
                 # Zero provider tokens: the card is the whole answer, so
                 # stream_chat is never reached and no provider request is made.
+                text_streamed = True
                 yield _sse({"token": structured.markdown})
                 done = {
                     "done": True,
@@ -483,6 +513,7 @@ async def chat(
                 # stays byte-equal to its source and the model's answer starts
                 # on its own paragraph.
                 prefix_text = structured.markdown + "\n\n"
+                text_streamed = True
                 yield _sse({"token": structured.markdown})
                 yield _sse({"token": "\n\n"})
 
@@ -548,6 +579,11 @@ async def chat(
                         ):
                             yield out
                         return
+                    # Provider failed before any text: this answer was not
+                    # delivered, so give the quota slot back.
+                    await refund_quota_once()
+                if frame.startswith('data: {"token"') or frame.startswith('data: {"replace"'):
+                    text_streamed = True
                 if prefix_text:
                     if frame.startswith('data: {"token"'):
                         try:
@@ -589,6 +625,7 @@ async def chat(
             # client understood, or truncated the stream with no terminal frame.
             outcome = "error"
             logger.exception("chat stream failed", extra={"request_id": request_id})
+            await refund_quota_once()
             if prefix_text:
                 for out in _prefix_failure_frames(
                     prefix_text, streamed, structured, request_id, retrieval_sources
@@ -619,6 +656,8 @@ async def chat(
         return response
     except BaseException:
         release_once()
+        if getattr(quota, "counted", False):
+            await chat_quota.refund(quota)
         raise
 
 

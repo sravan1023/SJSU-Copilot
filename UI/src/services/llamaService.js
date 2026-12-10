@@ -5,7 +5,7 @@
  * post-generation validation, and repair rewrites.
  */
 
-import { authedJsonHeaders } from './authToken';
+import { authedJsonHeaders, getTokenKind } from './authToken';
 import { DEFAULT_MODEL_KEY } from './chatPreferences';
 
 const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8000';
@@ -42,8 +42,9 @@ async function describeHttpError(res) {
   }
 
   let detail = raw.slice(0, 300);
+  let body = null;
   try {
-    const body = JSON.parse(raw);
+    body = JSON.parse(raw);
     if (typeof body?.detail === 'string') {
       detail = body.detail;
     } else if (Array.isArray(body?.detail)) {
@@ -61,6 +62,21 @@ async function describeHttpError(res) {
     return 'Sign in with an SJSU account to use this.';
   }
   if (res.status === 429) {
+    if (body?.code === 'quota') {
+      // The backend sends reset_at in the body because the current CORS policy
+      // does not let the browser read Retry-After. Do not auto-retry: the cap
+      // only clears when the window rolls forward.
+      const limit = Number(body.limit) || 50;
+      const reset = body.reset_at ? new Date(body.reset_at) : null;
+      const validReset = reset && !Number.isNaN(reset.getTime());
+      const when = validReset
+        ? reset.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+        : 'the time shown for your next window';
+      let message = `You've used your ${limit} answers for now. You can ask again at ${when}.`;
+      if (getTokenKind() === 'guest') message += ' Sign in for more answers.';
+      return message;
+    }
+
     const retry = Number(res.headers.get('Retry-After') || 0);
     const wait = retry > 60 ? `${Math.ceil(retry / 60)} minutes` : `${retry || 30} seconds`;
     return `You're sending messages faster than the assistant can keep up. Try again in ${wait}.`;

@@ -57,6 +57,9 @@ SESSION_ENV = {
     # are a separate concern with their own tests; leaving them on here would
     # surface as unrelated 429s. tests/test_ratelimit.py turns them back on.
     "RATE_LIMIT_ENABLED": "false",
+    # Same reason, and also keeps the chat suites off Supabase: the durable
+    # quota is a network call unless a test turns it on and mocks the RPC.
+    "CHAT_QUOTA_ENABLED": "false",
 }
 
 

@@ -12,9 +12,11 @@ from logging_config import setup_logging
 setup_logging()
 
 from runtime import lifespan
+from chat_quota import QuotaExceeded, quota_exceeded_handler
 from routers import account, chat, jobs, telemetry, guest, admin_kb, registration, admin_campus, resume, faculty_hours, nearby_dining, memory
 
 app = FastAPI(title="SJSU Student Support API", lifespan=lifespan)
+app.add_exception_handler(QuotaExceeded, quota_exceeded_handler)
 
 # allow_origins=["*"] together with allow_credentials=True is rejected by
 # browsers for credentialed requests and is far wider than this app needs. Set
