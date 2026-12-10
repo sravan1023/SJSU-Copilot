@@ -945,6 +945,13 @@ export default function App() {
           limit: err.limit ?? null,
           resetAt: err.resetAt || null,
         });
+        // The locked composer carries the message. Drop the empty assistant
+        // placeholder rather than repeating the same quota text in the thread.
+        setMessages(prev => {
+          const last = prev[prev.length - 1];
+          return last?.sender === 'bot' && !last.text?.trim() ? prev.slice(0, -1) : prev;
+        });
+        return;
       }
 
       // Patch the placeholder while it is still the last message; append a

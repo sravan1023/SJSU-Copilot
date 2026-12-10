@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useRef, useCallback, useLayoutEffect, useMemo } from 'react';
+import { createContext, useContext, useState, useRef, useCallback, useEffect, useLayoutEffect, useMemo } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import {
@@ -15,6 +15,7 @@ import {
   ChevronRight,
   Folder,
   Bookmark,
+  Clock,
   Ellipsis,
   Ghost,
 } from 'lucide-react';
@@ -180,6 +181,15 @@ function greeting(now = new Date()) {
 
 const dateLine = (now = new Date()) =>
   now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+
+function countdownLabel(milliseconds) {
+  if (!Number.isFinite(milliseconds) || milliseconds <= 0) return null;
+  const minutes = Math.max(1, Math.ceil(milliseconds / 60000));
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return rest ? `${hours}h ${rest}m` : `${hours}h`;
+}
 
 const quietButton =
   'p-1.5 rounded text-text-secondary hover:text-text-primary hover:bg-bg-hover transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-primary';
@@ -422,16 +432,78 @@ export default function MainChat({
     </button>
   ) : null;
 
-  const composer = (
+  const [quotaClock, setQuotaClock] = useState(() => Date.now());
+  useEffect(() => {
+    if (!quotaBlocked) return;
+    setQuotaClock(Date.now());
+    const timer = setInterval(() => setQuotaClock(Date.now()), 30000);
+    return () => clearInterval(timer);
+  }, [quotaBlocked]);
+
+  const quotaReset = quotaBlocked?.resetAt ? new Date(quotaBlocked.resetAt) : null;
+  const quotaResetValid = quotaReset && !Number.isNaN(quotaReset.getTime());
+  const quotaCountdown = quotaResetValid
+    ? countdownLabel(quotaReset.getTime() - quotaClock)
+    : null;
+  const quotaMessage = (quotaBlocked?.message || '')
+    .replace(/\s*Sign in for more answers\.?\s*$/, '');
+  const quotaGuestHint = /Sign in for more answers/.test(quotaBlocked?.message || '');
+  const quotaUsage = quotaBlocked?.limit
+    ? `${quotaBlocked.limit} / ${quotaBlocked.limit} used`
+    : 'Limit reached';
+
+  const composer = quotaBlocked ? (
     <>
-      {quotaBlocked && (
-        <div
-          role="alert"
-          className="mb-3 rounded-lg border border-sjsu-gold/50 bg-primary-soft px-3.5 py-2.5 text-[13px] leading-relaxed text-text-primary"
-        >
-          {quotaBlocked.message}
+      <section
+        role="alert"
+        data-quota-locked
+        className="relative overflow-hidden rounded-2xl border border-sjsu-gold/35 bg-gradient-to-br from-bg-input via-bg-input to-primary-soft/50 px-4 py-4 shadow-[0_10px_30px_rgba(0,0,0,0.18)]"
+      >
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-sjsu-gold/80 to-transparent" />
+        <div className="flex items-start gap-3.5">
+          <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-sjsu-gold/30 bg-sjsu-gold/10 text-sjsu-gold">
+            <Clock size={18} aria-hidden="true" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+              <div className="min-w-0">
+                <h2 className="font-display text-[17px] font-medium leading-snug text-text-primary">
+                  You’ve reached your answer limit
+                </h2>
+                <p className="mt-1 text-[13px] leading-relaxed text-text-secondary">
+                  {quotaMessage}
+                </p>
+              </div>
+              <span className="shrink-0 rounded-full border border-sjsu-gold/30 bg-bg-main/60 px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.08em] text-sjsu-gold">
+                {quotaUsage}
+              </span>
+            </div>
+
+            <div className="mt-3.5 flex items-center gap-3">
+              <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-border-color">
+                <div className="h-full w-full rounded-full bg-gradient-to-r from-sjsu-gold to-primary" />
+              </div>
+              {quotaCountdown && (
+                <span className="shrink-0 font-mono text-[10px] uppercase tracking-[0.12em] text-text-secondary">
+                  Resets in {quotaCountdown}
+                </span>
+              )}
+            </div>
+
+            {quotaGuestHint && (
+              <p className="mt-3 text-[12px] font-medium text-primary">
+                Sign in for more answers.
+              </p>
+            )}
+          </div>
         </div>
-      )}
+      </section>
+      <p className="mt-2 text-center text-[11px] text-text-secondary">
+        The composer unlocks automatically when your window resets.
+      </p>
+    </>
+  ) : (
+    <>
       <div className="rounded-xl border border-border-color bg-bg-input shadow-[0_1px_2px_rgba(28,27,24,0.05)] transition-colors focus-within:border-text-secondary">
         <textarea
           ref={composerRef}
@@ -445,7 +517,7 @@ export default function MainChat({
             }
           }}
           aria-label="Your question"
-          placeholder={quotaBlocked ? 'Answer limit reached' : 'Ask about SJSU'}
+          placeholder="Ask about SJSU"
           className="block max-h-[200px] w-full resize-none overflow-y-hidden bg-transparent px-4 pt-3.5 pb-1 text-[15px] leading-relaxed text-text-primary placeholder:text-text-secondary focus:outline-none"
         />
         <div className="flex items-center justify-between gap-3 px-2.5 pb-2.5 pt-1">
@@ -469,7 +541,7 @@ export default function MainChat({
           <button
             type="button"
             onClick={send}
-            disabled={isTyping || quotaBlocked || !input.trim()}
+            disabled={isTyping || !input.trim()}
             aria-label="Send"
             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand text-on-brand transition-opacity hover:bg-brand-hover disabled:opacity-25 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-bg-input"
           >
