@@ -1845,7 +1845,7 @@ select pg_temp.expect_rows('another account cannot read memory settings',
   $q$select 1 from public.memory_settings where user_id='77777777-7777-4777-8777-777777777777'$q$,
   0, 'authenticated', '88888888-8888-4888-8888-888888888888');
 
-\echo '=== 30. Chat quota is service_role-only and behaves atomically (20261209000800) ==='
+\echo '=== 30. Chat quota is service_role-only and behaves atomically (20261209000800, 20261209000900) ==='
 -- The table has RLS enabled with no policies and no grants, so neither browser
 -- role can read or write a subject even if it knows one.
 select pg_temp.expect('anon reads chat_usage',
@@ -1888,7 +1888,8 @@ DO $$
 DECLARE r record; n int;
 BEGIN
   DELETE FROM public.chat_usage
-   WHERE subject IN ('quota:verify', 'quota:verify-old', 'quota:verify-other', 'quota:role-check');
+   WHERE subject IN ('quota:verify', 'quota:verify-old', 'quota:verify-other',
+                     'quota:verify-long', 'quota:role-check');
 
   PERFORM set_config('role', 'service_role', true);
   SELECT * INTO r FROM public.consume_chat_quota('quota:verify', 2, interval '5 hours');
@@ -1932,8 +1933,21 @@ BEGIN
   IF n = 0 THEN RAISE NOTICE '  ok   consume_chat_quota deletes rows older than 24 hours';
   ELSE RAISE NOTICE '  FAIL % stale rows survived cleanup', n; END IF;
 
+  -- A window longer than the cleanup floor must still see its older rows.
+  INSERT INTO public.chat_usage (subject, created_at)
+    VALUES ('quota:verify-long', now() - interval '30 hours');
+  SELECT * INTO r FROM public.consume_chat_quota('quota:verify-long', 2, interval '48 hours');
+  SELECT count(*) INTO n FROM public.chat_usage
+   WHERE subject = 'quota:verify-long' AND created_at < now() - interval '24 hours';
+  IF r.allowed AND r.used = 2 AND n = 1 THEN
+    RAISE NOTICE '  ok   a 48-hour window keeps rows older than 24 hours';
+  ELSE
+    RAISE NOTICE '  FAIL long window: allowed=%, used=%, old rows=%', r.allowed, r.used, n;
+  END IF;
+
   DELETE FROM public.chat_usage
-   WHERE subject IN ('quota:verify', 'quota:verify-old', 'quota:verify-other', 'quota:role-check');
+   WHERE subject IN ('quota:verify', 'quota:verify-old', 'quota:verify-other',
+                     'quota:verify-long', 'quota:role-check');
 EXCEPTION WHEN others THEN
   PERFORM set_config('role', 'postgres', true);
   RAISE NOTICE '  FAIL chat quota behaviour: %', substr(sqlerrm, 1, 75);

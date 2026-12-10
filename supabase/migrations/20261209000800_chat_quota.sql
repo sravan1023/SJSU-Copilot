@@ -5,13 +5,17 @@
 -- restart or a second worker resets them. This table is the durable half: the
 -- backend reserves one row per answer, and the row outlives the process.
 --
--- `subject` is `user:<uuid>` or `ip:<sha256 of the address>`. The address hash
--- is one-way on purpose; raw addresses are never stored. Guests are keyed by
--- address rather than by their short-lived guest id, because minting a new
--- guest id is free and would otherwise reset the cap.
+-- `subject` is `user:<uuid>` or `ip:<HMAC-SHA256 of the address>`. The address
+-- digest is keyed with the server's service secret; a bare hash of an IPv4
+-- address can be reversed by enumerating the address space. Raw addresses are
+-- never stored. Guests are keyed by address rather than by their short-lived
+-- guest id, because minting a new guest id is free and would otherwise reset
+-- the cap.
 --
 -- Rows older than 24 hours are deleted by consume_chat_quota(), so the table
--- stays bounded without a pg_cron dependency.
+-- stays bounded without a pg_cron dependency. The sweep keeps at least the
+-- caller's window, so a configured window longer than 24 hours still counts
+-- every row it is meant to.
 
 create table if not exists public.chat_usage (
   id bigserial primary key,
@@ -64,9 +68,11 @@ begin
   perform pg_advisory_xact_lock(hashtext(p_subject));
 
   -- Keep the table bounded. A global sweep is cheap on this small table and
-  -- also removes rows for subjects nobody asks about again.
+  -- also removes rows for subjects nobody asks about again. Never delete rows
+  -- the caller's own window still needs: a 48-hour window must not be pruned
+  -- at 24 hours.
   delete from public.chat_usage
-   where created_at < now() - interval '24 hours';
+   where created_at < now() - greatest(interval '24 hours', p_window);
 
   select count(*), min(created_at) + p_window
     into v_used, v_reset

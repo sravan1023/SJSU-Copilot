@@ -8,9 +8,10 @@ through `consume_chat_quota()`, so 50 answers stay 50 answers across deploys.
 Two subjects, deliberately different:
 
 * a signed-in user is `user:<uuid>`, so the cap follows the account;
-* a guest is `ip:<sha256(address)>`. A guest id is free to mint, so keying on it
-  would make the guest cap decorative. The address is hashed and the raw value
-  never leaves this process.
+* a guest is `ip:<HMAC-SHA256(address)>` keyed with the server's service secret.
+  A guest id is free to mint, so keying on it would make the guest cap
+  decorative. HMAC rather than a bare hash means the stored value cannot be
+  reversed by enumerating the roughly four billion IPv4 addresses.
 
 The database is on the chat path. If it cannot be reached, the answer is
 allowed rather than failing the turn: availability of the product wins over a
@@ -23,6 +24,7 @@ with `patch.dict(os.environ, ...)` without reloading modules.
 from __future__ import annotations
 
 import hashlib
+import hmac
 import logging
 import math
 import os
@@ -65,6 +67,12 @@ class QuotaReservation:
     limit: int = 0
     used: int = 0
     reset_at: str | datetime | None = None
+
+
+# The dependency stores the reservation on request.state so an exception that
+# happens after dependencies but before the handler runs -- a 422 from body
+# validation, for example -- can give the answer back.
+_RESERVATION_STATE = "chat_quota_reservation"
 
 
 class QuotaExceeded(Exception):
@@ -156,7 +164,18 @@ def subject_for(principal: Principal, request: Request) -> str:
     from ratelimit import client_ip
 
     address = client_ip(request)
-    digest = hashlib.sha256(address.encode("utf-8")).hexdigest()
+    secret = os.getenv("SUPABASE_SERVICE_KEY", "").strip()
+    if secret:
+        # HMAC, not a bare hash: an unsalted SHA-256 over an IPv4 address is
+        # reversible by enumerating the address space. The service key is
+        # already required by this process and is stable across restarts.
+        digest = hmac.new(
+            secret.encode("utf-8"), address.encode("utf-8"), hashlib.sha256
+        ).hexdigest()
+    else:
+        # No service key also means the quota RPC is unavailable, so this value
+        # is not stored. Keep it deterministic for direct callers and tests.
+        digest = hashlib.sha256(address.encode("utf-8")).hexdigest()
     return f"ip:{digest}"
 
 
@@ -263,6 +282,22 @@ async def refund(reservation: QuotaReservation) -> bool:
     return await refund_chat_quota(reservation.subject)
 
 
+async def refund_reserved(request: Request) -> bool:
+    """Refund the reservation stored by this request, once.
+
+    Used by failure paths that run outside the stream generator: concurrency
+    rejection and request-validation 422s. Returns True when a reservation was
+    found and a refund was attempted, even if the RPC itself failed. Clearing
+    the state makes a second handler or exception safe.
+    """
+    reservation = getattr(request.state, _RESERVATION_STATE, None)
+    if not isinstance(reservation, QuotaReservation) or not reservation.counted:
+        return False
+    setattr(request.state, _RESERVATION_STATE, None)
+    await refund(reservation)
+    return True
+
+
 def _as_utc(value: datetime) -> datetime:
     if value.tzinfo is None:
         return value.replace(tzinfo=timezone.utc)
@@ -293,7 +328,9 @@ async def chat_quota(
     so a 429 reaches the client without opening a provider stream.
     """
     if not enabled():
-        return QuotaReservation()
+        reservation = QuotaReservation()
+        setattr(request.state, _RESERVATION_STATE, reservation)
+        return reservation
 
     limit = limit_for(principal.kind)
     hours = window_hours()
@@ -315,7 +352,9 @@ async def chat_quota(
         # flag here so routers/chat.py can emit the counter once it is active.
         request.state.chat_quota_unavailable = True
         observability.incr("chat_quota_unavailable")
-        return QuotaReservation(subject=subject, limit=limit, counted=False)
+        reservation = QuotaReservation(subject=subject, limit=limit, counted=False)
+        setattr(request.state, _RESERVATION_STATE, reservation)
+        return reservation
 
     if not result.allowed:
         logger.info(
@@ -329,13 +368,15 @@ async def chat_quota(
             window_hours=hours,
         )
 
-    return QuotaReservation(
+    reservation = QuotaReservation(
         subject=subject,
         counted=True,
         limit=limit,
         used=result.used,
         reset_at=result.reset_at,
     )
+    setattr(request.state, _RESERVATION_STATE, reservation)
+    return reservation
 
 
 async def quota_exceeded_handler(request: Request, exc: QuotaExceeded) -> JSONResponse:

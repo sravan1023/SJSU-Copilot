@@ -9,6 +9,7 @@ reserves, refuses, or refunds a row -- not whether Groq is reachable.
 """
 import asyncio
 import hashlib
+import hmac
 import os
 from unittest.mock import patch
 
@@ -172,6 +173,39 @@ def test_a_partial_answer_is_not_refunded():
     assert refund.calls == [], "a partial answer still cost a provider call"
 
 
+def test_a_concurrency_429_refunds_the_answer():
+    """A double-click must not spend an answer on 'too many concurrent requests'."""
+    consume = _consume()
+    refund = _refund()
+    body = {"messages": [{"role": "user", "content": "hi"}]}
+
+    with patch("chat_quota.consume_chat_quota", consume), \
+         patch("chat_quota.refund_chat_quota", refund), \
+         patch("routers.chat.ratelimit.acquire_slot", return_value=False):
+        res = _request("/api/chat", headers=AUTH_HEADERS, json_body=body)
+
+    assert res.status_code == 429, res.text
+    assert res.json().get("detail") == "too many concurrent requests"
+    assert refund.calls == [f"user:{USER_ID}"]
+
+
+def test_a_malformed_body_refunds_the_answer():
+    """FastAPI validates after dependencies, so a 422 must release the row."""
+    consume = _consume()
+    refund = _refund()
+
+    with patch("chat_quota.consume_chat_quota", consume), \
+         patch("chat_quota.refund_chat_quota", refund):
+        res = _request(
+            "/api/chat",
+            headers=AUTH_HEADERS,
+            json_body={"messages": "not-a-list"},
+        )
+
+    assert res.status_code == 422, res.text
+    assert refund.calls == [f"user:{USER_ID}"]
+
+
 def test_supabase_down_allows_the_answer_and_counts_it():
     body = {"messages": [{"role": "user", "content": "hi"}]}
 
@@ -211,11 +245,16 @@ def test_guests_are_keyed_by_the_hashed_address_not_the_guest_id():
     consume = _consume()
     body = {"messages": [{"role": "user", "content": "hi"}]}
     address = "203.0.113.9"
-    expected = f"ip:{hashlib.sha256(address.encode()).hexdigest()}"
+    secret = "quota-test-service-secret"
+    expected = (
+        "ip:"
+        + hmac.new(secret.encode(), address.encode(), hashlib.sha256).hexdigest()
+    )
 
     # Two different guest ids from the same address must share one subject.
     token_a = _guest_token(sub="guest:" + "a" * 32)
     token_b = _guest_token(sub="guest:" + "b" * 32)
+    env = {"SUPABASE_SERVICE_KEY": secret}
 
     with patch("chat_quota.consume_chat_quota", consume), \
          patch("routers.chat.build_rag_prompt", _empty_rag), \
@@ -223,12 +262,14 @@ def test_guests_are_keyed_by_the_hashed_address_not_the_guest_id():
         first = _request(
             "/api/chat",
             headers={"Authorization": f"Bearer {token_a}"},
+            env=env,
             client=(address, 1000),
             json_body=body,
         )
         second = _request(
             "/api/chat",
             headers={"Authorization": f"Bearer {token_b}"},
+            env=env,
             client=(address, 1001),
             json_body=body,
         )

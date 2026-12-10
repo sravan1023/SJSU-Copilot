@@ -333,6 +333,12 @@ async def chat(
     # streaming turn occupies the provider for its whole duration, which is
     # precisely the window the cap exists to bound.
     if not ratelimit.acquire_slot(principal):
+        # The quota dependency already ran, so a double-click or a second tab
+        # would otherwise lose an answer to a concurrency 429 that never opened
+        # a stream.
+        if not await chat_quota.refund_reserved(request):
+            if getattr(quota, "counted", False):
+                await chat_quota.refund(quota)
         raise ratelimit.concurrency_error()
 
     released = False
