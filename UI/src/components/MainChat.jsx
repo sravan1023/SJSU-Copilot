@@ -218,6 +218,7 @@ export default function MainChat({
   handleSend,
   isTyping,
   streamStatus,
+  quotaBlocked,
   conversationId,
   selectedModel,
   setSelectedModel,
@@ -404,7 +405,7 @@ export default function MainChat({
   }, [input, isEmptyChat, sourcesOpen]);
 
   function send() {
-    if (isTyping || !input.trim()) return;
+    if (isTyping || quotaBlocked || !input.trim()) return;
     followingLatest.current = true;
     handleSend();
   }
@@ -423,6 +424,14 @@ export default function MainChat({
 
   const composer = (
     <>
+      {quotaBlocked && (
+        <div
+          role="alert"
+          className="mb-3 rounded-lg border border-sjsu-gold/50 bg-primary-soft px-3.5 py-2.5 text-[13px] leading-relaxed text-text-primary"
+        >
+          {quotaBlocked.message}
+        </div>
+      )}
       <div className="rounded-xl border border-border-color bg-bg-input shadow-[0_1px_2px_rgba(28,27,24,0.05)] transition-colors focus-within:border-text-secondary">
         <textarea
           ref={composerRef}
@@ -436,7 +445,7 @@ export default function MainChat({
             }
           }}
           aria-label="Your question"
-          placeholder="Ask about SJSU"
+          placeholder={quotaBlocked ? 'Answer limit reached' : 'Ask about SJSU'}
           className="block max-h-[200px] w-full resize-none overflow-y-hidden bg-transparent px-4 pt-3.5 pb-1 text-[15px] leading-relaxed text-text-primary placeholder:text-text-secondary focus:outline-none"
         />
         <div className="flex items-center justify-between gap-3 px-2.5 pb-2.5 pt-1">
@@ -460,7 +469,7 @@ export default function MainChat({
           <button
             type="button"
             onClick={send}
-            disabled={isTyping || !input.trim()}
+            disabled={isTyping || quotaBlocked || !input.trim()}
             aria-label="Send"
             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand text-on-brand transition-opacity hover:bg-brand-hover disabled:opacity-25 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-bg-input"
           >
